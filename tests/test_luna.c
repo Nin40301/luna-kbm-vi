@@ -236,6 +236,49 @@ int main(void) {
     kbm_luna_mouse_calib_feed(&mc, 8, 0, jt + 10000000ull);
     assert(kbm_luna_mouse_calib_poll(&mc, jt + 3000000000ull) && !mc.valid && !strcmp(mc.code, "moved"));
 
+
+    /* Gate1 B1: every aim_reason distinct + PT label; tracker sustained. */
+    {
+        KbmLunaAimInput in; memset(&in, 0, sizeof(in));
+        in.is_gta6 = 1; in.hooks_allowed = 1; in.gta_state = 6;
+        in.raw_active = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "ativa"));
+        in.raw_active = 0;
+        in.paused = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "paused")); in.paused = 0;
+        in.overlay = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "overlay")); in.overlay = 0;
+        in.pointer_mode = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "pointer")); in.pointer_mode = 0;
+        in.stick_mode = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "stick")); in.stick_mode = 0;
+        in.calib_active = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "calib")); in.calib_active = 0;
+        in.mouse_dpad = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "dpad")); in.mouse_dpad = 0;
+        in.weapon_wheel = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "wheel")); in.weapon_wheel = 0;
+        in.gta_state = 2; assert(!strcmp(kbm_luna_aim_reason(&in), "unsupported"));
+        in.gta_state = 3; assert(!strcmp(kbm_luna_aim_reason(&in), "blocked"));
+        in.gta_state = 5; in.menu_jogo = 1;
+        assert(!strcmp(kbm_luna_aim_reason(&in), "menu_jogo")); in.menu_jogo = 0;
+        in.hook_stale = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "hook_stale")); in.hook_stale = 0;
+        in.camera_idle = 1; assert(!strcmp(kbm_luna_aim_reason(&in), "camera_idle"));
+        assert(strstr(kbm_luna_aim_reason_label_pt("ativa"), "ATIVA"));
+        assert(strstr(kbm_luna_aim_reason_label_pt("hook_stale"), "INATIVA"));
+        assert(strstr(kbm_luna_aim_reason_label_pt("menu_jogo"), "menu"));
+        KbmLunaAimTracker tr; memset(&tr, 0, sizeof(tr));
+        uint64_t t = 1000000000ull;
+        assert(!kbm_luna_aim_tracker_feed(&tr, "ativa", t));
+        assert(!kbm_luna_aim_tracker_feed(&tr, "ativa", t + 900000000ull));
+        assert(kbm_luna_aim_tracker_feed(&tr, "ativa", t + 1100000000ull));
+        /* flap to menu and back inside 1 s: no toast */
+        assert(!kbm_luna_aim_tracker_feed(&tr, "menu_jogo", t + 2000000000ull));
+        assert(!kbm_luna_aim_tracker_feed(&tr, "ativa", t + 2500000000ull));
+        /* sustained menu after anti-spam window: one toast */
+        assert(!kbm_luna_aim_tracker_feed(&tr, "menu_jogo", t + 7000000000ull));
+        assert(kbm_luna_aim_tracker_feed(&tr, "menu_jogo", t + 8200000000ull));
+        assert(!kbm_luna_aim_tracker_feed(&tr, "menu_jogo", t + 9000000000ull));
+    }
+    /* Gate2 F10/F11 single table. */
+    assert(kbm_luna_menu_hotkey_allows(0, 0) && kbm_luna_menu_hotkey_allows(0, 1) &&
+           kbm_luna_menu_hotkey_allows(0, 2) && !kbm_luna_menu_hotkey_allows(0, 3));
+    assert(!kbm_luna_menu_hotkey_allows(1, 0) && kbm_luna_menu_hotkey_allows(1, 1));
+    assert(!kbm_luna_menu_hotkey_allows(2, 1) && kbm_luna_menu_hotkey_allows(2, 2));
+    assert(!kbm_luna_menu_hotkey_allows(3, 0) && kbm_luna_menu_hotkey_allows(3, 3));
+    assert(kbm_luna_menu_hotkey_allows(4, 0) && kbm_luna_menu_hotkey_allows(4, 3));
     puts("PASS: LUNA calibration, health/polling, stuck watchdog, diagnostic redaction, backup manifest, i18n/aim/compat/autotest/triple-touchpad");
     return 0;
 }

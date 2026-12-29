@@ -60,7 +60,7 @@ try:
     assert gp["sens"] == 24 and gp["raw_sens"] == 12
     assert api("/api/profile?id=gta6&preset=normal&mouse_dpi=1000")[1]["ok"]
     gp = prof("gta6")
-    assert gp["sens"] == 16 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 800  # v22 forced
+    assert gp["sens"] == 16 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 1000  # gate1: DPI informado persiste
     assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0
     assert gp["raw_cm360_x10"] == 250 and gp["ads_pct"] == 100 and gp["pedal_accel_ms"] == 160 and gp["pedal_brake_ms"] == 110 and gp["shift_mode"] == 1 and gp["analog_sat_cps"] == 3000
     assert api("/api/profile?id=gta6&anti_jitter=2&y_stabilize=50")[1]["ok"]
@@ -112,6 +112,14 @@ try:
     assert hud["remaps"]["aim"] == "MOUSE2" and hud["remaps"]["fire"] == "MOUSE1", hud["remaps"]
     assert hud["remaps"]["steer"] == "A / D", hud["remaps"]
     assert any(c["id"] == "targeting_mode" and c["value"] == "Free Aim" for c in hud["checklist"])
+    # gate1: aim_reason unico + checklist raw x fallback + DPI
+    assert hud["aim_reason"] in ("ativa","menu_jogo","camera_idle","hook_stale","paused","dpad","calib","overlay","pointer","stick","wheel","unsupported","blocked","hooks_desligados","sem_gta6","aguardando"), hud
+    assert hud["aim_label"].startswith("Mira 1:1"), hud["aim_label"]
+    acc = [c for c in hud["checklist"] if c["id"] == "look_accel"][0]
+    assert acc["raw_value"] == "0" and acc["fallback_value"] == "maximo", acc
+    curve = [c for c in hud["checklist"] if c["id"] == "aim_curve"][0]
+    assert "Linear" in curve["value"] and "Agressiva" in curve["value"], curve
+    assert hud["dpi_informed"] == hud["mouse_dpi"] and hud["raw_cm360_x10"] == 250
     assert hud["toast_icon"]["supported"] == 0 and hud["toast_icon"]["icon_uri"] is None
     # remaps are reflected live, then restored
     assert api("/api/bind?profile=gta6&action=aim&slot=0&key=R")[1]["ok"]
@@ -124,10 +132,15 @@ try:
     assert hud["context"] == "moto" and hud["layer_name"] == "moto" and hud["layer_id"] == 5, hud
     assert hud["manual_layer"] == 1 and hud["in_vehicle"] == 1
     assert "moto_lean_fwd" in hud["remaps"] and "veh_accel" in hud["remaps"], hud["remaps"]
+    # gate2 moto herda carro: E buzina, H farois, sem RMB morto anunciado
+    assert hud["remaps"]["horn"] == "E" and hud["remaps"]["lights"] == "H", hud["remaps"]
+    assert "aim" not in hud["remaps"] and "veh_aim" not in hud["remaps"], hud["remaps"]
+    assert any(a["id"] == "veh_horn" and a["inherited"] == 1 for a in hud["actions"]), hud["actions"]
     assert api("/api/layer?l=6")[1]["ok"]
     hud = api("/api/hud_state", token=False)[1]
     assert hud["context"] == "passenger" and hud["layer_id"] == 6, hud
     assert hud["remaps"]["fire"] == "MOUSE1", hud["remaps"]
+    assert "aim" not in hud["remaps"], hud["remaps"]  # RMB passageiro sem funcao
     assert api("/api/layer?l=0")[1]["ok"]
     assert api("/api/hud_state", token=False)[1]["context"] == "foot"
     assert api("/api/mouse_calibrate?action=start")[1]["ok"]

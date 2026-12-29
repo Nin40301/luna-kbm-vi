@@ -75,8 +75,8 @@ for needle in ["/api/hud_state", "Acelerar", "Frear", "Pedalar", "Passageiro",
 assert "R2" not in hud and "L2" not in hud  # legenda sem rótulo de gatilho
 assert "http://" not in hud and "https://" not in hud  # sem CDN/asset externo
 assert "setTimeout(pollOnce" in hud and "AbortController" in hud  # poll sequencial
-for needle in ['data-i18n-fallback="pt-BR"', 'href="/hud"', "25 cm/360", "800 DPI",
-               "ADS 100%", "sem pedir DPI manual", "clip127", "bInterval",
+for needle in ['data-i18n-fallback="pt-BR"', 'href="/hud"', "25,0 cm/360", "DPI informado",
+               "ADS 100%", "fica salvo", "clip127", "bInterval",
                "max_packet", "req_len", "max_dx", "max_batch", "frame_hits",
                "camtime", "p50", "p95", "Free Aim", "Camera Shake",
                "W = Acelerar", "S = Frear", "MODO MANUAL ATIVO"]:

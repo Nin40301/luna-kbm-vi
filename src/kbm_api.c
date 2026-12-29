@@ -4,6 +4,7 @@
 #include "kbm_builtin_gen.h"
 #include "kbm_profiles_io.h"
 #include "kbm_luna.h"
+#include "kbm_prompt_icons.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
 #endif
@@ -747,6 +748,28 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
     return j.overflow ? -1 : (int)j.len;
 }
 
+
+int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
+    if (!api || !api->cfg || !buf || n < 64) return -1;
+    if (api->lock) api->lock(api->user);
+    KbmPromptEvidence ev; memset(&ev,0,sizeof ev);
+    if (api->rt) snprintf(ev.title_id,sizeof ev.title_id,"%s",api->rt->title);
+    ev.shellui_overlay_ok=-1; ev.toast_icon_ok=-1; ev.prompt_signal_ok=-1;
+    ev.signature_unique=-1; ev.backup_verified=-1; ev.user_approved=-1; ev.kill_switch_ready=-1;
+    int mode=api->cfg->prompt_icons_mode, stage=api->cfg->prompt_icons_stage;
+    KbmPromptDecision d=kbm_prompt_icons_decide((KbmPromptMode)mode,(KbmPromptStage)stage,&ev);
+    KbmPromptCard card=kbm_prompt_icons_card((KbmPromptMode)mode,(KbmPromptStage)stage,&ev,0);
+    int len=snprintf(buf,n,"{\"ok\":true,\"mode\":%d,\"stage\":%d,\"stage_name\":\"%s\","
+      "\"ps_prompt\":\"%s\",\"pc_key\":\"%s\",\"action\":\"%s\",\"allowed\":%d,"
+      "\"collect_only\":%d,\"reason\":\"%s\",\"missing\":\"%s\",\"missing_mask\":%u,"
+      "\"title_id\":\"%s\",\"card\":{\"visible\":%d,\"icon_file\":\"%s\",\"x\":%d,\"y\":%d}}",
+      mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
+      d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
+      card.visible,card.icon_file,card.x_permille,card.y_permille);
+    if (api->unlock) api->unlock(api->user);
+    return (len<0||(size_t)len>=n)?-1:len;
+}
+
 int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out, size_t n) {
     KbmConfig *c = api->cfg;
     int code = 0;
@@ -756,6 +779,10 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
             return reply(out, n, 0, "token de sessão inválido; abra o teste pelo app ou F10/F11", NULL, NULL);
         int n2 = kbm_api_test_state_json(api, out, n);
+        return n2 < 0 ? 500 : 200;
+    }
+    if (!strcmp(path, "/api/prompt_icons_state")) {
+        int n2 = kbm_api_prompt_icons_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
     if (!strcmp(path, "/api/hud_state")) {

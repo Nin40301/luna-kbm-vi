@@ -89,6 +89,13 @@ for layer, prio in (("foot", ("both", "foot")), ("vehicle", ("both", "vehicle"))
                 if prev[1] != a["ps5"] and (layer, k) not in allowed:
                     errs.append(f"collision {layer}/{level} {k}: {prev} vs {(a['id'], a['ps5'])}")
 
+# Gate2: E buzina / H farois separados; RMB veiculo sem acao (morto explicito)
+chk(by["veh_horn"]["pc"][0] == "E" and by["veh_horn"]["ps5"] == "L3", "E buzina")
+chk(by["veh_lights"]["pc"][0] == "H" and by["veh_lights"]["ps5"] == "CIRCLE", "H farois")
+chk(not any(a.get("layer") in ("vehicle", "moto") and "MOUSE2" in a["pc"] for a in acts),
+    "RMB vehicle/moto inert (no action)")
+chk(by["interact"]["pc"][0] == "E" and by["vehicle"]["pc"][0] == "F", "E/F separados")
+
 if errs:
     print("FAIL profile v22:"); [print(" -", e) for e in errs]; sys.exit(1)
 print(f"PASS: gta6 profile v22 ({len(acts)} actions + 6 auto, forced aim, moto/passenger/bicycle, zero collisions)")

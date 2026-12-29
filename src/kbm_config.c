@@ -122,6 +122,8 @@ void kbm_config_defaults(KbmConfig *c) {
     c->luna_v20_migrated = 1;
     c->luna_v21_migrated = 1;
     c->luna_v22_migrated = 1;
+    c->prompt_icons_mode = 1; /* v23 collect-only until evidence gates pass */
+    c->prompt_icons_stage = 1; /* triangle -> F first */
     c->notify_mode = 1;   /* v16: always say on-foot/vehicle unless user turned it off after v16 */
     c->menu_hotkey = KBM_MENU_HOTKEY_ALL;
     copy_str(c->default_profile, sizeof(c->default_profile), "generic");
@@ -790,6 +792,8 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "native_switch")) c->native_switch = iv ? 1 : 0;
             else if (!strcmp(k, "auto_native")) c->auto_native = iv ? 1 : 0;
             else if (!strcmp(k, "notify_mode")) c->notify_mode = iv ? 1 : 0;
+            else if (!strcmp(k, "prompt_icons_mode")) c->prompt_icons_mode = clampi(iv, 0, 3);
+            else if (!strcmp(k, "prompt_icons_stage")) c->prompt_icons_stage = clampi(iv, 0, 7);
             else if (!strcmp(k, "idle_exit_min")) c->idle_exit_min = iv < 0 ? 0 : (iv > 240 ? 240 : iv);
             else if (!strcmp(k, "open_settings_on_launch")) c->open_settings_on_launch = iv ? 1 : 0;
             else if (!strcmp(k, "lang")) c->lang = kbm_lang_from_code(v);
@@ -998,8 +1002,8 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     buf[0] = 0;
     outf(&o, "# PS5 Control Hub config (v2). Editable from http://<PS5-IP>:8099\n"
              "# Only profiles you changed are stored; the rest come built into the bridge.\n");
-    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
-         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->game_hooks, c->f12_toggle,
+    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
+         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->game_hooks, c->f12_toggle,
          c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input, c->default_profile);
     outf(&o, "[titles]\n");
     for (int i = 0; i < c->n_titles; ++i) outf(&o, "%s=%s\n", c->titles[i].tid, c->titles[i].target);

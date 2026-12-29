@@ -1,5 +1,11 @@
 # Changelog — LUNA KBM VI
 
+## v23 — ícones de verdade, não legendas
+
+- Módulo `kbm_prompt_icons`: gate fail-closed um-prompt-por-vez triângulo→F, E, Espaço, R, Tab, D-pad; coleta automática title/versão/FW/sinal/assinatura; overlay/native só com evidência do console.
+- Config `prompt_icons_mode/stage` (default collect/triângulo-F), API `/api/prompt_icons_state`, assets originais `assets/icons-v23/`, testes host.
+- PKG Games 01.023.000, KBM 0.41.0. Nada vazado/pirata/assets Rockstar; nada escrito no PS5.
+
 ## v22 gate1+2 — correções bloqueantes (evidência: vídeo do Miguel)
 
 - Vídeo: câmera gira em alguns momentos e fica quase parada em outros com o mouse mexendo; settings do GTA sensibilidade visão/mira H/V 14, aceleração 0, curva Agressiva 4/4, assistência desligada. Leitura: Mira 1:1 caindo para o analógico (ou analógico o tempo todo) com curva agressiva = quase nada no meio, giro na borda. Correção em três frentes: indicador de motivo, estimador analógico e checklist dividido.

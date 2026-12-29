@@ -2,11 +2,7 @@
 
 Aplicativo/payload para PS5 desbloqueado que testa teclado e mouse USB, cria um DualSense virtual e guia o fluxo seguro antes de abrir o GTA VI.
 
-## Teste do Miguel: PKG v22 (câmera com motivo Mira 1:1, mapa/índice D-pad, ícones PC)
-
-Entrega v22, PKG Games `01.022.000`. Build/testes na VM; não provado no console. Ver `RELATORIO-V22.md` e `README-TESTE-MIGUEL.md`.
-
-## Histórico v21
+## Teste do Miguel: PKG v21 (detecção sem F, END manual, mira cm/360, Shift 3 modos)
 
 Entrega v21 em `entrega/v21/`, PKG Games `01.021.000`, KBM `0.39.0`. Não testada no console; build/testes só na VM. V14 e v20 preservadas.
 

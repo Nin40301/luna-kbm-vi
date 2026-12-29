@@ -30,14 +30,3 @@ launcher/luna-kbm.payload
 pkg-staging/
 *.pkg
 build-notes/patch_ui_i18n.py
-
-# v22 binarios/build
-tests/test_guided
-tests/test_hidcompat
-tests/test_luna
-*.zip
-*.payload
-build-notes/
-tools-pkg/LibProsperoPKG/
-config_test.json
-entrega/

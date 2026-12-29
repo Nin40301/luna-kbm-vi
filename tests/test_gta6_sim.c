@@ -164,14 +164,14 @@ int main(void) {
         assert(i.cave_last_time_ms == 987600);
         assert(i.frame_hits_rate_hz_x10 > 400 && i.frame_hits_rate_hz_x10 < 900);
         assert(i.hook_live == 1);
-        /* learned layers: moto and passenger are remembered like bike */
+        /* learned layers: moto remembered; passenger NEVER by class */
         set_vehicle(1, 0x0a000100);
         gta6_learn_layer(0x0a000100, KBM_LAYER_MOTO);
         tick(1, 1, 1);
         assert(info().learned_layer == KBM_LAYER_MOTO);
         gta6_learn_layer(0x0a000100, KBM_LAYER_PASSENGER);
         tick(1, 1, 1);
-        assert(info().learned_layer == KBM_LAYER_PASSENGER);
+        assert(info().learned_layer == KBM_LAYER_MOTO); /* gate2: seat not persisted */
         /* fast return: hook not live (menu) -> 50 ms poll sees the vehicle */
         set_vehicle(0, 0);
         for (int k = 0; k < 3; ++k) tick(1, 1, 0);

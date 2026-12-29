@@ -144,6 +144,8 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n);
  * for the /hud page and the in-game settings checklist. Read-only, no live
  * keystrokes, so it is not session-token gated (second screen / PiP). */
 int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n);
+/* GET /api/prompt_icons_state JSON (v23): real-icon gate state. */
+int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n);
 /* Fill title/name/source/native_suggested/profile from the resolver. Lock held. */
 void kbm_runtime_set_title(KbmRuntime *rt, const KbmConfig *c, const char *tid);
 /* path like "/api/bind". Writes a JSON reply into out. Returns HTTP status. */
