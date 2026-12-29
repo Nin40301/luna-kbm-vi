@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * In-memory guided-test and automatic-launch state for LUNA KBM VI.
+ * Nothing in this module writes keystrokes to disk or to a log.
+ */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include "kbm_luna.h"
+
+#define KBM_TEST_MAX_DEVICES 4
+#define KBM_TEST_RECOVERY_MAX 3
+#define KBM_TEST_LAUNCH_MAX_ATTEMPTS 4
+#define KBM_TEST_MOUSE_VEC_BUCKETS 12
+#define KBM_TEST_MOUSE_VEC_WINDOW_MS 120
+
+/* Parameter forms for sceSystemServiceLaunchApp.  The bridge owns the actual
+ * system call; this pure state machine only chooses/records the bounded form.
+ * NULL is the documented-defaults form in SharpProspero.  CTX32 is the
+ * 0x20-byte context form reported by other PS5 launchers, with structsize=32;
+ * no undocumented field offset is invented here. */
+#define KBM_LAUNCH_PARAM_NONE 0
+#define KBM_LAUNCH_PARAM_NULL 1
+#define KBM_LAUNCH_PARAM_CTX32 2
+
+typedef enum {
+    KBM_LAUNCH_ACTION_NONE = 0,
+    KBM_LAUNCH_ACTION_CALL = 1,
+    KBM_LAUNCH_ACTION_CONFIRMED = 2,
+    KBM_LAUNCH_ACTION_FALLBACK = 3,
+    KBM_LAUNCH_ACTION_BLOCKED = 4,
+    KBM_LAUNCH_ACTION_ALREADY = 5
+} KbmLaunchAction;
+
+typedef struct {
+    int active;
+    char path[32];
+    uint16_t vid;
+    uint16_t pid;
+    int keyboard_iface;
+    int keyboard_ep;
+    int mouse_iface;
+    int mouse_ep;
+    int candidate_count;
+    int useful_count;
+    int ignored_count;
+    int inventory_flags;
+    int best_keyboard_score;
+    int best_mouse_score;
+} KbmTestDevice;
+
+typedef struct {
+    char stage[24];
+    char error_code[48];
+    char message[224];
+    char selected_title[12];
+    char current_title[12];
+    char launch_state[24];
+    char launch_message[224];
+    char launch_block_code[48];
+
+    int hub_ok;
+    int receiver;
+    int virtual_ok;
+    int paused;
+    int physical_seen;          /* a real controller was seen this session */
+    int physical_known;         /* tracker count is meaningful */
+    int physical_on_count;      /* known real controllers connected now */
+    int physical_off_confirmed;
+    uint64_t physical_off_confirmed_ns;
+    int launch_auto_enabled;    /* v7 automatic build: 1; safe/manual build: 0 */
+    int framegen_enabled;       /* always 0: no framegen module is integrated */
+    int framegen_supported;     /* always 0 until a title/version profile is proven */
+
+    uint8_t keys_down[32];
+    uint8_t keys_validated[32];
+    uint8_t modifiers;
+    int enter_armed;            /* Enter was released after physical_off stage */
+    int enter_confirm_pending;  /* one rising Enter edge for the bridge */
+
+    uint32_t kb_accepted;
+    uint32_t kb_rejected;
+    uint32_t mouse_accepted;
+    uint32_t mouse_rejected;
+    uint64_t now_ns;
+    uint64_t kb_last_ns;
+    uint64_t mouse_last_ns;
+
+    int mouse_buttons;
+    int mouse_last_dx;
+    int mouse_last_dy;
+    int mouse_last_wheel;
+    uint32_t mouse_total_abs_dx;
+    uint32_t mouse_total_abs_dy;
+    int mouse_move_x;
+    int mouse_move_y;
+    int mouse_lmb;
+    int mouse_rmb;
+    int mouse_wheel_validated;
+    /* v17 continuous mouse vector for the test screen: signed raw counts
+     * summed over a 120 ms sliding window (12 x 10 ms buckets).  This is
+     * what lets the UI draw an arrow at any angle; last_dx/last_dy alone
+     * only ever showed cardinal signs and never decayed. */
+    int32_t mouse_vec_bucket_x[KBM_TEST_MOUSE_VEC_BUCKETS];
+    int32_t mouse_vec_bucket_y[KBM_TEST_MOUSE_VEC_BUCKETS];
+    uint64_t mouse_vec_bucket_epoch[KBM_TEST_MOUSE_VEC_BUCKETS];
+    int32_t mouse_vec_x_milli, mouse_vec_y_milli;
+    uint32_t mouse_vec_seq;
+
+    KbmLunaHealth kb_health;
+    KbmLunaHealth mouse_health;
+    uint64_t keys_down_since_ns;
+    uint64_t mouse_buttons_since_ns;
+    int stuck_warning;
+    int stuck_releases;
+
+    int recovery_attempts;
+    int recovery_max;
+    int recovery_cooldown_s;
+    char recovery_state[24];
+    uint64_t recovery_last_ns;
+    uint64_t recovery_window_start_ns;
+
+    KbmTestDevice devices[KBM_TEST_MAX_DEVICES];
+
+    int keyboard_ok;
+    int mouse_ok;
+    int keyboard_fresh;
+    int mouse_fresh;
+    int input_fresh_ok;
+    int prephysical_ok;
+    int launch_ok;
+
+    /* Automatic launch bookkeeping.  All times are monotonic ns; the API
+     * exposes only ages/deadlines, never a token or keystroke log. */
+    uint32_t launch_generation;
+    int launch_attempts;
+    int launch_param_mode;
+    int launch_next_param_mode;
+    int32_t launch_rc;
+    int launch_rc_valid;
+    int launch_app_id;
+    int launch_current_app_id;
+    uint64_t launch_requested_ns;
+    uint64_t launch_deadline_ns;
+    uint64_t launch_next_attempt_ns;
+    uint64_t launch_confirmed_ns;
+} KbmTestState;
+
+typedef enum {
+    KBM_F8_NOOP = 0,
+    KBM_F8_ACTIVATE = 1,
+    KBM_F8_RETAKE = 2,
+    KBM_F8_COOLDOWN = 3
+} KbmF8Action;
+
+void kbm_test_init(KbmTestState *s);
+void kbm_test_reset(KbmTestState *s);
+void kbm_test_keyboard_report(KbmTestState *s, const uint8_t *buf, uint32_t len, uint64_t now_ns);
+void kbm_test_mouse_report(KbmTestState *s, const uint8_t *buf, uint32_t len, uint64_t now_ns);
+void kbm_test_rejected(KbmTestState *s, int kind, uint64_t now_ns);
+int kbm_test_key_down(const KbmTestState *s, uint8_t code);
+int kbm_test_key_validated(const KbmTestState *s, uint8_t code);
+int kbm_test_title_valid(const char *title_id);
+void kbm_test_evaluate(KbmTestState *s);
+
+/* Guided flow.  Confirm returns 1 when newly accepted, 0 when it was already
+ * confirmed, and -1 when blocked (gates incomplete or a known physical
+ * DualSense is still on). */
+int kbm_test_confirm_physical_off(KbmTestState *s, uint64_t now_ns);
+int kbm_test_take_enter_confirm(KbmTestState *s);
+int kbm_test_select_title(KbmTestState *s, const char *title_id, uint64_t now_ns);
+
+/* Exactly-once launch reservation.  CALL means the caller must perform one
+ * sceSystemServiceLaunchApp attempt with *param_mode and then report the
+ * result.  Duplicate calls while launching/confirming/launched return ALREADY
+ * and never reserve another attempt.  After manual fallback, only an explicit
+ * retry (button/API command, not the watcher) may start a new cycle. */
+KbmLaunchAction kbm_test_launch_begin(KbmTestState *s, uint64_t now_ns,
+                                      int explicit_retry,
+                                      uint32_t *generation_out,
+                                      int *param_mode_out);
+int kbm_test_launch_result(KbmTestState *s, uint32_t generation, int32_t rc,
+                           int symbol_available, uint64_t now_ns);
+KbmLaunchAction kbm_test_launch_observe(KbmTestState *s, const char *current_title,
+                                        int current_app_id, uint64_t now_ns,
+                                        uint32_t *generation_out,
+                                        int *param_mode_out);
+int kbm_test_launch_fail(KbmTestState *s, uint32_t generation,
+                         const char *block_code, const char *message,
+                         uint64_t now_ns);
+int kbm_test_launch_in_progress(const KbmTestState *s);
+
+/* Recovery is deliberately bounded: at most KBM_TEST_RECOVERY_MAX retakes in
+ * a five-minute window, with 2 s / 5 s / 10 s spacing. Returns 1 and records
+ * the attempt when allowed; returns 0 and sets cooldown seconds otherwise. */
+int kbm_test_recovery_request(KbmTestState *s, uint64_t now_ns);
+void kbm_test_recovery_success(KbmTestState *s);
+
+/* Pure decision used by the bridge and host tests. The important regression
+ * case is normal mode + no activation yet + no mouse activity: F8 must retake,
+ * never silently do nothing. */
+KbmF8Action kbm_test_f8_decision(int diag_only, int activation_requested,
+                                 int mouse_green_fresh, int retake_pending);
+
+/* Length-checked token comparison without early exit on the first mismatch. */
+int kbm_test_token_equal(const char *expected, const char *given);

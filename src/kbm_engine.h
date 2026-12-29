@@ -1,0 +1,178 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PS5 Control Hub — configurable keyboard/mouse -> DualSense mapping core.
+ * Pure C, no PS5 dependencies (host-tested).
+ *
+ * Mouse -> right stick is VELOCITY based: counts per millisecond measured over
+ * a fixed time window (smooth_ms). The stick value therefore does not depend
+ * on how often frames are built (60/120/250 Hz) nor on the game's frame rate.
+ */
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include "kbm_luna.h"
+
+/* ScePad button bits (low 32 bits of an output mask). */
+#define KBM_BTN_L3       0x00000002u
+#define KBM_BTN_R3       0x00000004u
+#define KBM_BTN_OPTIONS  0x00000008u
+#define KBM_BTN_UP       0x00000010u
+#define KBM_BTN_RIGHT    0x00000020u
+#define KBM_BTN_DOWN     0x00000040u
+#define KBM_BTN_LEFT     0x00000080u
+#define KBM_BTN_L2       0x00000100u
+#define KBM_BTN_R2       0x00000200u
+#define KBM_BTN_L1       0x00000400u
+#define KBM_BTN_R1       0x00000800u
+#define KBM_BTN_TRIANGLE 0x00001000u
+#define KBM_BTN_CIRCLE   0x00002000u
+#define KBM_BTN_CROSS    0x00004000u
+#define KBM_BTN_SQUARE   0x00008000u
+#define KBM_BTN_TOUCH    0x00100000u
+#define KBM_BTN_CREATE   0x00000001u   /* DualSense Create (Share) */
+#define KBM_BTN_PS       0x00010000u   /* Ghostcontrol: PS/home button via VDI */
+/* Left-stick directions live above bit 32 of the output mask. */
+#define KBM_OUT_LS_UP    (1ull << 32)
+#define KBM_OUT_LS_DOWN  (1ull << 33)
+#define KBM_OUT_LS_LEFT  (1ull << 34)
+#define KBM_OUT_LS_RIGHT (1ull << 35)
+/* On key press: on foot <-> car (MODE_TOGGLE), or next mode in the cycle
+ * on foot -> car -> bike -> aircraft (MODE_CYCLE, skips modes the profile lacks). */
+#define KBM_OUT_MODE_TOGGLE (1ull << 36)
+#define KBM_OUT_MODE_CYCLE  (1ull << 37)
+/* v16 timed macros (engine sequences, not DualSense buttons): weapon-wheel
+ * previous/next pulses and number-key wheel slots.  A scroll notch opens the
+ * wheel briefly (L1), taps D-pad left/right and releases L1 to equip; with
+ * Tab already held it only taps the D-pad inside the open wheel.  Slot macros
+ * hold L1 and point the right stick at a wheel position.  Hold macros keep a
+ * button down long enough for hold-menus (interaction/trunk, radio off). */
+#define KBM_OUT_WEAPON_PREV (1ull << 38)
+#define KBM_OUT_WEAPON_NEXT (1ull << 39)
+#define KBM_OUT_SLOT_1      (1ull << 40)
+#define KBM_OUT_SLOT_2      (1ull << 41)
+#define KBM_OUT_SLOT_3      (1ull << 42)
+#define KBM_OUT_SLOT_4      (1ull << 43)
+#define KBM_OUT_SLOT_5      (1ull << 44)
+#define KBM_OUT_SLOT_6      (1ull << 45)
+#define KBM_OUT_SLOT_7      (1ull << 46)
+#define KBM_OUT_SLOT_8      (1ull << 47)
+#define KBM_OUT_HOLD_TOUCHPAD (1ull << 48)
+#define KBM_OUT_HOLD_DPAD_LEFT (1ull << 49)
+#define KBM_OUT_HOLD_SOCIAL  (1ull << 50)  /* hold key >650ms: touchpad social alias */
+#define KBM_OUT_RUN_PULSE    (1ull << 51)
+#define KBM_OUT_HOLD_DPAD_DOWN (1ull << 52)
+#define KBM_OUT_HOLD_L1_R1   (1ull << 53)
+#define KBM_OUT_CAMERA_MACRO (1ull << 54)
+#define KBM_OUT_PULSE_L1     (1ull << 55)  /* hold Shift: L3 + Cross pulses while moving (GTA mash-run safe) */
+#define KBM_OUT_MACRO_MASK  (KBM_OUT_WEAPON_PREV | KBM_OUT_WEAPON_NEXT | \
+                             KBM_OUT_SLOT_1 | KBM_OUT_SLOT_2 | KBM_OUT_SLOT_3 | KBM_OUT_SLOT_4 | \
+                             KBM_OUT_SLOT_5 | KBM_OUT_SLOT_6 | KBM_OUT_SLOT_7 | KBM_OUT_SLOT_8 | \
+                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1)
+
+/* Key layers: a profile may bind a key differently on foot and in a vehicle. */
+#define KBM_LAYER_FOOT    0
+#define KBM_LAYER_VEHICLE 1   /* car (and anything driven like one) */
+#define KBM_LAYER_BOTH    2   /* action layer only: applies in every mode */
+#define KBM_LAYER_BIKE    3   /* bicycles */
+#define KBM_LAYER_AIR     4   /* planes and helicopters */
+#define KBM_LAYER_BIT(l)  (1u << (l))
+
+#define KBM_MOUSE_RING 64
+
+typedef struct {
+    uint32_t buttons;
+    uint8_t lx, ly, rx, ry, l2, r2;
+} KbmFrame;
+
+typedef struct {
+    uint64_t out[256];   /* input code -> output mask (on foot / only layer) */
+    uint64_t out_veh[256]; /* same, car layer (used when has_layers) */
+    uint64_t out_bike[256], out_air[256];
+    int has_layers;      /* profile defines vehicle actions */
+    unsigned layers;     /* KBM_LAYER_BIT() of the vehicle modes it defines */
+    int mouse_dpad; int ads_scroll_zoom;      /* menus: mouse movement -> D-pad steps (pointer_sens = speed), no camera */
+    int sens;            /* 1..50 analog-stick sensitivity */
+    int raw_sens;        /* 1..50 GTA VI 1:1 raw-aim sensitivity */
+    int mouse_dpi;       /* selected/assumed DPI for cm/360 display */
+    int yratio;          /* 25..400 % of X sensitivity */
+    int smooth_ms;       /* 4..60 velocity window */
+    int deadzone;        /* 0..90 game's right-stick dead zone to jump over (radial) */
+    int curve;           /* 0..100 boost for small movements (0 = linear) */
+    int invert_y;
+    int wheel_ms;        /* how long a wheel notch "holds" its output */
+    int ads_pct;         /* 25..400 % of sens while aiming (any key mapped to L2 held) */
+    int pointer_sens;    /* 1..50 cursor speed in pointer mode */
+    int anti_jitter;     /* 0 off, 1 light, 2 strong (oscillation filter) */
+    int y_stabilize;     /* 0..100 tiny-Y reduction while X dominates */
+    int mouse_bias_x_milli, mouse_bias_y_milli;
+    int mouse_noise_milli;
+} KbmMapping;
+
+typedef struct {
+    KbmMapping map;
+    uint8_t down[256];       /* raw state of every input code */
+    uint8_t suppress[256];   /* ignore until released (used after capture) */
+    int keyboard_owner, mouse_owner;
+    struct { uint64_t t; int32_t dx_milli, dy_milli; } ring[KBM_MOUSE_RING];
+    unsigned ring_n, ring_head;
+    uint64_t wheel_up_until, wheel_down_until;
+    /* capture: next NEW key/mouse-button press is reported instead of mapped */
+    /* pointer mode (PS5 browser): mouse -> left stick cursor, LMB = cross,
+     * RMB = circle, wheel -> right stick scroll. Keyboard mapping unchanged. */
+    int pointer_mode;
+    int layer;               /* KBM_LAYER_FOOT / KBM_LAYER_VEHICLE */
+    const char *layer_reason; /* why layer last changed (diagnostic code) */
+    unsigned layer_seq;      /* increments on every layer change */
+    int auto_layer;          /* 1 = the game tells on foot / vehicle (GTA VI): the in/out key doesn't switch,
+                              * the vehicle-mode key only cycles modes while in a vehicle */
+    int in_vehicle;          /* auto_layer: the game says the player sits in something. The mode key then
+                              * cycles car -> bike -> aircraft -> on foot (a wheelchair, issue #2) -> car */
+    /* mouse_dpad: accumulated counts and the current D-pad step */
+    int32_t dpad_ax, dpad_ay;
+    uint64_t dpad_last_move, dpad_until, dpad_next;
+    uint32_t dpad_mask;
+    /* dead-zone finder: right stick ramps up slowly; the player clicks when the
+     * camera starts to move. calib_result: -1 running/none, >=0 measured value,
+     * -2 cancelled (Esc), -3 nothing pressed before the end of the ramp. */
+    int calib_active, calib_result, calib_value;
+    unsigned ps_presses;     /* new presses of a key mapped to the PS button (not in pointer mode) */
+    uint64_t calib_start;
+    int32_t stick_carry_x_milli, stick_carry_y_milli; /* fractional stick carry */
+    int32_t pointer_carry_x_milli, pointer_carry_y_milli;
+    KbmLunaJitter jitter;
+    int jitter_last_x_milli, jitter_last_y_milli;
+    int jitter_deadband_milli, jitter_noise_ema_milli;
+    unsigned jitter_oscillations;
+    uint64_t jitter_last_osc_ns;
+    int capture_armed;
+    int captured;            /* -1 none, else code */
+    /* v16 macro sequence state (weapon wheel / slots / hold menus) */
+    int macro_kind;          /* 0 none, 1 weapon prev, 2 weapon next, 3 slot, 4 hold */
+    int macro_slot;          /* 1..8 for kind 3 */
+    uint32_t macro_button;   /* held button for kind 4 */
+    uint64_t macro_start_ns; /* 0 = pending, starts on next frame */
+    int macro_queue;         /* queued weapon steps (+next / -prev), capped */
+    uint64_t wheel_seen_up_until, wheel_seen_down_until;
+    int menu_mode;           /* game map/pause: wheel navigates, no weapon macros */
+    uint8_t macro_code;      /* key that started a hold macro (hold follows it) */
+    int pending_kind, pending_slot; uint32_t pending_button; uint8_t pending_code;
+    int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_pulse_until; /* notches not yet consumed */
+} KbmEngine;
+
+void kbm_init(KbmEngine *e);
+void kbm_mapping_defaults(KbmMapping *m);  /* params only; out[] cleared */
+/* Return 1 on accepted report, 0 rejected/other owner. */
+int  kbm_keyboard(KbmEngine *e, int owner, const uint8_t *report, size_t n);
+int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
+void kbm_disconnect(KbmEngine *e, int owner);
+void kbm_release_all(KbmEngine *e); /* anti-stuck: release every key/button/motion */
+void kbm_reset_motion(KbmEngine *e);
+void kbm_set_layer(KbmEngine *e, int layer);
+void kbm_set_layer_reason(KbmEngine *e, int layer, const char *reason);
+void kbm_calib_start(KbmEngine *e, uint64_t t_ns);
+#define KBM_CALIB_STEP_NS   60000000ull   /* one stick unit every 60 ms */
+#define KBM_CALIB_MAX       100           /* ramp end (stick units, 127 = full) */
+#define KBM_CALIB_REACTION  4             /* ~240 ms reaction time, subtracted */   /* clamps to foot if the mapping has no layers */
+void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *out);
+int  kbm_is_down(const KbmEngine *e, uint8_t code);
+void kbm_capture_arm(KbmEngine *e);
+void kbm_capture_cancel(KbmEngine *e);

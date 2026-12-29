@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUNA KBM VI — Ajustes</title>
+<style>
+:root{
+  --bg:#0d0618;--panel:#1b102e;--panel2:#281743;--line:#5b3a86;--text:#fff7fb;--dim:#d8c7ea;
+  --acc:#ec4899;--acc2:#9333ea;--ok:#33c27f;--warn:#e8a33d;--bad:#ef5a5a;--chip:#2b1747;
+  --r:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--panel);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;gap:12px}
+header h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
+header .ver{color:var(--dim);font-size:12px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex:none}
+.dot.active{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.dot.native{background:var(--warn)}.dot.off{background:var(--bad)}
+main{max-width:920px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+section{min-width:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+section h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:10px 12px}
+.stat .k{font-size:12px;color:var(--dim)}.stat .v{font-size:17px;font-weight:600;margin-top:2px;overflow-wrap:break-word}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input[type=number]{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+  border-radius:9px;padding:8px 12px}
+button{cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc2);border-color:var(--acc2)}
+button.danger{border-color:#5a2a2a;color:#ffb3b3}
+button.small{padding:5px 9px;font-size:13px}
+textarea{width:100%;box-sizing:border-box;font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--bg,#111);color:inherit;border:1px solid #555;border-radius:8px;padding:8px;margin:6px 0}
+select.small{padding:5px 6px;font-size:13px;max-width:96px}
+.targets{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.targets button.on,#game .row button.on{background:var(--acc2);border-color:var(--acc2)}
+.targets button.native.on{background:#8a5a12;border-color:#8a5a12}
+.tabs-label{color:var(--dim);font-size:13px;margin:0 0 6px}
+.gname{font-size:20px;font-weight:650;margin:0 0 6px;overflow-wrap:anywhere}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:20px;background:var(--chip);color:var(--dim);border:1px solid var(--line)}
+.badge.ok{color:var(--ok);border-color:#1f5a3f}.badge.warn{color:var(--warn);border-color:#6a4a1a}
+.plist h3{font-size:12px;color:var(--dim);font-weight:600;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.06em}
+.plist .targets{margin-top:0}
+details{margin-top:8px}summary{cursor:pointer;color:var(--dim);font-size:13px}
+button:disabled{opacity:.45;cursor:default}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button.on{background:var(--acc2);border-color:var(--acc2)}
+.slider{display:grid;grid-template-columns:150px 1fr 54px;gap:10px;align-items:center;margin:8px 0}
+.slider label{color:var(--dim);font-size:14px}
+.slider output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.check{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--text)}
+.check input{width:18px;height:18px;accent-color:var(--acc)}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:left}
+th{font-size:12px;color:var(--dim);font-weight:600}
+td.out{color:var(--dim);font-size:13px;white-space:nowrap}
+.key{display:inline-flex;gap:4px;align-items:center}
+.chip{display:inline-block;min-width:44px;text-align:center;background:var(--chip);border:1px solid var(--line);
+  border-radius:7px;padding:4px 8px;font-size:13px;font-weight:600;white-space:nowrap}
+.chip.empty{color:var(--dim);font-weight:400}
+.chip.cap{border-color:var(--warn);color:var(--warn);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.muted{color:var(--dim);font-size:13px}
+.note{background:var(--panel2);border-left:3px solid var(--acc);padding:10px 12px;border-radius:8px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#222c3d;border:1px solid var(--line);
+  padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.show{opacity:1}
+.offline{display:none;background:#3a1f1f;border:1px solid #6a2c2c;color:#ffd0d0;padding:10px 14px;border-radius:10px}
+/* TV (PS5 browser at 1080p+): everything bigger, readable from the couch */
+@media (min-width:1500px){ body{zoom:1.4} }
+.ps5hint{display:none;margin-left:auto;color:var(--dim);font-size:12px}
+.isps5 .ps5hint{display:inline}
+@media (max-width:640px){
+  .slider{grid-template-columns:1fr 54px}.slider label{grid-column:1/3}
+  #binds,#binds tr,#binds td{display:block}
+  table thead{display:none}
+  #binds tr{padding:10px 0;border-bottom:1px solid var(--line)}
+  #binds td{border:0;padding:3px 0}
+  #binds td:first-child{font-weight:600}
+  #binds td.out{display:block;padding-top:0}
+  .key{flex-wrap:wrap}
+  main{padding:12px}section{padding:14px}
+}
+.langsel button.on{background:var(--acc2);border-color:var(--acc2)}
+html[data-theme="blue"]{--bg:#0d1016;--panel:#151a23;--panel2:#1b2230;--line:#263043;--dim:#8d99ad;--acc:#3d8bff;--acc2:#2a6fe0;--chip:#222b3b}
+html[data-theme="green"]{--bg:#06120d;--panel:#10231a;--panel2:#173526;--line:#2f6b4c;--dim:#b7d8c5;--acc:#4ade80;--acc2:#16a34a;--chip:#173526}
+html[data-theme="red"]{--bg:#160708;--panel:#2a1013;--panel2:#3d171c;--line:#7f2d3a;--dim:#e7c2c6;--acc:#fb7185;--acc2:#dc2626;--chip:#3d171c}
+html[data-theme="mono"]{--bg:#000;--panel:#111;--panel2:#1c1c1c;--line:#f5f5f5;--text:#fff;--dim:#e5e5e5;--acc:#fff;--acc2:#525252;--chip:#262626}
+.themesel button.on{background:var(--acc2);border-color:var(--acc)}.compactSettings{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px}.compactSettings label{display:grid;gap:6px;color:var(--dim);font-size:13px}.compactSettings select{min-height:48px;font-size:16px}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>LUNA KBM VI</h1><p>Teclado &amp; Mouse para GTA VI · base PS5-Control-Hub</p>
+  <span class="ver" id="ver"></span>
+  <span class="ps5hint" data-i18n="ps5hint"></span>
+</header>
+<main>
+  <div class="offline" id="offline" data-i18n="offline"></div>
+
+  <section>
+    <h2 data-i18n="h_status"></h2>
+    <div class="stats" id="stats"></div>
+    <div class="row" id="ptrRow" style="margin-top:10px"></div>
+  </section>
+
+  <section id="wheelSec" style="display:none">
+    <h2 data-i18n="h_wheel"></h2>
+    <div class="stats" id="wheelLive"></div>
+    <p class="muted" data-i18n="w_ds"></p>
+    <p class="muted" id="wNoMotor" style="display:none"></p>
+    <label class="check" id="wffbRow"><input type="checkbox" id="wffb"> <span data-i18n="w_ffb"></span></label>
+    <div class="slider"><label for="wspring" data-i18n="wspring"></label>
+      <input type="range" id="wspring" min="0" max="100" step="5"><output id="wspring_o"></output></div>
+    <div class="slider"><label for="wcar" data-i18n="wcar"></label>
+      <input type="range" id="wcar" min="90" max="1080" step="10"><output id="wcar_o"></output></div>
+    <div class="slider"><label for="wbike" data-i18n="wbike"></label>
+      <input type="range" id="wbike" min="90" max="1080" step="10"><output id="wbike_o"></output></div>
+    <div class="slider"><label for="wair" data-i18n="wair"></label>
+      <input type="range" id="wair" min="90" max="1080" step="10"><output id="wair_o"></output></div>
+    <div class="slider"><label for="wadz" data-i18n="wadz"></label>
+      <input type="range" id="wadz" min="0" max="50" step="1"><output id="wadz_o"></output></div>
+    <div class="slider"><label for="wpadz" data-i18n="wpadz"></label>
+      <input type="range" id="wpadz" min="0" max="50" step="1"><output id="wpadz_o"></output></div>
+    <label class="check"><input type="checkbox" id="wrev"> <span data-i18n="w_rev"></span></label>
+    <p class="muted" data-i18n="w_note"></p>
+  </section>
+
+  <section id="refSec" style="display:none">
+    <h2 data-i18n="h_ref"></h2>
+    <p class="muted" style="margin-top:-4px" data-i18n="ref_note"></p>
+    <div class="stats" id="refGrid"></div>
+  </section>
+
+  <section id="gameSec">
+    <h2 data-i18n="h_game"></h2>
+    <div id="game"></div>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_profile"></h2>
+    <p class="tabs-label" data-i18n="editing"></p>
+    <div id="pcur"></div>
+    <div class="plist" id="plist"></div>
+    <div id="pnotes"></div>
+    <div id="params"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="small" id="btnUseGame" style="display:none"></button>
+      <button class="small" id="btnDefault" data-i18n="btn_default"></button>
+      <button class="small danger" id="btnReset" data-i18n="btn_reset"></button>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_share"></h2>
+    <p class="muted" style="margin-top:-4px" data-i18n="share_help"></p>
+    <div class="row">
+      <button class="small" id="btnExport"></button>
+      <button class="small danger" id="btnDelCustom" style="display:none"></button>
+    </div>
+    <div id="exportBox" style="display:none">
+      <textarea id="exportText" rows="8" readonly></textarea>
+      <div class="row"><button class="small" id="btnDl" data-i18n="btn_dl"></button><button class="small" id="btnCopy" data-i18n="btn_copy"></button></div>
+    </div>
+    <h3 data-i18n="import_h"></h3>
+    <textarea id="importText" rows="5"></textarea>
+    <div class="row"><input type="file" id="importFile" accept=".json,application/json"><button class="small" id="btnImport" data-i18n="btn_import"></button></div>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_binds"></h2>
+    <p class="muted" style="margin-top:-4px" data-i18n-html="binds_help"></p>
+    <table><thead><tr><th data-i18n="th_action"></th><th class="out" data-i18n="th_pad"></th><th data-i18n="th_key1"></th><th data-i18n="th_key2"></th></tr></thead>
+    <tbody id="binds"></tbody></table>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_general"></h2>
+    <div class="compactSettings">
+      <label><span id="langLabel">Idioma / Language</span><select id="langSelectSettings" aria-label="Language"></select></label>
+      <label><span id="themeLabel">Tema</span><select id="themeSelectSettings" aria-label="Theme"></select></label>
+    </div>
+    <div class="row" style="margin-bottom:8px">
+      <label class="muted" for="hz" data-i18n="hz_label"></label>
+      <select id="hz">
+        <option value="0" data-i18n="hz_auto"></option>
+        <option value="60">60 Hz</option><option value="120">120 Hz</option><option value="250">250 Hz</option>
+      </select>
+    </div>
+    <label class="check"><input type="checkbox" id="auto"> <span data-i18n="opt_auto"></span></label>
+    <label class="check"><input type="checkbox" id="nat"> <span data-i18n="opt_nat"></span></label>
+    <label class="check"><input type="checkbox" id="autonat"> <span data-i18n="opt_autonat"></span></label>
+    <label class="check"><input type="checkbox" id="rel"> <span data-i18n="opt_rel"></span></label>
+    <label class="check"><input type="checkbox" id="notmode"> <span data-i18n="opt_notmode"></span></label>
+    <label class="check"><input type="checkbox" id="hooks"> <span data-i18n="opt_hooks"></span></label>
+    <label class="check"><input type="checkbox" id="f12tog"> <span data-i18n="opt_f12tog"></span></label>
+    <label class="check"><input type="checkbox" id="dsoff"> <span data-i18n="opt_dsoff"></span></label>
+    <label class="check"><input type="checkbox" id="lan"> <span data-i18n="opt_lan"></span> <a href="/play" target="_blank" id="lanlink" data-i18n="lan_link"></a> <span id="lanpeer" class="muted"></span></label>
+    <div id="autostartRow">
+    <label class="check"><input type="checkbox" id="autostart"> <span data-i18n="opt_autostart"></span></label>
+    <p class="muted" id="autostartNote" style="margin:0 0 8px 26px"></p>
+    </div>
+    <div class="slider"><label for="psens" data-i18n="psens"></label>
+      <input type="range" id="psens" min="1" max="50" step="1"><output id="psens_o"></output></div>
+    <p class="muted" style="margin-top:0" data-i18n-html="ptr_help"></p>
+    <label class="check"><input type="checkbox" id="openpage"> <span data-i18n="opt_openpage"></span></label>
+    <div class="row" style="margin:6px 0">
+      <label class="muted" for="idle" data-i18n="idle_label"></label>
+      <select id="idle">
+        <option value="0" data-i18n="idle_0"></option>
+        <option value="15" data-i18n="idle_15"></option><option value="30" data-i18n="idle_30"></option><option value="60" data-i18n="idle_60"></option>
+      </select>
+    </div>
+    <p class="muted" id="hzNote"></p>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_titles"></h2>
+    <div id="titles"></div>
+  </section>
+
+  <section>
+    <h2 data-i18n="h_help"></h2>
+    <p class="muted" style="margin-top:-4px" data-i18n-html="help_text"></p>
+    <div class="row"><button class="small" id="btnDiag" data-i18n="btn_diag"></button></div>
+    <div id="diagBox" style="display:none">
+      <textarea id="diagText" rows="8" readonly></textarea>
+      <div class="row"><button class="small" id="btnDiagDl" data-i18n="btn_dl_txt"></button><button class="small" id="btnDiagCopy" data-i18n="btn_copy"></button></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="row" style="justify-content:space-between">
+      <span class="muted" data-i18n="saved_at"></span>
+      <button class="danger" id="btnStop" data-i18n="btn_stop"></button>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const API = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8099";
+const $ = id => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+let S = null, sel = null, lastCfg = "", busy = false, showOther = false, showList = false, L = "", lastLang = "";
+const THEME_I18N={"pt":{"theme":"Tema","theme_luna":"LUNA roxo/rosa","theme_blue":"Azul","theme_green":"Verde","theme_red":"Vermelho","theme_mono":"Alto contraste"},"en":{"theme":"Theme","theme_luna":"LUNA purple/pink","theme_blue":"Blue","theme_green":"Green","theme_red":"Red","theme_mono":"High contrast"},"es":{"theme":"Tema","theme_luna":"LUNA morado/rosa","theme_blue":"Azul","theme_green":"Verde","theme_red":"Rojo","theme_mono":"Contraste alto"},"ru":{"theme":"Тема","theme_luna":"LUNA фиолетово-розовая","theme_blue":"Синяя","theme_green":"Зелёная","theme_red":"Красная","theme_mono":"Высокий контраст"},"fr":{"theme":"Thème","theme_luna":"LUNA violet/rose","theme_blue":"Bleu","theme_green":"Vert","theme_red":"Rouge","theme_mono":"Contraste élevé"},"de":{"theme":"Design","theme_luna":"LUNA Violett/Rosa","theme_blue":"Blau","theme_green":"Grün","theme_red":"Rot","theme_mono":"Hoher Kontrast"},"it":{"theme":"Tema","theme_luna":"LUNA viola/rosa","theme_blue":"Blu","theme_green":"Verde","theme_red":"Rosso","theme_mono":"Contrasto elevato"},"ja":{"theme":"テーマ","theme_luna":"LUNA 紫/ピンク","theme_blue":"青","theme_green":"緑","theme_red":"赤","theme_mono":"高コントラスト"},"zh":{"theme":"主题","theme_luna":"LUNA 紫/粉","theme_blue":"蓝色","theme_green":"绿色","theme_red":"红色","theme_mono":"高对比度"}};
+const THEMES=["luna","blue","green","red","mono"];
+function normTheme(v){return THEMES.includes(v)?v:"luna"}
+let theme=normTheme(new URLSearchParams(location.search).get("theme")||localStorage.getItem("luna-theme"));
+function applyTheme(){document.documentElement.dataset.theme=theme}
+applyTheme();
+function renderThemeRow(){const labels=THEME_I18N[L]||THEME_I18N.pt;const sel=$("themeSelectSettings");if(!sel)return;$("themeLabel").textContent=labels.theme;sel.innerHTML=THEMES.map(v=>`<option value="${v}">${esc(labels["theme_"+v])}</option>`).join("");sel.value=theme;sel.onchange=()=>{theme=normTheme(sel.value);localStorage.setItem("luna-theme",theme);applyTheme()}}
+
+/* ------------------------------------------------------------------ texts */
+const STR = {
+es: {
+  ps5hint:"Para salir: botón PS (o tecla Windows)",
+  offline:"No hay conexión con Control Hub. ¿Está corriendo en la PS5 y estás en la misma red?",
+  h_status:"Estado", h_game:"Juego actual", h_profile:"Perfil", h_binds:"Asignación de teclas", h_general:"General", h_titles:"Juegos recordados",
+  editing:"Perfil que estás editando (no cambia el del juego):",
+  btn_default:"Usar como perfil por defecto (juegos que no reconozco)", btn_reset:"Restaurar teclas de fábrica",
+  binds_help:"Tocá <b>Capturar</b> y apretá la tecla o botón del mouse nuevo en el teclado conectado a la PS5. También podés elegirla de la lista. F6, F7, F8, F9, F10, F11 y F12 están reservadas.",
+  th_action:"Acción", th_pad:"Mando", th_key1:"Tecla 1", th_key2:"Tecla 2",
+  lang_label:"Idioma / Language:", lang_auto:"Automático (idioma de la PS5)",
+  hz_label:"Frecuencia de inyección", hz_auto:"Auto (250 Hz, sirve para 30/60/120 fps)",
+  opt_auto:"Activar el DualSense virtual solo (sin F8) cuando respondan teclado y mouse",
+  opt_nat:"En juegos marcados como nativos, devolver el teclado/mouse a la PS5",
+  opt_autonat:"Marcar como nativos, sin preguntar, los juegos que según la base de datos ya soportan teclado/mouse en PS5 (Fortnite, Call of Duty, Battlefield 6…)",
+  opt_rel:"Al salir (F12, o Shift+F12 en el modo de F12 si/no), devolver el teclado/mouse a la PS5",
+  opt_autostart:"Iniciar automáticamente al cargar etaHEN",
+  opt_notmode:"Avisar con una notificación al pasar de a pie a vehículo (GTA)",
+  opt_lan:"Teclado y mouse desde una PC: abrí esta página en la PC y jugá con su teclado y mouse por la red (cualquiera en tu red podría usarlo).",
+  lan_link:"Abrir la página para jugar", lan_peer:"conectada: {p}",
+  opt_dsoff:"Cambiar solo entre el volante o mando y mi DualSense (prueba): al usar el volante, Control Hub apaga tu DualSense; al prender el DualSense con su botón PS, el volante queda en pausa; tocá un botón del volante o el acelerador para volver",
+  opt_f12tog:"F12 prende y apaga teclado y mouse (vuelves a tu DualSense sin cerrar Control Hub). Shift+F12 cierra Control Hub",
+  st_standby:"En espera: pulsa F12 en el juego para usar teclado y mouse", st_paused12:"Teclado y mouse apagados: juega con tu DualSense (F12 para volver)",
+  act_btn:"Usar teclado y mouse", launched_by:"iniciado por {who}",
+  opt_hooks:"GTA VI 01.002.001: puntería 1:1 del mouse (escribe un pequeño parche en la cámara del juego mientras juegas). La detección de vehículos solo lee memoria y queda siempre activa",
+  k_gta6:"GTA VI", g6_off:"—", g6_waiting:"Buscando el juego…", g6_unsupported:"Versión no soportada (cámara normal)", g6_blocked:"Otro parche usa esa memoria: solo detección de vehículos",
+  g6_detect:"Detección de vehículos (puntería 1:1 apagada)", g6_attached:"Puntería 1:1 en pausa (menú, mapa o rueda de armas)", g6_active:"Puntería 1:1 activa",
+  g6_in:"en vehículo", g6_out:"a pie", v_stick:"Stick derecho (modo stick, F7)", stick_on:"Modo stick (minijuegos)", stick_off:"Volver a puntería 1:1",
+  h_ref:"Qué tecla es cada botón",
+  h_wheel:"Volante", w_ffb:"Ajustar el giro del volante según el vehículo y su resorte de centrado",
+  w_ds:"Si acá se mueve pero el juego no responde, apagá tu DualSense (botón PS > Accesorios > tu control > Apagar): mientras está prendido, el juego le hace caso a él y no al volante. También podés activar «Cambiar solo entre el volante o mando y mi DualSense» en General.",
+  wspring:"Resorte de centrado", wcar:"Giro en autos (de tope a tope)", wbike:"Giro en motos y bicis", wair:"Giro en aviones y helicópteros",
+  wadz:"Anti zona muerta de la dirección", wpadz:"Anti zona muerta de los pedales", w_rev:"Palanca H en R: el acelerador va marcha atrás",
+  w_note:"Los juegos que no son GTA usan el giro de autos. Si al girar apenas el volante el auto ya dobla mucho, bajá la anti zona muerta; si hay que girar bastante antes de que doble, subila.",
+  w_nomotor:"Este volante no tiene motor (o no aceptó los comandos): gira {deg}° y se centra con resortes. Los giros por vehículo más grandes que eso usan el volante entero.",
+  w_angle:"Volante", w_gas:"Acelerador", w_brake:"Freno", w_clutch:"Embrague", w_gear:"Marcha", ref_note:"Para los botones que muestra el juego en pantalla, en el modo actual.",
+  raw_note:"GTA VI con puntería 1:1: Sensibilidad, Vertical y Apuntando se aplican directo a la cámara; Suavizado, Zona muerta y Curva solo cuentan en modo stick (F7) o si la versión del juego es otra.",
+  psens:"Velocidad del cursor y del mouse en el menú",
+  ptr_help:"Modo puntero: el mouse mueve el cursor del navegador de la PS5 (clic izq. = ✕, clic der. = ○, rueda = scroll). Se activa solo al abrir esta página desde el ícono o con <b>F11</b> (también en medio de un juego) y se desactiva con el botón PS, al abrir un juego o con F9.",
+  opt_openpage:"Al abrir el ícono \"PS5 Control Hub\", mostrar esta página en la PS5",
+  idle_label:"Apagar si no se usa", idle_0:"Nunca (recomendado con autoarranque)", idle_15:"Después de 15 min", idle_30:"Después de 30 min", idle_60:"Después de 60 min",
+  saved_at:"Ajustes guardados en la PS5: /data/ps5-control-hub/config.ini", btn_stop:"Detener Control Hub",
+  st_waiting:"Esperando teclado y mouse", st_paused:"En pausa: juega con tu DualSense (F6 para volver)", pause_on:"Usar un DualSense real", pause_off:"Volver a teclado y mouse", st_active:"Activo", st_native:"Juego nativo: teclado/mouse en la PS5", st_released:"Teclado y mouse devueltos a la PS5", st_stopped:"Detenido", st_diag:"Diagnóstico (sin mando virtual)",
+  k_status:"Estado", k_game:"Juego", k_profile:"Perfil en uso", k_receiver:"Teclado y mouse", k_vda:"Mando virtual", k_inject:"Inyección", k_lat:"Latencia p50 / p95", k_reports:"Reportes 5 s (tecl./mouse)", k_mouse:"Mouse",
+  v_menu:"Ninguno (menú)", v_native:"Nativo", v_rx_bridge:"Tomado por Control Hub", v_rx_ps5:"En la PS5", v_connected:"Conectado", v_no:"No", v_cursor:"Cursor (modo puntero)", v_camera:"Cámara", v_dpad:"Mueve la cruceta (menú)",
+  ptr_to_cam:"Usar mouse como cámara", ptr_to_cur:"Usar mouse como cursor",
+  no_game:"No hay ningún juego abierto: estás en el menú de la PS5 y se usa el perfil «Menú de la PS5» (WASD/flechas o mover el mouse = cruceta, Enter/F/E/clic = ✕, Esc/clic der. = ○, Espacio = Options). Cuando abras un juego lo reconozco por su Title ID y le aplico su perfil.",
+  edit_menu:"Editar el perfil del menú", src_menu:"Menú de la PS5", g_menu:"Menú de la PS5",
+  unknown_game:"Juego no reconocido", t_auto:"Automático: ", t_native:"Nativo (teclado/mouse del juego)", t_other:"Otro juego…", t_hide:"Ocultar lista", t_games_az:"Perfiles de juegos (A–Z)",
+  sug_native:"Según la base de datos, la versión de PS5 de este juego <b>soporta teclado y mouse</b>. Si preferís usar ese soporte, tocá <b>Nativo</b>: Control Hub le devuelve el teclado y el mouse al juego mientras esté abierto.",
+  game_help:"Lo que elijas se recuerda para este juego y se aplica al instante. \"Automático\" usa el perfil que trae Control Hub para este juego.",
+  use_in:"Usar este perfil en ",
+  src_game:"Perfil de este juego (teclas de la versión de PC)", src_template:"Plantilla por género (el juego no tiene perfil propio todavía)",
+  src_default:"Juego no reconocido: usa el perfil por defecto ★", src_rule:"Elegido por vos para este juego", src_native:"Nativo: el juego recibe el teclado y el mouse",
+  src_auto_native:"Nativo automático (la base de datos dice que el juego soporta teclado/mouse)",
+  src_overlay:"Menú de la PS5 encima del juego: perfil del menú. Tecla Windows (botón PS) otra vez para volver al perfil del juego",
+  src_overlay_auto:"Menú de la PS5 encima del juego: perfil del menú. Vuelve solo al perfil del juego cuando el juego está otra vez en pantalla",
+  conf3:"Teclas verificadas con fuentes", conf2:"Algunas teclas inferidas: revisalas en el juego", conf1:"Sin verificar", conf0:"Plantilla genérica",
+  native_badge:"Teclado/mouse nativo en PS5", edit_other:"Editar otro perfil…", close_list:"Cerrar lista",
+  k_mode:"Modo", v_foot:"A pie", v_vehicle:"En vehículo", v_bike:"En bici", v_air:"En el aire", mode_help:"(F: a pie ↔ vehículo al subir/bajar; B cambia de modo; o estos botones)", lay_2:"Siempre", lay_0:"A pie", lay_1:"En vehículo", lay_3:"En bici", lay_4:"En el aire",
+  layers_help:"Este perfil tiene teclas distintas según el modo. F (subir/bajar) pasa de a pie a vehículo y vuelve; B cambia de modo (en GTA: a pie → auto → bici → aire).",
+  g_inuse:"En uso ahora", g_templates:"Plantillas", g_games:"Juegos (A–Z)", legend:"★ = perfil por defecto para juegos que no reconozco · • = modificado por vos · ✎ = importado (personalizado)",
+  h_help:"¿Algo no anda?", help_text:"Probá primero <b>Reconectar teclado y mouse</b> (F8). Si sigue, exportá el diagnóstico y adjuntalo en un <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">reporte en GitHub</a>. No incluye las teclas que apretás; sí tus ajustes, los Title ID de tus juegos y el log de Control Hub.",
+  btn_diag:"Exportar diagnóstico", btn_dl_txt:"Descargar .txt",
+  k_pad:"Mando o volante (USB)",
+  retake:"Reconectar teclado y mouse", retake_help:"Si el mouse o el teclado dejaron de responder: los suelta y los vuelve a tomar", retake_ok:"Reconectando teclado y mouse…",
+  h_share:"Compartir e importar perfiles", share_help:"Exportá un perfil para guardarlo o pasárselo a otro jugador, o importá uno (archivo .json o texto pegado). Los perfiles importados se guardan en la PS5 (/data/ps5-control-hub/profiles) y no hace falta recompilar nada.",
+  btn_export:"Exportar «{n}»", btn_dl:"Descargar .json", btn_copy:"Copiar", copied:"Copiado", import_h:"Importar un perfil", import_ph:"Pegá acá el JSON del perfil…",
+  btn_import:"Importar", imported:"Perfil importado: {n}", import_empty:"Pegá un perfil o elegí un archivo .json",
+  btn_del_custom:"Borrar este perfil importado", btn_del_override:"Quitar mi versión importada (volver a la de fábrica)", confirm_del:"¿Borrar el perfil importado «{n}»?",
+  src_custom:"Perfil importado para este juego (Title ID)",
+  notes:"Notas de la investigación de teclas (en inglés)",
+  s_sens:"Sensibilidad", s_yratio:"Vertical (% de X)", s_ads:"Sensibilidad al apuntar (ADS)", s_smooth:"Suavizado", s_dz:"Zona muerta del juego (Shift+F10 la mide)", s_curve:"Impulso a movimientos chicos",
+  feel_h:"¿Se siente pesado o con retraso?", feel_game:"Para este juego: ",
+  feel_gen:"Casi siempre es el juego, no Control Hub: ignora los movimientos chicos del stick (zona muerta) y acelera la cámara de a poco. 1) En el juego bajá la zona muerta del stick derecho y subí la aceleración de cámara (o poné la curva en Lineal). 2) Adentro del juego apretá F10: la cámara gira despacio y hacés clic apenas se mueve; eso guarda la zona muerta en este perfil. 3) Si todavía cuesta apuntar fino, subí «Impulso a movimientos chicos».", invert:"Invertir eje vertical",
+  capture:"Capturar", pick:"Elegir tecla", none:"(ninguna)",
+  as_on:"Activado: etaHEN lo arranca solo cada vez que lo cargás.", as_avail:"El ELF ya está en /data/etaHEN/payloads/. Marcá la casilla para que arranque solo.",
+  as_missing:"Para activarlo, copiá ps5-control-hub.elf (sin número de versión) a /data/etaHEN/payloads/ por FTP. Si ahí hay un ps5-kbm-bridge.elf viejo, borralo.",
+  hz_note:"En uso: {hz} Hz. El mouse se convierte por velocidad, así que la sensación es la misma a cualquier frecuencia; más Hz solo baja la latencia.",
+  forget:"Olvidar", no_titles:"Todavía no cambiaste el perfil de ningún juego. Cada juego usa su perfil automático (o la plantilla de su género; los que no reconozco, el perfil por defecto ★).",
+  err:"Error: ", moved:"Esa tecla estaba en «{a}»; se la saqué de ahí", shared:"«{a}» también usa esa tecla: en ese vehículo manda la del vehículo; a pie y en los demás, la que vale para todos", noconn:"Sin conexión con Control Hub", press_now:"Apretá la tecla nueva en el teclado de la PS5",
+  cap_timeout:"No se apretó ninguna tecla (10 s)", cap_cancel:"Captura cancelada", cap_ok:"Asignada: ",
+  confirm_reset:"¿Restaurar las teclas y ajustes de fábrica de este perfil?", confirm_stop:"¿Detener Control Hub? Se borra el mando virtual."
+},
+pt: {
+  ps5hint:"Para sair: botão PS (ou tecla Windows)",
+  offline:"Sem conexão com a LUNA. Ela está rodando no PS5 e você está na mesma rede?",
+  h_status:"Estado", h_game:"Jogo atual", h_profile:"Perfil", h_binds:"Atribuição de teclas", h_general:"Geral", h_titles:"Jogos lembrados",
+  editing:"Perfil que você está editando (não muda o do jogo):",
+  btn_default:"Usar como perfil padrão (jogos que não reconheço)", btn_reset:"Restaurar teclas de fábrica",
+  binds_help:"Toque em <b>Capturar</b> e aperte a tecla ou botão do mouse novo no teclado ligado ao PS5. Também pode escolher na lista. F6, F7, F8, F9, F10, F11 e F12 são reservadas.",
+  th_action:"Ação", th_pad:"Controle", th_key1:"Tecla 1", th_key2:"Tecla 2",
+  lang_label:"Idioma / Language:", lang_auto:"Automático (idioma do PS5)",
+  hz_label:"Frequência de injeção", hz_auto:"Auto (250 Hz, serve para 30/60/120 fps)",
+  opt_auto:"Criar o DualSense virtual sozinho (sem F8) quando teclado e mouse responderem",
+  opt_nat:"Em jogos marcados como nativos, devolver o teclado/mouse ao PS5",
+  opt_autonat:"Marcar como nativos, sem perguntar, os jogos que a base de dados diz que já suportam teclado/mouse no PS5 (Fortnite, Call of Duty, Battlefield 6…)",
+  opt_rel:"Ao sair (F12, ou Shift+F12 no modo F12 liga/desliga), devolver o teclado/mouse ao PS5",
+  opt_autostart:"Iniciar automaticamente ao carregar o etaHEN",
+  opt_notmode:"Avisar com notificação ao trocar entre a pé e veículo (GTA)",
+  opt_lan:"Teclado e mouse de um PC: abra esta página no PC e jogue com o teclado e o mouse dele pela rede (qualquer pessoa na sua rede poderia usar).",
+  lan_link:"Abrir a página para jogar", lan_peer:"conectado: {p}",
+  opt_dsoff:"Trocar sozinho entre o volante/controle e meu DualSense (teste): ao usar o volante, a LUNA desliga seu DualSense; ao ligar o DualSense pelo botão PS, o volante pausa; aperte um botão do volante ou o acelerador para voltar",
+  opt_f12tog:"F12 liga e desliga teclado e mouse (volta ao DualSense sem fechar a LUNA). Shift+F12 fecha a LUNA",
+  st_standby:"Em espera: aperte F12 no jogo para usar teclado e mouse", st_paused12:"Teclado e mouse desligados: jogue com seu DualSense (F12 para voltar)",
+  act_btn:"Usar teclado e mouse", launched_by:"iniciado por {who}",
+  opt_hooks:"GTA VI 01.002.001: mira 1:1 do mouse (escreve um pequeno patch na câmera do jogo enquanto você joga). A detecção de veículos só lê memória e fica sempre ativa",
+  k_gta6:"GTA VI", g6_off:"—", g6_waiting:"Procurando o jogo…", g6_unsupported:"Versão não suportada (câmera normal)", g6_blocked:"Outro patch usa essa memória: só detecção de veículos",
+  g6_detect:"Detecção de veículos (mira 1:1 desligada)", g6_attached:"Mira 1:1 pausada (menu, mapa ou roda de armas)", g6_active:"Mira 1:1 ativa",
+  g6_in:"em veículo", g6_out:"a pé", v_stick:"Analógico direito (modo analógico, F7)", stick_on:"Modo analógico (minigames)", stick_off:"Voltar à mira 1:1",
+  h_ref:"Qual tecla é cada botão",
+  h_wheel:"Volante", w_ffb:"Ajustar o giro do volante conforme o veículo e sua mola de centralização",
+  w_ds:"Se aqui se mexe mas o jogo não responde, desligue seu DualSense (botão PS > Acessórios > seu controle > Desligar): enquanto ele está ligado, o jogo obedece a ele e não ao volante. Ou ative «Trocar sozinho entre o volante/controle e meu DualSense» em Geral.",
+  wspring:"Mola de centralização", wcar:"Giro em carros (de batente a batente)", wbike:"Giro em motos e bicicletas", wair:"Giro em aviões e helicópteros",
+  wadz:"Anti-zona-morta da direção", wpadz:"Anti-zona-morta dos pedais", w_rev:"Alavanca H em R: o acelerador anda de ré",
+  w_note:"Jogos que não são GTA usam o giro de carros. Se girar um pouquinho já esterça muito, diminua a anti-zona-morta; se precisa girar bastante antes de esterçar, aumente.",
+  w_nomotor:"Este volante não tem motor (ou não aceitou os comandos): gira {deg}° e centraliza com molas. Giros por veículo maiores que isso usam o volante inteiro.",
+  w_angle:"Volante", w_gas:"Acelerador", w_brake:"Freio", w_clutch:"Embreagem", w_gear:"Marcha", ref_note:"Para os botões que o jogo mostra na tela, no modo atual.",
+  raw_note:"GTA VI com mira 1:1: Sensibilidade, Vertical e Mirando vão direto para a câmera; Suavização, Zona morta e Curva só contam no modo analógico (F7) ou se a versão do jogo for outra.",
+  psens:"Velocidade do cursor e do mouse no menu",
+  ptr_help:"Modo ponteiro: o mouse move o cursor do navegador do PS5 (clique esquerdo = ✕, clique direito = ○, roda = rolar). Liga sozinho ao abrir esta página pelo ícone ou com <b>F11</b> (também no meio de um jogo) e desliga com o botão PS, ao abrir um jogo ou com F9.",
+  opt_openpage:"Ao abrir o ícone \"LUNA KBM VI\", mostrar esta página no PS5",
+  idle_label:"Desligar se não usar", idle_0:"Nunca (recomendado com início automático)", idle_15:"Depois de 15 min", idle_30:"Depois de 30 min", idle_60:"Depois de 60 min",
+  saved_at:"Ajustes salvos no PS5: /data/ps5-control-hub/config.ini", btn_stop:"Parar a LUNA",
+  st_waiting:"Esperando teclado e mouse", st_paused:"Pausado: jogue com seu DualSense (F6 para voltar)", pause_on:"Usar um DualSense de verdade", pause_off:"Voltar ao teclado e mouse", st_active:"Ativo", st_native:"Jogo nativo: teclado/mouse no PS5", st_released:"Teclado e mouse devolvidos ao PS5", st_stopped:"Parado", st_diag:"Diagnóstico (sem controle virtual)",
+  k_status:"Estado", k_game:"Jogo", k_profile:"Perfil em uso", k_receiver:"Teclado e mouse", k_vda:"Controle virtual", k_inject:"Injeção", k_lat:"Latência p50 / p95", k_reports:"Reports em 5 s (tecl./mouse)", k_mouse:"Mouse",
+  v_menu:"Nenhum (menu)", v_native:"Nativo", v_rx_bridge:"Com a LUNA", v_rx_ps5:"No PS5", v_connected:"Conectado", v_no:"Não", v_cursor:"Cursor (modo ponteiro)", v_camera:"Câmera", v_dpad:"Move o D-pad (menu)",
+  ptr_to_cam:"Usar mouse como câmera", ptr_to_cur:"Usar mouse como cursor",
+  no_game:"Nenhum jogo aberto: você está no menu do PS5 e vale o perfil «Menu do PS5» (WASD/setas ou mexer o mouse = D-pad, Enter/F/E/clique = ✕, Esc/clique direito = ○, Espaço = Options). Ao abrir um jogo, reconheço pelo Title ID e aplico o perfil dele.",
+  edit_menu:"Editar o perfil do menu", src_menu:"Menu do PS5", g_menu:"Menu do PS5",
+  unknown_game:"Jogo não reconhecido", t_auto:"Automático: ", t_native:"Nativo (teclado/mouse do próprio jogo)", t_other:"Outro jogo…", t_hide:"Esconder lista", t_games_az:"Perfis de jogos (A–Z)",
+  sug_native:"Segundo a base de dados, a versão de PS5 deste jogo <b>suporta teclado e mouse</b>. Se preferir esse suporte, toque em <b>Nativo</b>: a LUNA devolve o teclado e o mouse ao jogo enquanto ele estiver aberto.",
+  game_help:"O que você escolher fica lembrado para este jogo e vale na hora. \"Automático\" usa o perfil que a LUNA traz para este jogo.",
+  use_in:"Usar este perfil em ",
+  src_game:"Perfil deste jogo (teclas da versão de PC)", src_template:"Modelo por gênero (este jogo ainda não tem perfil próprio)",
+  src_default:"Jogo não reconhecido: usando o perfil padrão ★", src_rule:"Escolhido por você para este jogo", src_native:"Nativo: o jogo recebe o teclado e o mouse",
+  src_auto_native:"Nativo automático (a base de dados diz que o jogo suporta teclado/mouse)",
+  src_overlay:"Menu do PS5 sobre o jogo: perfil do menu. Tecla Windows (botão PS) de novo para voltar ao perfil do jogo",
+  src_overlay_auto:"Menu do PS5 sobre o jogo: perfil do menu. Volta sozinho ao perfil do jogo quando o jogo estiver na tela de novo",
+  conf3:"Teclas verificadas com fontes", conf2:"Algumas teclas inferidas: confira no jogo", conf1:"Sem verificação", conf0:"Modelo genérico",
+  native_badge:"Teclado/mouse nativo no PS5", edit_other:"Editar outro perfil…", close_list:"Fechar lista",
+  k_mode:"Modo", v_foot:"A pé", v_vehicle:"Em veículo", v_bike:"De bicicleta", v_air:"No ar", mode_help:"(F: a pé ↔ veículo ao entrar/sair; B troca de modo; ou estes botões)", lay_2:"Sempre", lay_0:"A pé", lay_1:"Em veículo", lay_3:"De bicicleta", lay_4:"No ar",
+  layers_help:"Este perfil tem teclas diferentes por modo. F (entrar/sair) vai de a pé para veículo e volta; B troca de modo (no GTA: a pé → carro → bicicleta → ar).",
+  g_inuse:"Em uso agora", g_templates:"Modelos", g_games:"Jogos (A–Z)", legend:"★ = perfil padrão para jogos que não reconheço · • = modificado por você · ✎ = importado (personalizado)",
+  h_help:"Algo não funciona?", help_text:"Tente primeiro <b>Reconectar teclado e mouse</b> (F8). Se continuar, exporte o diagnóstico e anexe num <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">relato no GitHub</a>. Não inclui as teclas que você aperta; inclui seus ajustes, os Title IDs dos seus jogos e o log da LUNA.",
+  btn_diag:"Exportar diagnóstico", btn_dl_txt:"Baixar .txt",
+  k_pad:"Controle ou volante (USB)",
+  retake:"Reconectar teclado e mouse", retake_help:"Se o mouse ou o teclado pararam de responder: solta e pega de novo", retake_ok:"Reconectando teclado e mouse…",
+  h_share:"Compartilhar e importar perfis", share_help:"Exporte um perfil para guardar ou passar para outro jogador, ou importe um (arquivo .json ou texto colado). Perfis importados ficam salvos no PS5 (/data/ps5-control-hub/profiles); não precisa recompilar nada.",
+  btn_export:"Exportar «{n}»", btn_dl:"Baixar .json", btn_copy:"Copiar", copied:"Copiado", import_h:"Importar um perfil", import_ph:"Cole aqui o JSON do perfil…",
+  btn_import:"Importar", imported:"Perfil importado: {n}", import_empty:"Cole um perfil ou escolha um arquivo .json",
+  btn_del_custom:"Apagar este perfil importado", btn_del_override:"Tirar minha versão importada (voltar à de fábrica)", confirm_del:"Apagar o perfil importado «{n}»?",
+  src_custom:"Perfil importado para este jogo (Title ID)",
+  notes:"Notas da pesquisa de teclas (em inglês)",
+  s_sens:"Sensibilidade", s_yratio:"Vertical (% de X)", s_ads:"Sensibilidade mirando (ADS)", s_smooth:"Suavização", s_dz:"Zona morta do jogo (Shift+F10 mede)", s_curve:"Impulso em movimentos pequenos",
+  feel_h:"Parece pesado ou com atraso?", feel_game:"Para este jogo: ",
+  feel_gen:"Quase sempre é o jogo, não a LUNA: ele ignora movimentos pequenos do analógico (zona morta) e acelera a câmera aos poucos. 1) No jogo, diminua a zona morta do analógico direito e aumente a aceleração de câmera (ou ponha a curva em Linear). 2) Dentro do jogo aperte F10: a câmera gira devagar e você clica assim que ela se mexer; isso salva a zona morta neste perfil. 3) Se ainda estiver difícil mirar fino, aumente «Impulso em movimentos pequenos».", invert:"Inverter eixo vertical",
+  capture:"Capturar", pick:"Escolher tecla", none:"(nenhuma)",
+  as_on:"Ligado: o etaHEN inicia sozinho toda vez que carrega.", as_avail:"O ELF já está em /data/etaHEN/payloads/. Marque a caixa para iniciar sozinho.",
+  as_missing:"Para ativar, copie ps5-control-hub.elf (sem número de versão) para /data/etaHEN/payloads/ por FTP. Se houver um ps5-kbm-bridge.elf antigo lá, apague.",
+  hz_note:"Em uso: {hz} Hz. O mouse é convertido por velocidade, então a sensação é a mesma em qualquer frequência; mais Hz só diminui a latência.",
+  forget:"Esquecer", no_titles:"Você ainda não mudou o perfil de nenhum jogo. Cada jogo usa seu perfil automático (ou o modelo do gênero; os que não reconheço, o perfil padrão ★).",
+  err:"Erro: ", moved:"Essa tecla estava em «{a}»; tirei de lá", shared:"«{a}» também usa essa tecla: nesse veículo manda a do veículo; a pé e nos demais, a que vale para todos", noconn:"Sem conexão com a LUNA", press_now:"Aperte a tecla nova no teclado do PS5",
+  cap_timeout:"Nenhuma tecla apertada (10 s)", cap_cancel:"Captura cancelada", cap_ok:"Atribuída: ",
+  confirm_reset:"Restaurar as teclas e ajustes de fábrica deste perfil?", confirm_stop:"Parar a LUNA? O controle virtual será removido."
+},
+en: {
+  ps5hint:"To leave: PS button (or Windows key)",
+  offline:"No connection to Control Hub. Is it running on the PS5, and are you on the same network?",
+  h_status:"Status", h_game:"Current game", h_profile:"Profile", h_binds:"Key bindings", h_general:"General", h_titles:"Remembered games",
+  editing:"Profile you are editing (doesn't change the game's profile):",
+  btn_default:"Use as default profile (games I don't recognise)", btn_reset:"Restore factory keys",
+  binds_help:"Tap <b>Capture</b> and press the new key or mouse button on the keyboard connected to the PS5. You can also pick it from the list. F6, F7, F8, F9, F10, F11 and F12 are reserved.",
+  th_action:"Action", th_pad:"Controller", th_key1:"Key 1", th_key2:"Key 2",
+  lang_label:"Idioma / Language:", lang_auto:"Automatic (PS5 language)",
+  hz_label:"Injection rate", hz_auto:"Auto (250 Hz, works for 30/60/120 fps)",
+  opt_auto:"Create the virtual DualSense automatically (no F8) once the keyboard and mouse respond",
+  opt_nat:"For games marked native, hand the keyboard/mouse back to the PS5",
+  opt_autonat:"Mark as native, without asking, the games that the database says already support keyboard/mouse on PS5 (Fortnite, Call of Duty, Battlefield 6…)",
+  opt_rel:"On exit (F12, or Shift+F12 in F12 on/off mode), hand the keyboard/mouse back to the PS5",
+  opt_autostart:"Start automatically when etaHEN loads",
+  opt_notmode:"Show a notification when switching between on foot and vehicle (GTA)",
+  opt_lan:"Keyboard and mouse from a PC: open this page on the PC and play with its keyboard and mouse over the network (anyone on your network could use it).",
+  lan_link:"Open the play page", lan_peer:"connected: {p}",
+  opt_dsoff:"Switch between the wheel or controller and my DualSense by itself (test): using the wheel turns your DualSense off; turning the DualSense on with its PS button pauses the wheel; press a wheel button or the gas to switch back",
+  opt_f12tog:"F12 turns keyboard & mouse on and off (back to your DualSense without closing Control Hub). Shift+F12 closes Control Hub",
+  st_standby:"Standby: press F12 in game to use keyboard & mouse", st_paused12:"Keyboard & mouse off: play with your DualSense (F12 to come back)",
+  act_btn:"Use keyboard & mouse", launched_by:"started by {who}",
+  opt_hooks:"GTA VI 01.002.001: 1:1 mouse aim (writes a small patch into the game's camera while you play). Vehicle detection only reads memory and is always on",
+  k_gta6:"GTA VI", g6_off:"—", g6_waiting:"Looking for the game…", g6_unsupported:"Version not supported (normal camera)", g6_blocked:"Another patch uses that memory: vehicle detection only",
+  g6_detect:"Vehicle detection (1:1 aim off)", g6_attached:"1:1 aim paused (menu, map or weapon wheel)", g6_active:"1:1 aim on",
+  g6_in:"in a vehicle", g6_out:"on foot", v_stick:"Right stick (stick mode, F7)", stick_on:"Stick mode (minigames)", stick_off:"Back to 1:1 aim",
+  h_ref:"Which key is each button",
+  h_wheel:"Steering wheel", w_ffb:"Set the wheel's rotation for each vehicle and its centering spring",
+  w_ds:"If it moves here but the game doesn't respond, turn your DualSense off (PS button > Accessories > your controller > Turn Off): while it's on, the game listens to it instead of the wheel. Or turn on «Switch between the wheel or controller and my DualSense by itself» under General.",
+  wspring:"Centering spring", wcar:"Rotation in cars (lock to lock)", wbike:"Rotation on motorbikes and bicycles", wair:"Rotation in planes and helicopters",
+  wadz:"Steering anti-deadzone", wpadz:"Pedal anti-deadzone", w_rev:"H-shifter in R: the gas pedal reverses",
+  w_note:"Games other than GTA use the car rotation. If a tiny turn of the wheel already steers a lot, lower the anti-deadzone; if you have to turn a fair bit before the car steers, raise it.",
+  w_nomotor:"This wheel has no motor (or didn't take the commands): it turns {deg}° and centres with springs. Vehicle rotations larger than that use the whole wheel.",
+  w_angle:"Wheel", w_gas:"Gas", w_brake:"Brake", w_clutch:"Clutch", w_gear:"Gear", ref_note:"For the buttons the game shows on screen, in the current mode.",
+  raw_note:"GTA VI with 1:1 aim: Sensitivity, Vertical and Aiming apply straight to the camera; Smoothing, Dead zone and Curve only count in stick mode (F7) or on another game version.",
+  psens:"Cursor and menu mouse speed",
+  ptr_help:"Pointer mode: the mouse moves the PS5 browser cursor (left click = ✕, right click = ○, wheel = scroll). It turns on when you open this page from the icon or with <b>F11</b> (also in the middle of a game) and turns off with the PS button, when a game opens, or with F9.",
+  opt_openpage:"When opening the \"PS5 Control Hub\" icon, show this page on the PS5",
+  idle_label:"Turn off when idle", idle_0:"Never (recommended with autostart)", idle_15:"After 15 min", idle_30:"After 30 min", idle_60:"After 60 min",
+  saved_at:"Settings saved on the PS5: /data/ps5-control-hub/config.ini", btn_stop:"Stop Control Hub",
+  st_waiting:"Waiting for keyboard and mouse", st_paused:"Paused: play with your DualSense (F6 to come back)", pause_on:"Use a real DualSense", pause_off:"Back to keyboard and mouse", st_active:"Active", st_native:"Native game: keyboard/mouse on the PS5", st_released:"Keyboard and mouse handed back to the PS5", st_stopped:"Stopped", st_diag:"Diagnostics (no virtual controller)",
+  k_status:"Status", k_game:"Game", k_profile:"Profile in use", k_receiver:"Keyboard and mouse", k_vda:"Virtual controller", k_inject:"Injection", k_lat:"Latency p50 / p95", k_reports:"Reports 5 s (kbd/mouse)", k_mouse:"Mouse",
+  v_menu:"None (menu)", v_native:"Native", v_rx_bridge:"Held by Control Hub", v_rx_ps5:"On the PS5", v_connected:"Connected", v_no:"No", v_cursor:"Cursor (pointer mode)", v_camera:"Camera", v_dpad:"Moves the D-pad (menu)",
+  ptr_to_cam:"Use mouse as camera", ptr_to_cur:"Use mouse as cursor",
+  no_game:"No game is open: you're in the PS5 menu and the \"PS5 menu\" profile is in use (WASD/arrows or moving the mouse = D-pad, Enter/F/E/click = ✕, Esc/right click = ○, Space = Options). When you open a game, I recognise it by its Title ID and apply its profile.",
+  edit_menu:"Edit the menu profile", src_menu:"PS5 menu", g_menu:"PS5 menu",
+  unknown_game:"Unrecognised game", t_auto:"Automatic: ", t_native:"Native (game's own keyboard/mouse)", t_other:"Other game…", t_hide:"Hide list", t_games_az:"Game profiles (A–Z)",
+  sug_native:"According to the database, the PS5 version of this game <b>supports keyboard and mouse</b>. If you'd rather use that, tap <b>Native</b>: Control Hub hands the keyboard and mouse to the game while it is open.",
+  game_help:"Your choice is remembered for this game and applied right away. \"Automatic\" uses the profile Control Hub ships for this game.",
+  use_in:"Use this profile in ",
+  src_game:"This game's profile (PC version keys)", src_template:"Genre template (this game has no profile of its own yet)",
+  src_default:"Unrecognised game: using the default profile ★", src_rule:"Chosen by you for this game", src_native:"Native: the game gets the keyboard and mouse",
+  src_auto_native:"Automatic native (the database says this game supports keyboard/mouse)",
+  src_overlay:"PS5 menu over the game: menu profile. Press the Windows key (PS button) again to go back to the game's profile",
+  src_overlay_auto:"PS5 menu over the game: menu profile. It goes back to the game's profile by itself when the game is on screen again",
+  conf3:"Keys verified against sources", conf2:"Some keys inferred: check them in game", conf1:"Unverified", conf0:"Generic template",
+  native_badge:"Native keyboard/mouse on PS5", edit_other:"Edit another profile…", close_list:"Close list",
+  k_mode:"Mode", v_foot:"On foot", v_vehicle:"In vehicle", v_bike:"On a bike", v_air:"In the air", mode_help:"(F: on foot ↔ vehicle when you get in/out; B changes mode; or these buttons)", lay_2:"Always", lay_0:"On foot", lay_1:"In vehicle", lay_3:"On a bike", lay_4:"In the air",
+  layers_help:"This profile has different keys per mode. F (enter/exit) goes from on foot to vehicle and back; B changes mode (GTA: foot → car → bike → air).",
+  g_inuse:"In use now", g_templates:"Templates", g_games:"Games (A–Z)", legend:"★ = default profile for games I don't recognise · • = changed by you · ✎ = imported (custom)",
+  h_help:"Something not working?", help_text:"First try <b>Reconnect keyboard and mouse</b> (F8). If it persists, export the diagnostics and attach them to a <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">GitHub issue</a>. It doesn't include the keys you press; it does include your settings, your games' Title IDs and the Control Hub log.",
+  btn_diag:"Export diagnostics", btn_dl_txt:"Download .txt",
+  k_pad:"Controller or wheel (USB)",
+  retake:"Reconnect keyboard and mouse", retake_help:"If the mouse or keyboard stopped responding: lets go of them and takes them again", retake_ok:"Reconnecting keyboard and mouse…",
+  h_share:"Share and import profiles", share_help:"Export a profile to keep it or give it to another player, or import one (a .json file or pasted text). Imported profiles are saved on the PS5 (/data/ps5-control-hub/profiles); nothing needs rebuilding.",
+  btn_export:"Export “{n}”", btn_dl:"Download .json", btn_copy:"Copy", copied:"Copied", import_h:"Import a profile", import_ph:"Paste the profile JSON here…",
+  btn_import:"Import", imported:"Profile imported: {n}", import_empty:"Paste a profile or pick a .json file",
+  btn_del_custom:"Delete this imported profile", btn_del_override:"Remove my imported version (back to factory)", confirm_del:"Delete the imported profile “{n}”?",
+  src_custom:"Imported profile for this game (Title ID)",
+  notes:"Key research notes",
+  s_sens:"Sensitivity", s_yratio:"Vertical (% of X)", s_ads:"Aiming sensitivity (ADS)", s_smooth:"Smoothing", s_dz:"Game dead zone (Shift+F10 measures it)", s_curve:"Small-movement boost",
+  feel_h:"Feels heavy or laggy?", feel_game:"For this game: ",
+  feel_gen:"It's almost always the game, not Control Hub: it ignores small stick movements (dead zone) and speeds the camera up gradually. 1) In the game, lower the right stick dead zone and raise camera acceleration (or set the curve to Linear). 2) In the game, press F10: the camera turns slowly and you click as soon as it moves; that saves the dead zone in this profile. 3) If fine aiming is still hard, raise \"Small-movement boost\".", invert:"Invert vertical axis",
+  capture:"Capture", pick:"Pick key", none:"(none)",
+  as_on:"On: etaHEN starts it every time it loads.", as_avail:"The ELF is already in /data/etaHEN/payloads/. Tick the box to start it automatically.",
+  as_missing:"To enable it, copy ps5-control-hub.elf (without the version number) to /data/etaHEN/payloads/ over FTP. If an old ps5-kbm-bridge.elf is there, delete it.",
+  hz_note:"In use: {hz} Hz. The mouse is converted by speed, so it feels the same at any rate; more Hz only lowers latency.",
+  forget:"Forget", no_titles:"You haven't changed any game's profile yet. Each game uses its automatic profile (or its genre template; games I don't recognise use the default profile ★).",
+  err:"Error: ", moved:"That key was on «{a}»; I removed it from there", shared:"«{a}» also uses that key: in that vehicle the vehicle action wins; on foot and everywhere else the all-modes one does", noconn:"No connection to Control Hub", press_now:"Press the new key on the PS5 keyboard",
+  cap_timeout:"No key was pressed (10 s)", cap_cancel:"Capture cancelled", cap_ok:"Assigned: ",
+  confirm_reset:"Restore this profile's factory keys and settings?", confirm_stop:"Stop Control Hub? The virtual controller will be removed."
+}};
+const KEYNAMES = {
+  es: {MOUSE1:"Clic izq.",MOUSE2:"Clic der.",MOUSE3:"Clic rueda",MOUSE4:"Mouse 4",MOUSE5:"Mouse 5",
+    WHEEL_UP:"Rueda ↑",WHEEL_DOWN:"Rueda ↓",LSHIFT:"Shift izq.",RSHIFT:"Shift der.",LCTRL:"Ctrl izq.",RCTRL:"Ctrl der.",
+    LALT:"Alt",RALT:"AltGr",LGUI:"Win",RGUI:"Win der.",SPACE:"Espacio",ESC:"Esc",ENTER:"Enter",BACKSPACE:"Borrar",
+    TAB:"Tab",UP:"↑",DOWN:"↓",LEFT:"←",RIGHT:"→",SEMICOLON:"Ñ",CAPSLOCK:"Bloq May",GRAVE:"º",MINUS:"' ?",
+    EQUAL:"¡ ¿",LBRACKET:"` ^",RBRACKET:"+ *",BACKSLASH:"Ç",QUOTE:"´ ¨",COMMA:",",PERIOD:".",SLASH:"-",
+    ISO_BACKSLASH:"< >",PAGEUP:"RePág",PAGEDOWN:"AvPág",DELETE:"Supr",INSERT:"Insert",HOME:"Inicio",END:"Fin"},
+  pt: {MOUSE1:"Clique esq.",MOUSE2:"Clique dir.",MOUSE3:"Clique da roda",MOUSE4:"Mouse 4",MOUSE5:"Mouse 5",
+    WHEEL_UP:"Roda ↑",WHEEL_DOWN:"Roda ↓",LSHIFT:"Shift esq.",RSHIFT:"Shift dir.",LCTRL:"Ctrl esq.",RCTRL:"Ctrl dir.",
+    LALT:"Alt",RALT:"AltGr",LGUI:"Win",RGUI:"Win dir.",SPACE:"Espaço",ESC:"Esc",ENTER:"Enter",BACKSPACE:"Backspace",
+    TAB:"Tab",UP:"↑",DOWN:"↓",LEFT:"←",RIGHT:"→",SEMICOLON:"Ç",CAPSLOCK:"Caps Lock",GRAVE:"'",MINUS:"-",
+    EQUAL:"=",LBRACKET:"[",RBRACKET:"]",BACKSLASH:"\\",QUOTE:"~",COMMA:",",PERIOD:".",SLASH:"/",
+    ISO_BACKSLASH:"\\ (ISO)",PAGEUP:"Page Up",PAGEDOWN:"Page Down",DELETE:"Delete",INSERT:"Insert",HOME:"Home",END:"End"},
+  en: {MOUSE1:"Left click",MOUSE2:"Right click",MOUSE3:"Middle click",MOUSE4:"Mouse 4",MOUSE5:"Mouse 5",
+    WHEEL_UP:"Wheel ↑",WHEEL_DOWN:"Wheel ↓",LSHIFT:"L Shift",RSHIFT:"R Shift",LCTRL:"L Ctrl",RCTRL:"R Ctrl",
+    LALT:"Alt",RALT:"R Alt",LGUI:"Win",RGUI:"R Win",SPACE:"Space",ESC:"Esc",ENTER:"Enter",BACKSPACE:"Backspace",
+    TAB:"Tab",UP:"↑",DOWN:"↓",LEFT:"←",RIGHT:"→",SEMICOLON:";",CAPSLOCK:"Caps Lock",GRAVE:"`",MINUS:"-",
+    EQUAL:"=",LBRACKET:"[",RBRACKET:"]",BACKSLASH:"\\",QUOTE:"'",COMMA:",",PERIOD:".",SLASH:"/",
+    ISO_BACKSLASH:"\\ (ISO)",PAGEUP:"Page Up",PAGEDOWN:"Page Down",DELETE:"Delete",INSERT:"Insert",HOME:"Home",END:"End"}};
+const OUTNAMES = {
+  es: {CROSS:"✕",CIRCLE:"○",SQUARE:"□",TRIANGLE:"△",L1:"L1",R1:"R1",L2:"L2",R2:"R2",L3:"L3",R3:"R3",
+    OPTIONS:"Options",TOUCHPAD:"Touchpad",PS:"Botón PS",CREATE:"Create (Share)",DPAD_UP:"Cruceta ↑",DPAD_DOWN:"Cruceta ↓",DPAD_LEFT:"Cruceta ←",
+    DPAD_RIGHT:"Cruceta →",LS_UP:"Stick izq. ↑",LS_DOWN:"Stick izq. ↓",LS_LEFT:"Stick izq. ←",LS_RIGHT:"Stick izq. →",MODE_TOGGLE:"modo a pie ↔ vehículo",MODE_CYCLE:"siguiente modo",WEAPON_PREV:"arma anterior (scroll)",WEAPON_NEXT:"arma siguiente (scroll)",HOLD_TOUCHPAD:"mantener touchpad",HOLD_SOCIAL:"mantener = social",RUN_PULSE:"correr (mantener Shift)",HOLD_DPAD_LEFT:"mantener cruceta ←",SLOT_1:"rueda pos. 1",SLOT_2:"rueda pos. 2",SLOT_3:"rueda pos. 3",SLOT_4:"rueda pos. 4",SLOT_5:"rueda pos. 5",SLOT_6:"rueda pos. 6",SLOT_7:"rueda pos. 7",SLOT_8:"rueda pos. 8"},
+  pt: {CROSS:"✕",CIRCLE:"○",SQUARE:"□",TRIANGLE:"△",L1:"L1",R1:"R1",L2:"L2",R2:"R2",L3:"L3",R3:"R3",
+    OPTIONS:"Options",TOUCHPAD:"Touchpad",PS:"Botão PS",CREATE:"Create (Share)",DPAD_UP:"D-pad ↑",DPAD_DOWN:"D-pad ↓",DPAD_LEFT:"D-pad ←",
+    DPAD_RIGHT:"D-pad →",LS_UP:"Analógico esq. ↑",LS_DOWN:"Analógico esq. ↓",LS_LEFT:"Analógico esq. ←",LS_RIGHT:"Analógico esq. →",MODE_TOGGLE:"modo a pé ↔ veículo",MODE_CYCLE:"próximo modo",WEAPON_PREV:"arma anterior (scroll)",WEAPON_NEXT:"arma seguinte (scroll)",HOLD_TOUCHPAD:"segurar touchpad",HOLD_SOCIAL:"segurar = social",RUN_PULSE:"correr (segurar Shift)",HOLD_DPAD_LEFT:"segurar D-pad ←",SLOT_1:"roda pos. 1",SLOT_2:"roda pos. 2",SLOT_3:"roda pos. 3",SLOT_4:"roda pos. 4",SLOT_5:"roda pos. 5",SLOT_6:"roda pos. 6",SLOT_7:"roda pos. 7",SLOT_8:"roda pos. 8"},
+  en: {CROSS:"✕",CIRCLE:"○",SQUARE:"□",TRIANGLE:"△",L1:"L1",R1:"R1",L2:"L2",R2:"R2",L3:"L3",R3:"R3",
+    OPTIONS:"Options",TOUCHPAD:"Touchpad",PS:"PS button",CREATE:"Create (Share)",DPAD_UP:"D-pad ↑",DPAD_DOWN:"D-pad ↓",DPAD_LEFT:"D-pad ←",
+    DPAD_RIGHT:"D-pad →",LS_UP:"Left stick ↑",LS_DOWN:"Left stick ↓",LS_LEFT:"Left stick ←",LS_RIGHT:"Left stick →",MODE_TOGGLE:"on foot ↔ vehicle mode",MODE_CYCLE:"next mode",WEAPON_PREV:"previous weapon (scroll)",WEAPON_NEXT:"next weapon (scroll)",HOLD_TOUCHPAD:"hold touchpad",HOLD_SOCIAL:"hold = social",RUN_PULSE:"run (hold Shift)",HOLD_DPAD_LEFT:"hold D-pad left",SLOT_1:"wheel slot 1",SLOT_2:"wheel slot 2",SLOT_3:"wheel slot 3",SLOT_4:"wheel slot 4",SLOT_5:"wheel slot 5",SLOT_6:"wheel slot 6",SLOT_7:"wheel slot 7",SLOT_8:"wheel slot 8"}};
+
+Object.assign(STR,{"ru":{"h_status":"Состояние","h_game":"Текущая игра","h_profile":"Профиль","h_binds":"Назначение клавиш","h_general":"Общие","h_titles":"Запомненные игры","editing":"Редактируемый профиль:","btn_default":"Сделать профилем по умолчанию","btn_reset":"Сбросить клавиши","binds_help":"Нажмите <b>Захват</b> и новую клавишу/кнопку мыши на клавиатуре PS5. F6–F12 зарезервированы.","th_action":"Действие","th_pad":"Контроллер","th_key1":"Клавиша 1","th_key2":"Клавиша 2","lang_label":"Язык:","lang_auto":"Авто (язык PS5)","s_sens":"Чувствительность","s_yratio":"Вертикаль (% X)","s_ads":"Чувствительность прицела (ADS)","s_smooth":"Сглаживание","s_dz":"Мёртвая зона игры (Shift+F10)","s_curve":"Усиление малых движений","invert":"Инвертировать Y","capture":"Захват","pick":"Выбрать","none":"Нет","press_now":"Нажмите новую клавишу сейчас","err":"Ошибка: ","noconn":"Нет соединения с LUNA","k_status":"Состояние","k_game":"Игра","k_profile":"Профиль","k_receiver":"Клавиатура и мышь","k_vda":"Виртуальный контроллер","k_mouse":"Мышь","v_connected":"подключено","v_no":"нет","v_menu":"Меню PS5","v_native":"Родные клавиатура/мышь","retake":"Переподключить","saved_at":"Настройки сохраняются автоматически","btn_stop":"Остановить LUNA","h_help":"Помощь","btn_diag":"Диагностика","h_share":"Профили: экспорт/импорт","import_h":"Импорт профиля","btn_import":"Импортировать","btn_export":"Экспорт","btn_dl":"Скачать .json","btn_copy":"Копировать"},"fr":{"h_status":"État","h_game":"Jeu actuel","h_profile":"Profil","h_binds":"Assignation des touches","h_general":"Général","h_titles":"Jeux mémorisés","editing":"Profil modifié :","btn_default":"Profil par défaut","btn_reset":"Réinitialiser les touches","binds_help":"Touchez <b>Capturer</b> puis la nouvelle touche/bouton sur le clavier PS5. F6–F12 réservées.","th_action":"Action","th_pad":"Manette","th_key1":"Touche 1","th_key2":"Touche 2","lang_label":"Langue :","lang_auto":"Automatique (langue PS5)","s_sens":"Sensibilité","s_yratio":"Vertical (% X)","s_ads":"Sensibilité visée (ADS)","s_smooth":"Lissage","s_dz":"Zone morte du jeu (Shift+F10)","s_curve":"Boost petits mouvements","invert":"Inverser Y","capture":"Capturer","pick":"Choisir","none":"Aucune","press_now":"Appuyez sur la nouvelle touche","err":"Erreur : ","noconn":"Pas de connexion à LUNA","k_status":"État","k_game":"Jeu","k_profile":"Profil","k_receiver":"Clavier et souris","k_vda":"Manette virtuelle","k_mouse":"Souris","v_connected":"connectée","v_no":"non","v_menu":"Menu PS5","v_native":"Clavier/souris natifs","retake":"Reconnecter","saved_at":"Réglages enregistrés automatiquement","btn_stop":"Arrêter LUNA","h_help":"Aide","btn_diag":"Diagnostic","h_share":"Profils : export/import","import_h":"Importer un profil","btn_import":"Importer","btn_export":"Exporter","btn_dl":"Télécharger .json","btn_copy":"Copier"},"de":{"h_status":"Status","h_game":"Aktuelles Spiel","h_profile":"Profil","h_binds":"Tastenbelegung","h_general":"Allgemein","h_titles":"Gemerkte Spiele","editing":"Profil bearbeiten:","btn_default":"Als Standardprofil","btn_reset":"Tasten zurücksetzen","binds_help":"<b>Erfassen</b> antippen und neue Taste/Maustaste auf PS5-Tastatur drücken. F6–F12 reserviert.","th_action":"Aktion","th_pad":"Controller","th_key1":"Taste 1","th_key2":"Taste 2","lang_label":"Sprache:","lang_auto":"Automatisch (PS5-Sprache)","s_sens":"Empfindlichkeit","s_yratio":"Vertikal (% X)","s_ads":"Zielempfindlichkeit (ADS)","s_smooth":"Glättung","s_dz":"Spiel-Totzone (Shift+F10)","s_curve":"Kleine Bewegungen verstärken","invert":"Y invertieren","capture":"Erfassen","pick":"Wählen","none":"Keine","press_now":"Jetzt neue Taste drücken","err":"Fehler: ","noconn":"Keine Verbindung zu LUNA","k_status":"Status","k_game":"Spiel","k_profile":"Profil","k_receiver":"Tastatur und Maus","k_vda":"Virtueller Controller","k_mouse":"Maus","v_connected":"verbunden","v_no":"nein","v_menu":"PS5-Menü","v_native":"Native Tastatur/Maus","retake":"Neu verbinden","saved_at":"Einstellungen werden automatisch gespeichert","btn_stop":"LUNA stoppen","h_help":"Hilfe","btn_diag":"Diagnose","h_share":"Profile exportieren/importieren","import_h":"Profil importieren","btn_import":"Importieren","btn_export":"Exportieren","btn_dl":".json herunterladen","btn_copy":"Kopieren"},"it":{"h_status":"Stato","h_game":"Gioco attuale","h_profile":"Profilo","h_binds":"Assegnazione tasti","h_general":"Generale","h_titles":"Giochi ricordati","editing":"Profilo in modifica:","btn_default":"Usa come predefinito","btn_reset":"Ripristina tasti","binds_help":"Tocca <b>Cattura</b> e premi il nuovo tasto/pulsante sulla tastiera PS5. F6–F12 riservati.","th_action":"Azione","th_pad":"Controller","th_key1":"Tasto 1","th_key2":"Tasto 2","lang_label":"Lingua:","lang_auto":"Automatico (lingua PS5)","s_sens":"Sensibilità","s_yratio":"Verticale (% X)","s_ads":"Sensibilità mira (ADS)","s_smooth":"Fluidità","s_dz":"Zona morta gioco (Shift+F10)","s_curve":"Boost piccoli movimenti","invert":"Inverti Y","capture":"Cattura","pick":"Scegli","none":"Nessuno","press_now":"Premi ora il nuovo tasto","err":"Errore: ","noconn":"Nessuna connessione a LUNA","k_status":"Stato","k_game":"Gioco","k_profile":"Profilo","k_receiver":"Tastiera e mouse","k_vda":"Controller virtuale","k_mouse":"Mouse","v_connected":"connesso","v_no":"no","v_menu":"Menu PS5","v_native":"Tastiera/mouse nativi","retake":"Riconnetti","saved_at":"Impostazioni salvate automaticamente","btn_stop":"Ferma LUNA","h_help":"Aiuto","btn_diag":"Diagnostica","h_share":"Profili: esporta/importa","import_h":"Importa profilo","btn_import":"Importa","btn_export":"Esporta","btn_dl":"Scarica .json","btn_copy":"Copia"},"ja":{"h_status":"状態","h_game":"現在のゲーム","h_profile":"プロファイル","h_binds":"キー割り当て","h_general":"一般","h_titles":"記憶したゲーム","editing":"編集中プロファイル：","btn_default":"既定プロファイルにする","btn_reset":"キーをリセット","binds_help":"<b>キャプチャ</b>を押し、PS5キーボードで新しいキー/マウスボタンを押してください。F6–F12は予約済み。","th_action":"アクション","th_pad":"コントローラー","th_key1":"キー1","th_key2":"キー2","lang_label":"言語：","lang_auto":"自動（PS5言語）","s_sens":"感度","s_yratio":"縦（% X）","s_ads":"照準感度(ADS)","s_smooth":"スムージング","s_dz":"ゲームのデッドゾーン(Shift+F10)","s_curve":"小さい動きを増幅","invert":"Y反転","capture":"キャプチャ","pick":"選択","none":"なし","press_now":"新しいキーを押してください","err":"エラー：","noconn":"LUNAに接続できません","k_status":"状態","k_game":"ゲーム","k_profile":"プロファイル","k_receiver":"キーボードとマウス","k_vda":"仮想コントローラー","k_mouse":"マウス","v_connected":"接続済み","v_no":"なし","v_menu":"PS5メニュー","v_native":"ネイティブKB/M","retake":"再接続","saved_at":"設定は自動保存されます","btn_stop":"LUNA停止","h_help":"ヘルプ","btn_diag":"診断","h_share":"プロファイル書き出し/読み込み","import_h":"プロファイル読み込み","btn_import":"読み込む","btn_export":"書き出す","btn_dl":".jsonダウンロード","btn_copy":"コピー"},"zh":{"h_status":"状态","h_game":"当前游戏","h_profile":"配置文件","h_binds":"按键绑定","h_general":"通用","h_titles":"记住的游戏","editing":"正在编辑的配置文件：","btn_default":"设为默认配置文件","btn_reset":"恢复按键","binds_help":"点<b>捕获</b>，然后在PS5键盘按新键/鼠标按钮。F6–F12保留。","th_action":"动作","th_pad":"控制器","th_key1":"按键1","th_key2":"按键2","lang_label":"语言：","lang_auto":"自动（PS5语言）","s_sens":"灵敏度","s_yratio":"垂直(% X)","s_ads":"瞄准灵敏度(ADS)","s_smooth":"平滑","s_dz":"游戏死区(Shift+F10)","s_curve":"小移动增强","invert":"反转Y","capture":"捕获","pick":"选择","none":"无","press_now":"现在按新键","err":"错误：","noconn":"无法连接LUNA","k_status":"状态","k_game":"游戏","k_profile":"配置文件","k_receiver":"键盘和鼠标","k_vda":"虚拟控制器","k_mouse":"鼠标","v_connected":"已连接","v_no":"否","v_menu":"PS5菜单","v_native":"原生键盘/鼠标","retake":"重新连接","saved_at":"设置自动保存","btn_stop":"停止LUNA","h_help":"帮助","btn_diag":"诊断","h_share":"配置文件导出/导入","import_h":"导入配置文件","btn_import":"导入","btn_export":"导出","btn_dl":"下载.json","btn_copy":"复制"}});
+const t = (k, vars) => { let s = (STR[L] && STR[L][k]) || STR.en[k] || STR.es[k] || k; if (vars) for (const v in vars) s = s.replace("{" + v + "}", vars[v]); return s; };
+const kn = k => k ? ((KEYNAMES[L]||KEYNAMES.en)[k] || KEYNAMES.en[k] || k) : "—";
+const on = o => o.split("+").map(x => (OUTNAMES[L]||OUTNAMES.en)[x] || OUTNAMES.en[x] || x).join(" + ");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pnameOf = p => (L !== "pt" && L !== "es" && p.name_en ? p.name_en : p.name).replace(/^(Plantilla|Template): /, "");
+const alabel = a => (L !== "pt" && L !== "es" && a.label_en) ? a.label_en : a.label;
+
+/* Language: the setting, else the PS5 system language, else the browser's. */
+function pickLang(){
+  const langs = ["pt","en","es","ru","fr","de","it","ja","zh"];
+  const c = S.config.lang, sys = S.runtime.sys_lang;
+  if (langs.includes(c)) return c;
+  if (langs.includes(sys)) return sys;
+  const nav = String(navigator.language || "").toLowerCase().slice(0,2);
+  return langs.includes(nav) ? nav : "en";
+}
+function applyStatic(){
+  document.documentElement.lang = L === "pt" ? "pt-BR" : L;
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+}
+
+function toast(m){const e=$("toast");e.textContent=m;e.classList.add("show");clearTimeout(e._h);e._h=setTimeout(()=>e.classList.remove("show"),2600);}
+async function call(path, params){
+  const p = Object.assign({}, params||{});
+  if (TOKEN) p.token = TOKEN;
+  const qs = new URLSearchParams(p).toString();
+  try{
+    const r = await fetch(API + path + (qs?"?"+qs:""));
+    const j = await r.json();
+    if(!j.ok) toast(t("err") + (j.error||r.status));
+    else if(j.moved_from){
+      const a = (profile().actions || []).find(x => x.id === j.moved_from);
+      toast(t("moved", {a: a ? alabel(a) : j.moved_from}));
+    } else if(j.shared_with){
+      const a = (profile().actions || []).find(x => x.id === j.shared_with);
+      toast(t("shared", {a: a ? alabel(a) : j.shared_with}));
+    }
+    await refresh(true);
+    return j;
+  }catch(e){toast(t("noconn"));return null;}
+}
+function profile(){ return S.config.edit || {id:"", name:"", actions:[], notes:""}; }
+const pinfo = id => S.config.profiles.find(p => p.id === id);
+const pname = id => { const p = pinfo(id); return p ? pnameOf(p) : id; };
+const byName = (a, b) => pnameOf(a).localeCompare(pnameOf(b), L, {sensitivity: "base"});
+const CONF = {3:"ok", 2:"warn", 1:"warn", 0:""};
+function setHTML(el, html){ if (el._h === html) return false; el.innerHTML = html; el._h = html; return true; }
+/* While a <select> picker is open (PS5 shows its own overlay) do not touch the page. */
+let freezeUntil = 0;
+document.addEventListener("focusin", e => { if (e.target.tagName === "SELECT") freezeUntil = Date.now() + 15000; });
+document.addEventListener("pointerdown", e => { if (e.target.tagName === "SELECT") freezeUntil = Date.now() + 15000; });
+document.addEventListener("change", () => { freezeUntil = 0; });
+
+function statusText(r){
+  if (r.status === "paused" && r.f12_toggle) return t("st_paused12");
+  const k = "st_" + r.status, v = t(k);
+  return (v === k ? r.status : v) + (r.launched_by ? " · " + t("launched_by", {who: r.launched_by}) : "");
+}
+function renderRuntime(){
+  const r = S.runtime;
+  $("ver").textContent = "v" + r.version + (r.diag ? " · diag" : "");
+  const d = $("dot"); d.className = "dot " + (r.status==="active"?"active":r.status==="native"||r.status==="released"?"native":r.status==="stopped"?"off":"");
+  const lat = r.e2i_p95_us ? (r.e2i_p50_us/1000).toFixed(1) + " / " + (r.e2i_p95_us/1000).toFixed(1) + " ms" : "—";
+  const isNative = r.title_source === "native" || r.title_source === "auto_native";
+  const items = [
+    [t("k_status"), statusText(r)],
+    [t("k_game"), r.title ? (r.title_name || r.title) : t("v_menu")],
+    [t("k_profile"), isNative ? t("v_native") : pname(r.profile)],
+    [t("k_receiver"), r.receiver ? t("v_rx_bridge") : t("v_rx_ps5")],
+    [t("k_vda"), r.vda ? t("v_connected") : t("v_no")],
+    [t("k_pad"), r.pad || "—"],
+    [t("k_inject"), r.hz + " Hz"],
+    [t("k_lat"), lat],
+    [t("k_reports"), r.kb_reports_5s + " / " + r.mouse_reports_5s],
+    [t("k_mouse"), r.pointer_mode ? t("v_cursor") : r.stick_mode ? t("v_stick") : r.mouse_dpad ? t("v_dpad") : t("v_camera")],
+  ];
+  const g6 = r.gta6 || "off";
+  if (g6 !== "off") items.splice(3, 0, [t("k_gta6"), t("g6_" + g6) + (r.gta6_vehicle === 1 ? " · " + t("g6_in") : r.gta6_vehicle === 0 ? " · " + t("g6_out") : "")]);
+  const MODES = {0: "v_foot", 1: "v_vehicle", 3: "v_bike", 4: "v_air"};
+  if (r.has_layers) items.splice(3, 0, [t("k_mode"), t(MODES[r.layer] || "v_foot")]);
+  setHTML($("stats"), items.map(([k,v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join(""));
+  /* Only rebuild interactive parts when they change: on the PS5 browser a node
+   * replaced between press and release (or while a picker is open) loses the click. */
+  if (setHTML($("ptrRow"), `<button class="small" id="ptrBtn">${esc(r.pointer_mode ? t("ptr_to_cam") : t("ptr_to_cur"))} (F9)</button>
+      <button class="small" id="retakeBtn" title="${esc(t("retake_help"))}">${esc(t("retake"))} (F8)</button>`
+      + (r.title === "PPSA38500" || r.stick_mode ? `<button class="small ${r.stick_mode ? "on" : ""}" id="stickBtn">${esc(r.stick_mode ? t("stick_off") : t("stick_on"))} (F7)</button>` : "")
+      + (r.vda || r.paused ? `<button class="small ${r.paused ? "on" : ""}" id="pauseBtn">${esc(r.paused ? t("pause_off") : t("pause_on"))} (${r.f12_toggle ? "F12" : "F6"})</button>` : "")
+      + (r.status === "standby" ? `<button class="small" id="actBtn">${esc(t("act_btn"))} (F12)</button>` : ""))) {
+    $("ptrBtn").onclick = () => call("/api/pointer", {on: S.runtime.pointer_mode ? 0 : 1});
+    if ($("stickBtn")) $("stickBtn").onclick = () => call("/api/stick", {on: S.runtime.stick_mode ? 0 : 1});
+    if ($("pauseBtn")) $("pauseBtn").onclick = () => call("/api/pause", {on: S.runtime.paused ? 0 : 1});
+    if ($("actBtn")) $("actBtn").onclick = () => call("/api/activate");
+    $("retakeBtn").onclick = () => call("/api/retake").then(j => { if (j && j.ok) toast(t("retake_ok")); });
+  }
+
+  const g = $("game");
+  if(!r.title){
+    if (setHTML(g, `<p class="muted">${esc(t("no_game"))}</p><div class="targets"><button class="small" id="editMenu">${esc(t("edit_menu"))}</button></div>`))
+      $("editMenu").onclick = () => { sel = "ps_menu"; showList = false; refresh(true); };
+  }
+  else {
+    const rule = S.config.titles.find(x => x.tid === r.title);
+    const cur = rule ? rule.target : "auto";
+    const P = S.config.profiles;
+    const tpl = P.filter(p => p.kind === "template");
+    const games = P.filter(p => p.kind === "game").sort(byName);
+    const btn = (v, txt, extra) => `<button class="${v===cur?"on":""} ${extra||""}" data-target="${v}">${v===cur?"✓ ":""}${esc(txt)}</button>`;
+    let row = btn("auto", t("t_auto") + pname(r.auto_profile)) + btn("native", t("t_native"), "native")
+      + tpl.map(p => btn(p.id, pnameOf(p))).join("");
+    if (cur !== "auto" && cur !== "native" && !tpl.some(p => p.id === cur)) row += btn(cur, pname(cur));
+    row += `<button data-other="1">${esc(showOther ? t("t_hide") : t("t_other"))}</button>`;
+    const other = showOther ? `<div class="plist"><h3>${esc(t("t_games_az"))}</h3><div class="targets">${games.map(p => btn(p.id, pnameOf(p))).join("")}</div></div>` : "";
+    const sug = r.native_suggested ? `<p class="note">${t("sug_native")}</p>` : "";
+    const modeRow = r.has_layers && !r.overlay ? `<div class="row" style="margin-top:8px"><span class="muted">${esc(t("k_mode"))}:</span>
+        ${[0, 1, 3, 4].filter(v => v === 0 || (r.has_layers & (1 << v))).map(v => [v, t(MODES[v])]).map(([v, txt]) => `<button class="small ${r.layer === v ? "on" : ""}" data-layer="${v}">${r.layer === v ? "✓ " : ""}${esc(txt)}</button>`).join("")}
+        <span class="muted">${esc(t("mode_help"))}</span></div>` : "";
+    const html = `<div class="gname">${esc(r.title_name || t("unknown_game"))}</div>
+      <div class="row"><span class="chip">${esc(r.title)}</span><span class="muted">${esc(r.title_source ? t("src_" + r.title_source + (r.title_source === "overlay" && r.focus_auto ? "_auto" : "")) : "")}</span></div>
+      ${sug}${modeRow}
+      <div class="targets">${row}</div>${other}
+      <p class="muted">${esc(t("game_help"))}</p>`;
+    if (setHTML(g, html)) {
+      g.querySelectorAll("[data-target]").forEach(b => b.onclick = () => call("/api/title", {tid: S.runtime.title, target: b.dataset.target}));
+      g.querySelector("[data-other]").onclick = () => { showOther = !showOther; renderRuntime(); };
+      g.querySelectorAll("[data-layer]").forEach(b => b.onclick = () => call("/api/layer", {l: b.dataset.layer}));
+    }
+  }
+  renderRef();
+  $("wheelSec").style.display = r.wheel ? "" : "none";
+  if (r.wheel) {
+    $("wffbRow").style.display = r.wheel_ffb ? "" : "none";
+    $("wspring").parentElement.style.display = r.wheel_ffb ? "" : "none";
+    $("wNoMotor").style.display = r.wheel_ffb ? "none" : "";
+    $("wNoMotor").textContent = t("w_nomotor", {deg: r.wheel_max});
+    const gear = r.wheel_gear === 7 ? "R" : r.wheel_gear ? String(r.wheel_gear) : "N";
+    setHTML($("wheelLive"), [[r.pad, `${r.wheel_angle}° / ${Math.round(r.wheel_lock / 2)}°`], [t("w_gas"), r.wheel_gas + "%"],
+      [t("w_brake"), r.wheel_brake + "%"], [t("w_clutch"), r.wheel_clutch + "%"], [t("w_gear"), gear]]
+      .map(([k, v]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join(""));
+  }
+  const ug = $("btnUseGame");
+  if (r.title) { ug.style.display = ""; ug.textContent = t("use_in") + (r.title_name || r.title); } else ug.style.display = "none";
+}
+
+/* On-screen button -> key, for the profile in use and the current mode (vehicle layers too). */
+function renderRef(){
+  const sec = $("refSec"), r = S.runtime;
+  const e = S.config.edit, p = e && e.id === r.profile ? e : null;   /* full detail only for the profile being shown */
+  const show = !!(r.title && p && p.actions && p.kind !== "menu" && r.title_source !== "native" && r.title_source !== "auto_native");
+  sec.style.display = show ? "" : "none";
+  if (!show) return;
+  const cur = r.layer || 0;
+  const ICONS = [["TRIANGLE","△"],["SQUARE","□"],["CROSS","✕"],["CIRCLE","○"],["L1","L1"],["R1","R1"],["L2","L2"],["R2","R2"],
+    ["L3","L3"],["R3","R3"],["L3+R3","L3+R3"],["TOUCHPAD","Touchpad"],["OPTIONS","Options"],["CREATE","Create"],
+    ["DPAD_UP","D-pad ↑"],["DPAD_DOWN","D-pad ↓"],["DPAD_LEFT","D-pad ←"],["DPAD_RIGHT","D-pad →"]];
+  const cards = ICONS.map(([tok, sym]) => {
+    const keys = [];
+    p.actions.forEach(a => {
+      const al = a.layer || 0, out = (a.out || "").split("+");
+      if (al !== 2 && al !== cur) return;
+      if (tok.includes("+") ? a.out !== tok : (!out.includes(tok) || a.out === "L3+R3")) return;
+      (a.keys || []).forEach(k => { if (k) { const n = kn(k); if (!keys.includes(n)) keys.push(n); } });
+    });
+    return keys.length ? `<div class="stat"><div class="k">${esc(sym)}</div><div class="v">${esc(keys.join(" / "))}</div></div>` : "";
+  }).join("");
+  setHTML($("refGrid"), cards);
+}
+
+function slider(id, label, min, max, step, val, unit){
+  return `<div class="slider"><label for="${id}">${esc(label)}</label>
+    <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}">
+    <output id="${id}_o">${val}${unit||""}</output></div>`;
+}
+function renderConfig(){
+  const c = S.config;
+  const p = profile();
+  if(!sel) sel = p.id;
+  const star = id => (id === c.default_profile ? " ★" : "") + (pinfo(id) && pinfo(id).mod ? " •" : "") + (pinfo(id) && pinfo(id).custom ? " ✎" : "");
+  $("btnExport").textContent = t("btn_export", {n: p.id ? pnameOf(p) : ""});
+  const dc = $("btnDelCustom");
+  dc.style.display = p.custom ? "" : "none";
+  dc.textContent = t(p.overrides ? "btn_del_override" : "btn_del_custom");
+  $("importText").placeholder = t("import_ph");
+  const ck = p.kind === "template" ? 0 : p.conf;
+  $("pcur").innerHTML = `<div class="row"><b style="font-size:17px">${esc(p.id ? pnameOf(p) : "")}${star(p.id)}</b>
+      <span class="badge ${CONF[ck] || ""}">${esc(t("conf" + (ck || 0)))}</span>${p.native?`<span class="badge ok">${esc(t("native_badge"))}</span>`:""}
+      <button class="small" id="pchg">${esc(showList ? t("close_list") : t("edit_other"))}</button></div>`;
+  $("pchg").onclick = () => { showList = !showList; renderConfig(); };
+  const grp = (title, list) => `<h3>${esc(title)}</h3><div class="targets">${list.map(q => `<button class="${q.id===p.id?"on":""}" data-p="${q.id}">${esc(pnameOf(q))}${star(q.id)}</button>`).join("")}</div>`;
+  $("plist").innerHTML = showList ? grp(t("g_inuse"), c.profiles.filter(q => q.id === S.runtime.profile))
+      + grp(t("g_menu"), c.profiles.filter(q => q.kind === "menu"))
+      + grp(t("g_templates"), c.profiles.filter(q => q.kind === "template"))
+      + grp(t("g_games"), c.profiles.filter(q => q.kind === "game").sort(byName))
+      + `<p class="muted">${esc(t("legend"))}</p>` : "";
+  $("plist").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { sel = b.dataset.p; showList = false; refresh(true); });
+  $("pnotes").innerHTML = p.notes ? `<details><summary>${esc(t("notes"))}</summary><p class="muted">${esc(p.notes)}</p></details>` : "";
+  const tips = L === "en" ? p.tips_en : p.tips;
+  const feel = p.kind === "menu" ? "" : `<details class="note" style="margin:10px 0"${tips ? " open" : ""}><summary>${esc(t("feel_h"))}</summary>
+      ${tips ? `<p><b>${esc(t("feel_game"))}</b>${esc(tips)}</p>` : ""}<p class="muted">${esc(t("feel_gen"))}</p></details>`;
+  const rawNote = p.id === "gta6" ? `<p class="muted">${esc(t("raw_note"))}</p>` : "";
+  $("params").innerHTML = feel + rawNote +
+    slider("sens",t("s_sens")+" (analog)",1,50,1,p.sens) +
+    slider("raw_sens","Raw 1:1",1,50,1,p.raw_sens||8) +
+    slider("mouse_dpi","DPI",100,3200,100,p.mouse_dpi||800) +
+    slider("anti_jitter","Anti-jitter 0/1/2",0,2,1,p.anti_jitter||0) +
+    slider("y_stabilize","Y stabilize",0,100,5,p.y_stabilize||0,"%") +
+    slider("yratio",t("s_yratio"),25,400,5,p.yratio,"%") +
+    slider("ads_pct",t("s_ads"),25,400,5,p.ads_pct,"%") +
+    slider("smooth_ms",t("s_smooth"),4,60,1,p.smooth_ms," ms") +
+    slider("deadzone",t("s_dz"),0,90,1,p.deadzone) +
+    slider("curve",t("s_curve"),0,100,5,p.curve||0,"%") +
+    `<label class="check"><input type="checkbox" id="invert_y" ${p.invert_y?"checked":""}> ${esc(t("invert"))}</label>`;
+  ["sens","raw_sens","mouse_dpi","anti_jitter","y_stabilize","yratio","ads_pct","smooth_ms","deadzone","curve"].forEach(k => {
+    const el = $(k), o = $(k+"_o"), unit = o.textContent.replace(/^[0-9]+/,"");
+    el.oninput = () => { o.textContent = el.value + unit; busy = true; };
+    el.onchange = () => { busy = false; call("/api/profile", {id:p.id, [k]:el.value}); };
+  });
+  $("invert_y").onchange = e => call("/api/profile", {id:p.id, invert_y:e.target.checked?1:0});
+
+  const cap = S.runtime.capture;
+  /* profiles with vehicle keys: group rows as Always / On foot / In vehicle */
+  const order = p.layers ? [2, 0, 1, 3, 4] : [null];
+  const rows = [];
+  order.forEach(L => {
+    const list = p.actions.filter(a => L === null || (a.layer || 0) === L);
+    if (!list.length) return;
+    if (L !== null) rows.push({head: t("lay_" + L)});
+    list.forEach(a => rows.push(a));
+  });
+  $("binds").innerHTML = (p.layers ? `<tr><td colspan="4" class="muted">${esc(t("layers_help"))}</td></tr>` : "") + rows.map(a => a.head !== undefined
+    ? `<tr><td colspan="4"><b>${esc(a.head)}</b></td></tr>` : `<tr><td>${esc(alabel(a))}</td><td class="out">${esc(on(a.out))}</td>
+    ${[0,1].map(s => {
+      const capping = cap.active && cap.profile===p.id && cap.action===a.id && cap.slot===s;
+      return `<td><span class="key"><span class="chip ${capping?"cap":a.keys[s]?"":"empty"}">${capping?"…":esc(kn(a.keys[s]))}</span>
+        <button class="small" data-a="${a.id}" data-s="${s}" data-act="cap" ${S.runtime.receiver?"":"disabled"}>${esc(t("capture"))}</button>
+        <select class="small" data-a="${a.id}" data-s="${s}" data-act="pick" aria-label="${esc(t("pick"))}">
+          <option value="">…</option><option value="NONE">${esc(t("none"))}</option>
+          ${S.keys.map(k=>`<option value="${k}">${esc(kn(k))}</option>`).join("")}</select></span></td>`;}).join("")}</tr>`).join("");
+  $("binds").querySelectorAll("[data-act=cap]").forEach(b => b.onclick = () => {
+    call("/api/capture", {profile:p.id, action:b.dataset.a, slot:b.dataset.s}).then(j => j && j.ok && toast(t("press_now")));
+  });
+  $("binds").querySelectorAll("[data-act=pick]").forEach(s => s.onchange = () => {
+    if(s.value) call("/api/bind", {profile:p.id, action:s.dataset.a, slot:s.dataset.s, key:s.value});
+  });
+
+  /* compact language dropdown: current language only, list on click */
+  const lg = c.lang || "auto";
+  $("langLabel").textContent = t("lang_label");
+  $("langSelectSettings").innerHTML =
+    [["auto", t("lang_auto")], ["pt", "Português (BR)"], ["en", "English"], ["es", "Español"], ["ru", "Русский"], ["fr", "Français"], ["de", "Deutsch"], ["it", "Italiano"], ["ja", "日本語"], ["zh", "中文"]].map(([v, txt]) =>
+      `<option value="${v}">${esc(txt)}</option>`).join("");
+  $("langSelectSettings").value = lg;
+  $("langSelectSettings").onchange = e => call("/api/global", {lang: e.target.value});
+  renderThemeRow();
+
+  $("hz").value = String(c.inject_hz);
+  const r = S.runtime;
+  $("autostartRow").style.display = r.etahen ? "" : "none";
+  $("autostart").checked = !!r.autostart_on;
+  $("autostart").disabled = !r.autostart_avail;
+  $("autostartNote").textContent = r.autostart_avail ? (r.autostart_on ? t("as_on") : t("as_avail")) : t("as_missing");
+  $("idle").value = String([0,15,30,60].includes(c.idle_exit_min) ? c.idle_exit_min : 0);
+  $("openpage").checked = !!c.open_settings_on_launch;
+  $("psens").value = c.pointer_sens; $("psens_o").textContent = c.pointer_sens;
+  $("auto").checked = !!c.auto_activate; $("nat").checked = !!c.native_switch; $("autonat").checked = !!c.auto_native; $("notmode").checked = !!c.notify_mode; $("hooks").checked = !!c.game_hooks; $("f12tog").checked = !!c.f12_toggle; $("dsoff").checked = !!c.ds_auto_off; $("lan").checked = !!c.lan_input;
+  $("lanpeer").textContent = r.lan_peer ? t("lan_peer", {p: r.lan_peer}) : ""; $("rel").checked = !!c.release_on_exit;
+  $("hzNote").textContent = t("hz_note", {hz: c.effective_hz});
+  WHEEL_SLIDERS.forEach(([id, k, u]) => { $(id).value = c[k]; $(id + "_o").textContent = c[k] + u; });
+  $("wffb").checked = !!c.wheel_ffb; $("wrev").checked = !!c.wheel_reverse;
+  $("wspring").disabled = !c.wheel_ffb;
+
+  const T = c.titles;
+  $("titles").innerHTML = T.length ? `<table>${T.map(x => {
+      return `<tr><td>${esc(x.name || "?")} <span class="chip">${esc(x.tid)}</span></td><td>${esc(x.target==="native"?t("v_native"):pname(x.target))}</td>
+      <td style="text-align:right"><button class="small danger" data-t="${x.tid}">${esc(t("forget"))}</button></td></tr>`;}).join("")}</table>`
+    : `<p class="muted">${esc(t("no_titles"))}</p>`;
+  $("titles").querySelectorAll("[data-t]").forEach(b => b.onclick = () => call("/api/title", {tid:b.dataset.t, target:""}));
+}
+
+async function refresh(force){
+  try{
+    const r = await fetch(API + "/api/state" + (sel ? "?edit=" + encodeURIComponent(sel) : ""), {cache:"no-store"});
+    S = await r.json();
+    $("offline").style.display = "none";
+  }catch(e){ $("offline").style.display = "block"; return; }
+  if (!force && Date.now() < freezeUntil) return;
+  L = pickLang();
+  const langChanged = L !== lastLang;
+  if (langChanged) { lastLang = L; applyStatic(); }
+  renderRuntime();
+  const cfg = L + JSON.stringify(S.config) + JSON.stringify(S.runtime.capture) + S.runtime.receiver + S.runtime.autostart_avail + S.runtime.autostart_on + S.runtime.pointer_mode + S.runtime.stick_mode;
+  const editing = busy || (document.activeElement && document.activeElement.tagName === "SELECT");
+  if(force || langChanged || (cfg !== lastCfg && !editing)){ lastCfg = cfg; renderConfig(); }
+  if(S.runtime.capture.result && S.runtime.capture.result !== window._lastCap){
+    window._lastCap = S.runtime.capture.result;
+    if(!S.runtime.capture.active) toast(S.runtime.capture.result === "timeout" ? t("cap_timeout") :
+       S.runtime.capture.result === "cancelled" ? t("cap_cancel") : t("cap_ok") + kn(S.runtime.capture.result));
+  }
+}
+
+$("btnDefault").onclick = () => call("/api/global", {default_profile: profile().id});
+$("btnUseGame").onclick = () => { if (S.runtime.title) call("/api/title", {tid: S.runtime.title, target: profile().id}); };
+$("btnReset").onclick = () => { if(confirm(t("confirm_reset"))) call("/api/reset", {profile: profile().id}); };
+let exportName = "profile.json";
+$("btnExport").onclick = async () => {
+  try {
+    const r = await fetch(API + "/api/export?id=" + encodeURIComponent(profile().id) + (TOKEN ? "&token=" + encodeURIComponent(TOKEN) : ""), {cache: "no-store"});
+    const txt = await r.text();
+    if (!r.ok) { toast(t("err") + r.status); return; }
+    exportName = profile().id + ".json";
+    $("exportText").value = txt; $("exportBox").style.display = "";
+  } catch (e) { toast(t("noconn")); }
+};
+$("btnDl").onclick = () => download(exportName, $("exportText").value, "application/json");
+$("btnCopy").onclick = () => copyText($("exportText"));
+$("importFile").onchange = e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { $("importText").value = String(rd.result || ""); };
+  rd.readAsText(f);
+};
+$("btnImport").onclick = async () => {
+  const body = $("importText").value.trim();
+  if (!body) { toast(t("import_empty")); return; }
+  try {
+    const r = await fetch(API + "/api/import" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""), {method: "POST", headers: {"Content-Type": "text/plain"}, body});
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!j || !j.ok) { toast(t("err") + ((j && j.error) || r.status)); return; }
+    sel = j.id; $("importText").value = ""; $("importFile").value = "";
+    await refresh(true);
+    toast(t("imported", {n: pname(j.id)}) + (j.message ? " — " + j.message : ""));
+  } catch (e) { toast(t("noconn")); }
+};
+function download(name, text, type) {
+  const u = URL.createObjectURL(new Blob([text], {type}));
+  const a = document.createElement("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 1000);
+}
+async function copyText(ta) {
+  try { await navigator.clipboard.writeText(ta.value); } catch (e) { ta.select(); try { document.execCommand("copy"); } catch (e2) {} }
+  toast(t("copied"));
+}
+$("btnDiag").onclick = async () => {
+  try {
+    const r = await fetch(API + "/api/diag" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""), {cache: "no-store"});
+    if (!r.ok) { toast(t("err") + r.status); return; }
+    $("diagText").value = await r.text(); $("diagBox").style.display = "";
+  } catch (e) { toast(t("noconn")); }
+};
+$("btnDiagDl").onclick = () => download("ps5-control-hub-diagnostics-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".txt", $("diagText").value, "text/plain");
+$("btnDiagCopy").onclick = () => copyText($("diagText"));
+$("btnDelCustom").onclick = () => {
+  const p = profile();
+  if (!confirm(t("confirm_del", {n: pnameOf(p)}))) return;
+  if (!p.overrides) sel = "";            /* it disappears: go back to the profile in use */
+  $("exportBox").style.display = "none";
+  call("/api/delete_profile", {id: p.id});
+};
+$("hz").onchange = e => call("/api/global", {inject_hz: e.target.value});
+$("auto").onchange = e => call("/api/global", {auto_activate: e.target.checked?1:0});
+$("nat").onchange = e => call("/api/global", {native_switch: e.target.checked?1:0});
+$("autonat").onchange = e => call("/api/global", {auto_native: e.target.checked?1:0});
+$("notmode").onchange = e => call("/api/global", {notify_mode: e.target.checked?1:0});
+$("hooks").onchange = e => call("/api/global", {game_hooks: e.target.checked?1:0});
+$("f12tog").onchange = e => call("/api/global", {f12_toggle: e.target.checked?1:0});
+$("dsoff").onchange = e => call("/api/global", {ds_auto_off: e.target.checked?1:0});
+$("lan").onchange = e => call("/api/global", {lan_input: e.target.checked?1:0});
+$("rel").onchange = e => call("/api/global", {release_on_exit: e.target.checked?1:0});
+$("autostart").onchange = e => call("/api/autostart", {on: e.target.checked?1:0});
+$("idle").onchange = e => call("/api/global", {idle_exit_min: e.target.value});
+$("openpage").onchange = e => call("/api/global", {open_settings_on_launch: e.target.checked?1:0});
+const WHEEL_SLIDERS = [["wspring","wheel_spring","%"],["wcar","wheel_car","°"],["wbike","wheel_bike","°"],["wair","wheel_air","°"],["wadz","wheel_adz","%"],["wpadz","wheel_pedal_adz","%"]];
+WHEEL_SLIDERS.forEach(([id, k, u]) => {
+  $(id).oninput = e => { $(id + "_o").textContent = e.target.value + u; busy = true; };
+  $(id).onchange = e => { busy = false; call("/api/global", {[k]: e.target.value}); };
+});
+$("wffb").onchange = e => call("/api/global", {wheel_ffb: e.target.checked?1:0});
+$("wrev").onchange = e => call("/api/global", {wheel_reverse: e.target.checked?1:0});
+$("psens").oninput = e => { $("psens_o").textContent = e.target.value; busy = true; };
+$("psens").onchange = e => { busy = false; call("/api/global", {pointer_sens: e.target.value}); };
+$("btnStop").onclick = () => { if(confirm(t("confirm_stop"))) call("/api/stop"); };
+
+if (/PlayStation/i.test(navigator.userAgent)) document.documentElement.classList.add("isps5");
+refresh(true);
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

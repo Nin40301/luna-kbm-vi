@@ -1,0 +1,20 @@
+LUNA KBM VI — Teclado & Mouse para GTA VI
+
+LUNA KBM VI is a local fork/adaptation of PS5-Control-Hub. The combined
+work is distributed under GPL-3.0-or-later; see LICENSE. Preserve this
+notice, CREDITS.md, THIRD_PARTY_LICENSES.md and launcher/THIRD_PARTY_NOTICES.md
+with source and binary distributions.
+
+Original LUNA work in this tree includes the guided plug-and-play flow,
+automatic-launch state machine, broad HID compatibility layer, calibration,
+autotest/compatibility reporting, multilingual LUNA screens and packaging
+documentation. Ideas from other projects were studied and reimplemented
+from behavior/specification unless a component below is explicitly listed as
+a fork/derived component with a compatible license.
+
+No Rockstar Games asset, GTA VI asset, LPZ-Framegen code, Sony Publishing
+Tool, or third-party binary is included in this source tree. Frame generation
+is not integrated in this version.
+
+PS5, DualSense and GTA VI names belong to their respective owners. This is
+an unofficial homebrew project and is not affiliated with Sony or Rockstar.
