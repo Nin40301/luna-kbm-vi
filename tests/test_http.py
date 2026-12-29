@@ -60,7 +60,7 @@ try:
     assert gp["sens"] == 24 and gp["raw_sens"] == 12
     assert api("/api/profile?id=gta6&preset=normal&mouse_dpi=1000")[1]["ok"]
     gp = prof("gta6")
-    assert gp["sens"] == 16 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 1000
+    assert gp["sens"] == 20 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 1000
     assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0
     assert gp["raw_cm360_x10"] == 71 and gp["shift_mode"] == 1 and gp["analog_sat_cps"] == 3000
     assert api("/api/profile?id=gta6&anti_jitter=2&y_stabilize=50")[1]["ok"]

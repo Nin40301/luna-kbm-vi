@@ -127,12 +127,12 @@ static void test_rate_independent_mouse(void) {
     /* GTA defaults split analog/raw and lift small analog movement. */
     KbmConfig gc; kbm_config_defaults(&gc);
     KbmProfile *g = kbm_config_profile(&gc, "gta6");
-    assert(g->sens == 16 && g->raw_sens == 8 && g->mouse_dpi == 800);
-    assert(g->smooth_ms == 12 && g->deadzone == 14 && g->curve == 40);
+    assert(g->sens == 20 && g->raw_sens == 8 && g->mouse_dpi == 800);
+    assert(g->smooth_ms == 8 && g->deadzone == 8 && g->curve == 0); /* v22 */
     assert(g->anti_jitter == 0 && g->y_stabilize == 0);
     assert(g->raw_cm360_x10 == 71 && g->shift_mode == 1 && g->analog_sat_cps == 3000);
     kbm_config_parse(&gc, "[profile.gta6]\nsens=8\n");
-    assert(g->sens == 16 && g->raw_sens == 8 && gc.sens_migration_applied);
+    assert(g->sens == 20 && g->raw_sens == 8 && gc.sens_migration_applied);
     KbmConfig gc2; kbm_config_defaults(&gc2);
     kbm_config_parse(&gc2, "[global]\nluna_v15_migrated=1\n[profile.gta6]\nsens=8\nraw_sens=9\n");
     assert(kbm_config_profile(&gc2, "gta6")->sens == 8);
@@ -432,7 +432,9 @@ static void test_vehicle_layers(void) {
     assert((f.buttons & KBM_BTN_TRIANGLE) && e.layer == KBM_LAYER_VEHICLE);
     kb(&e, 0, 0, 0);
     kb(&e, 0, W, A); kbm_frame(&e, 4, &f);                 /* car: W accelerates, A still steers */
-    assert((f.buttons & KBM_BTN_R2) && f.r2 == 255 && f.ly == 128 && f.lx < 128);
+    assert((f.buttons & KBM_BTN_R2) && f.r2 > 0 && f.r2 < 255 && f.ly == 128 && f.lx < 128); /* v22 ramp */
+    for (int i=1;i<=12;i++) { kbm_frame(&e, (uint64_t)i*16000000ull, &f); }
+    assert(f.r2 == 255);
     kb(&e, 0, SPACE, 0); kbm_frame(&e, 5, &f);
     assert(f.buttons == KBM_BTN_R1);                       /* handbrake, not jump */
     kb(&e, 0, 0x16, 0); kbm_frame(&e, 5, &f);
@@ -1220,9 +1222,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
     /* mouse: RMB aim L2, LMB fire R2 */
     uint8_t rmb[4] = {2,0,0,0}, lmb[4] = {1,0,0,0}, m0[4] = {0,0,0,0};
-    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2 && f.l2 == 255);
+    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2 && f.l2 > 0); /* v22 ramp */
     kbm_mouse(&e, 0, m0, 4, t);
-    kbm_mouse(&e, 0, lmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R2 && f.r2 == 255);
+    kbm_mouse(&e, 0, lmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R2 && f.r2 > 0); /* v22 ramp */
     kbm_mouse(&e, 0, m0, 4, t);
     /* scroll down = previous weapon macro (GTA V direction) L1 -> L1+Right -> L1 -> off; no zoom dpad */
     uint8_t wd[4] = {0,0,0,(uint8_t)-1}, wu[4] = {0,0,0,1};
@@ -1697,9 +1699,9 @@ static void test_v21_manual_scroll(void) {
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0);
         assert(e.manual_layer_active && e.layer == KBM_LAYER_VEHICLE);
         kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(100000), &f);
-        assert(f.buttons == KBM_BTN_R2 && f.r2 == 255);
+        assert(f.buttons == KBM_BTN_R2 && f.r2 > 0); /* v22 ramp */
         kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(100010), &f);
-        assert(f.buttons == KBM_BTN_L2 && f.l2 == 255);
+        assert(f.buttons == KBM_BTN_L2 && f.l2 > 0); /* v22 ramp */
         /* Exit via overlay proxy: foot, held S suppressed until re-press. */
         kbm_exit_manual(&e, "overlay_manual_exit_foot");
         assert(!e.manual_layer_active && e.layer == KBM_LAYER_FOOT);

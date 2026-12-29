@@ -1,0 +1,28 @@
+1) clean v01.002.001: hook + cave + state, raw aim, vehicle class
+    log: [GTA6] GTA VI pid 500 base 0x800000000 (v01.002.001)
+    log: [GTA6] raw aim hook installed (cave +0x8f6a000, state +0xe7c2100)
+    log: [GTA6] in a vehicle (class 0a2df1d8)
+    log: [GTA6] gear finder started (read only) -> gearscan_test.bin
+    log: [GTA6] gear finder: first snapshot (vehicle 0x300000000 class 0a2df1d8)
+    log: [GTA6] on foot
+    log: [GTA6] gear finder stopped (stopped from the web page): 4 snapshots, 64 KB
+    log: [GTA6] in a vehicle (class 0a2df1d8, learned: bike)
+    log: [GTA6] in a vehicle (class 00000000)
+    log: [GTA6] on foot
+2) setting off while attached, then on again
+3) another patch overwrites the cave while attached
+    log: [GTA6] another patch overwrote the raw aim cave: hook removed, raw aim off
+4) game closed: nothing written after it
+    log: [GTA6] detached (game closed)
+5) VI-Patch "No clothing" already in the cave: no write, vehicle detection only
+    log: [GTA6] GTA VI pid 501 base 0x900000000 (v01.002.001)
+    log: [GTA6] raw aim OFF: code space at +0x8f6a000 is used by another patch (VI-Patch "No clothing" uses this space). Vehicle detection still works
+    log: [GTA6] in a vehicle (class 0a2df1d8, learned: bike)
+6) other game version: nothing read past the check, nothing written
+    log: [GTA6] detached (game closed)
+    log: [GTA6] pid 502: camera code doesn't match v01.002.001 (other game version, or another mod hooks the camera): GTA VI extras off, nothing written
+7) bridge restarted: our hook found, state re-initialised, exit leaves it inert
+    log: [GTA6] GTA VI pid 503 base 0xb00000000 (v01.002.001)
+    log: [GTA6] raw aim hook found from an earlier run (cave +0x8f6a000, state +0xe7c2100)
+    log: [GTA6] raw aim off for exit (hook left in place, inert until the game closes)
+PASS: GTA VI hook simulation (install, raw aim, vehicle class, cave clash, closed game, other version, restart)

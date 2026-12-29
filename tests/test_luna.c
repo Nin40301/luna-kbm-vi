@@ -159,12 +159,12 @@ int main(void) {
     assert(kbm_luna_settings_toggle(&tg, 2000000000ull) == KBM_LUNA_SETTINGS_CLOSE);
     assert(kbm_luna_settings_toggle(&tg, 3000000000ull) == KBM_LUNA_SETTINGS_OPEN);
     KbmLunaSensPreset pr;
-    assert(kbm_luna_sens_preset("normal", &pr) == 0 && pr.sens == 16 && pr.raw_sens == 8);
+    assert(kbm_luna_sens_preset("normal", &pr) == 0 && pr.sens == 20 && pr.raw_sens == 8);
     assert(kbm_luna_sens_preset("rapida", &pr) == 0 && pr.sens == 24 && pr.raw_sens == 12);
     assert(kbm_luna_sens_preset("bogus", &pr) != 0);
     assert(kbm_luna_raw_cm360_x100(800, 8) > 650 && kbm_luna_raw_cm360_x100(800, 8) < 760);
     int ms, mr;
-    assert(kbm_luna_migrate_gta_sens(8, 8, 0, 0, &ms, &mr) && ms == 16 && mr == 8);
+    assert(kbm_luna_migrate_gta_sens(8, 8, 0, 0, &ms, &mr) && ms == 20 && mr == 8);
     assert(!kbm_luna_migrate_gta_sens(12, 8, 0, 0, &ms, &mr) && ms == 12);
     assert(!kbm_luna_migrate_gta_sens(8, 9, 1, 0, &ms, &mr) && mr == 9);
     assert(!strcmp(kbm_luna_aim_mode(1, 1, 6, 0, 0, 0, 0, 1), "raw_1_1"));

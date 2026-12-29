@@ -162,6 +162,7 @@ typedef struct {
     uint8_t macro_code;      /* key that started a hold macro (hold follows it) */
     int pending_kind, pending_slot; uint32_t pending_button; uint8_t pending_code;
     int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_start_ns; int run_active; /* notches / shift state */
+    int trig_l2_milli, trig_r2_milli; uint64_t trig_last_ns; /* v22 vehicle trigger ramp */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);

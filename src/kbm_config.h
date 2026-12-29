@@ -86,6 +86,7 @@ typedef struct {
     int luna_v18_migrated; /* one-shot v18 interaction semantics migration done */
     int luna_v20_migrated; /* one-shot v20 GTA V logical map migration done */
     int luna_v21_migrated; /* one-shot v21: raw cm/360, shift mode, filters off */
+    int luna_v22_migrated; /* one-shot v22: forced analog sens, zero filters, trigger ramp */
     int sens_migration_applied; /* runtime only: log/notify once */
     int input_repair_applied;   /* runtime only: v16 repaired a known bad bind */
     char input_repair_msg[192]; /* runtime only: what was repaired (for log/notify) */

@@ -195,3 +195,8 @@
 - **Segurança:** `get_int` com faixa/errno (fim do UB de `/api/layer?l=-1` e truncamento de inteiros); validação de Host (IP/localhost) e Origin same-host contra DNS-rebinding/CSRF; deadline absoluto de 5 s por conexão contra slowloris; Content-Length estrito e único.
 - Testes: suíte host completa + HTTP passando; HID/LUNA também com ASan/UBSan. Revisores independentes: fuzz HID de 1,5 milhão de iterações sem falha de memória no snapshot auditado.
 - Continua não testado no PS5 14.23. Gate G0 registrado: crt1.o compilado com LLVM 23 na VM, fora da combinação clang-18 validada na issue do SDK; primeiro teste no console é também diagnóstico disso.
+
+## v22
+- Sens analógica forçada 20, smooth 8ms, deadzone 8, curve/anti-jitter/y-stabilize 0.
+- Rampa R2/L2 veículo/manual 180/120ms.
+- Ícones PC: legenda + diagnóstico reversível; glifo interno só com prova E1 14.23.

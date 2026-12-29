@@ -40,3 +40,5 @@ Horários em America/Sao_Paulo. Sem percentual inventado: só marcos verificáve
 
 - **2026-12-28 21:30 -03 — V20 aprovada no gate 3 agentes e empacotada na VM.** Estudo GTA V + inventário/matriz, combate/E/scroll corrigidos, experimentais isolados. PKG Games 01.020.000 em entrega/v20; v18 preservada; nada escrito no PS5.
 - **2026-12-29 02:04 -03 — V21 gerada/validada na VM.** Detecção sem F, END manual como única exceção WASD, diagnóstico bruto em `/test`, scroll macro cancelável, cm/360+DPI, Shift 3 modos, HID int32 e perfil GTA6 limpo. PKG Games 01.021.000 em `entrega/v21`; v14/v20 preservadas; nada escrito no PS5 e nada publicado no GitHub.
+
+- 2026-12-29 — V22 gerada/validada na VM sobre v21, PKG 01.022.000, nada escrito no PS5.

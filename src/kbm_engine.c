@@ -337,6 +337,7 @@ void kbm_reset_motion(KbmEngine *e) {
     e->ring_n = 0;
     e->stick_carry_x_milli = e->stick_carry_y_milli = 0;
     e->pointer_carry_x_milli = e->pointer_carry_y_milli = 0;
+    e->trig_l2_milli = e->trig_r2_milli = 0; e->trig_last_ns = 0;
     e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
     e->jitter.stab_held_y_milli = 0;
     e->jitter.prev_x_milli = e->jitter.prev_y_milli = 0;
@@ -617,8 +618,32 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     (void)macro_active;
 
     o->buttons = (uint32_t)(mask & 0xffffffffu);
-    if (o->buttons & KBM_BTN_L2) o->l2 = 255;
-    if (o->buttons & KBM_BTN_R2) o->r2 = 255;
+    /* v22 vehicle trigger ramp: digital W/S -> analog R2/L2 over
+     * ~180 ms up / ~120 ms down, vehicle layers only. On foot aim/fire
+     * remains instant. Independent pedals allow brake+throttle. */
+    {
+        uint64_t dt_ms = e->trig_last_ns && t_ns > e->trig_last_ns ?
+                         (t_ns - e->trig_last_ns) / 1000000ull : 16;
+        if (dt_ms < 1) dt_ms = 16;
+        if (dt_ms > 100) dt_ms = 100;
+        e->trig_last_ns = t_ns;
+        int veh = e->layer != KBM_LAYER_FOOT && !ptr && !e->menu_mode;
+        int up = (int)(dt_ms * 255000ull / 180ull);
+        int dn = (int)(dt_ms * 255000ull / 120ull);
+        if (!veh) {
+            e->trig_l2_milli = (o->buttons & KBM_BTN_L2) ? 255000 : 0;
+            e->trig_r2_milli = (o->buttons & KBM_BTN_R2) ? 255000 : 0;
+        } else {
+            e->trig_l2_milli += (o->buttons & KBM_BTN_L2) ? up : -dn;
+            e->trig_r2_milli += (o->buttons & KBM_BTN_R2) ? up : -dn;
+            if (e->trig_l2_milli < 0) e->trig_l2_milli = 0;
+            if (e->trig_r2_milli < 0) e->trig_r2_milli = 0;
+            if (e->trig_l2_milli > 255000) e->trig_l2_milli = 255000;
+            if (e->trig_r2_milli > 255000) e->trig_r2_milli = 255000;
+        }
+        o->l2 = (uint8_t)(e->trig_l2_milli / 1000);
+        o->r2 = (uint8_t)(e->trig_r2_milli / 1000);
+    }
 
     int up = (mask & KBM_OUT_LS_UP) != 0, dn = (mask & KBM_OUT_LS_DOWN) != 0;
     int lf = (mask & KBM_OUT_LS_LEFT) != 0, rt = (mask & KBM_OUT_LS_RIGHT) != 0;

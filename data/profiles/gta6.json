@@ -1036,12 +1036,12 @@
    "layer": "foot"
   }
  ],
- "sens": 16,
+ "sens": 20,
  "raw_sens": 8,
  "mouse_dpi": 800,
- "smooth_ms": 12,
- "deadzone": 14,
- "curve": 40,
+ "smooth_ms": 8,
+ "deadzone": 8,
+ "curve": 0,
  "anti_jitter": 0,
  "y_stabilize": 0,
  "raw_cm360_x10": 71,

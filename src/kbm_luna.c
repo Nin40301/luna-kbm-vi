@@ -382,7 +382,7 @@ KbmLunaSettingsAction kbm_luna_settings_toggle(KbmLunaSettingsToggle *s,
 int kbm_luna_sens_preset(const char *name, KbmLunaSensPreset *out) {
     if (!name || !out) return -1;
     if (!strcmp(name, "suave") || !strcmp(name, "soft")) { out->sens = 10; out->raw_sens = 6; }
-    else if (!strcmp(name, "normal")) { out->sens = 16; out->raw_sens = 8; }
+    else if (!strcmp(name, "normal")) { out->sens = 20; out->raw_sens = 8; }
     else if (!strcmp(name, "rapida") || !strcmp(name, "fast")) { out->sens = 24; out->raw_sens = 12; }
     else if (!strcmp(name, "extrema") || !strcmp(name, "extreme")) { out->sens = 32; out->raw_sens = 16; }
     else return -1;
@@ -403,7 +403,7 @@ int kbm_luna_migrate_gta_sens(int sens, int raw_sens, int has_raw_sens,
     if (!out_sens || !out_raw_sens) return 0;
     *out_sens = sens; *out_raw_sens = raw_sens;
     if (already_migrated || has_raw_sens || sens != 8) return 0;
-    *out_sens = 16; *out_raw_sens = 8;
+    *out_sens = 20; *out_raw_sens = 8;
     return 1;
 }
 

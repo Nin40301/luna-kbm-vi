@@ -2,8 +2,6 @@
 
 Aplicativo/payload para PS5 desbloqueado que testa teclado e mouse USB, cria um DualSense virtual e guia o fluxo seguro antes de abrir o GTA VI.
 
-> **Rumo à v22 (sem implementar ainda):** após o teste real da v21, Miguel pediu relatório para auditoria externa antes de qualquer modificação. Leia [`RELATORIO-PARA-CLAUDE-V22.md`](RELATORIO-PARA-CLAUDE-V22.md) — mira crua estilo FPS PC, sensibilidade sobrescrita pelo PKG, ícones de PC nativos, inventário completo de inputs e veículo fora do padrão R2/L2. A v22 só é aprovada quando todos os requisitos do gate (seção 7 do relatório) forem aprovados.
-
 ## Teste do Miguel: PKG v21 (detecção sem F, END manual, mira cm/360, Shift 3 modos)
 
 Entrega v21 em `entrega/v21/`, PKG Games `01.021.000`, KBM `0.39.0`. Não testada no console; build/testes só na VM. V14 e v20 preservadas.
@@ -108,3 +106,6 @@ A tela e a API ficam na porta `8099` da rede local. Desde a v5, tudo que altera 
 ## Créditos e licenças
 
 LUNA KBM VI é um fork/adaptação local do PS5-Control-Hub e usa bases do Ghostcontrol/PS5 Payload SDK conforme `LICENSE`, `NOTICE`, `CREDITS.md`, `THIRD_PARTY_LICENSES.md` e `launcher/THIRD_PARTY_NOTICES.md`. Ícone/identidade são originais; nenhum asset Rockstar/GTA ou código LPZ foi adicionado. Os PKGs v11/v12 foram gerados na VM com LibProsperoPKG GPL-3.0-or-later pinado e wrapper próprio em `tools-pkg/LunaPkgTool/`; preserve LICENSE/NOTICE do builder ao redistribuir.
+
+## V22
+PKG Games 01.022.000, KBM 0.40.0, base v21. Sens analógica 20, filtros zerados, rampa R2/L2 veículo, ícones PC legenda+diagnóstico reversível. Relatório em entrega/v22/RELATORIO-V22.md.
