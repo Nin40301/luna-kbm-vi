@@ -383,7 +383,14 @@ int kbm_http_start(int port, KbmApi *api) {
     sin.sin_family = AF_INET;
     sin.sin_port = htons((uint16_t)port);
     sin.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 || listen(fd, 8) != 0) { close(fd); return -1; }
+    /* Retry bind ~10 s: a previous bridge socket may still be closing
+     * when Miguel reopens the app without a clean reboot. */
+    int bound = 0;
+    for (int i = 0; i < 20 && !bound; i++) {
+        if (bind(fd, (struct sockaddr *)&sin, sizeof(sin)) == 0) bound = 1;
+        else usleep(500000);
+    }
+    if (!bound || listen(fd, 8) != 0) { close(fd); return -1; }
     g_listen_fd = fd;
     g_http_run = 1;
     pthread_t t;

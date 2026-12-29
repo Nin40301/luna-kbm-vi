@@ -21,6 +21,13 @@
 #include <stdint.h>
 #include "kbm_exf_collect.h"
 
+/* Own sort: the v25 coleta payload died before main on Miguel's PS5
+ * (E04, no Ghostcontrol notify) and the only new imports vs v24 were
+ * calloc/qsort. Do not depend on libc symbols the payload rtld may not
+ * resolve on that stack; malloc/free/memset are proven since v14. */
+void kbm_exf_sort(void *base, size_t n, size_t size,
+                  int (*cmp)(const void *, const void *));
+
 #define KBM_EXF_MAX_PAGES_PER_CAPTURE 16384u /* 64 MiB of page hashes */
 #define KBM_EXF_MAX_CAPTURES_PER_SCENE 4u
 #define KBM_EXF_MAX_CANDIDATES 256u

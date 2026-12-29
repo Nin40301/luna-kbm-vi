@@ -31,6 +31,21 @@
 #include <string.h>
 #include <time.h>
 
+/* malloc+memset instead of calloc: only new libc imports in v25 coleta
+ * were calloc/qsort and the payload died before main on the console. */
+#if defined(__PROSPERO__)
+static void *exf_zalloc(size_t n, size_t size) {
+    if (size && n > (size_t)-1 / size) return NULL;
+    void *p = malloc(n * size);
+    if (p) {
+        /* volatile: clang would turn malloc+memset back into calloc */
+        volatile unsigned char *c = p;
+        for (size_t i = 0; i < n * size; i++) c[i] = 0;
+    }
+    return p;
+}
+#endif
+
 #define GTA6_MAX_CLASSES 32
 
 typedef struct { uint32_t vt; int layer; } Gta6Class;
@@ -737,7 +752,7 @@ typedef struct { uint64_t start, end; uint32_t flags; } ExfRange;
 #define EXF_MAX_TABLE_READS 4000000u
 
 static int exf_walk(ExfWork *w, ExfRange **out, size_t *out_n) {
-    ExfRange *ranges = calloc(EXF_MAX_RANGES, sizeof *ranges);
+    ExfRange *ranges = exf_zalloc(EXF_MAX_RANGES, sizeof *ranges);
     if (!ranges) return -1;
     size_t n = 0;
     uint64_t reads = 0;
@@ -801,7 +816,7 @@ static int exf_classify(ExfWork *w) {
     ExfRange *ranges = NULL;
     size_t nr = 0;
     if (exf_walk(w, &ranges, &nr)) return -1;
-    w->vmas = calloc(nr ? nr : 1, sizeof *w->vmas);
+    w->vmas = exf_zalloc(nr ? nr : 1, sizeof *w->vmas);
     if (!w->vmas) { free(ranges); return -1; }
     w->vma_count = nr;
     for (size_t i = 0; i < nr; i++) {
@@ -834,7 +849,7 @@ static int exf_classify(ExfWork *w) {
         }
     }
     free(ranges);
-    qsort(w->vmas, w->vma_count, sizeof *w->vmas, cmp_vma_writable_first);
+    kbm_exf_sort(w->vmas, w->vma_count, sizeof *w->vmas, cmp_vma_writable_first);
     return 0;
 }
 
@@ -898,7 +913,7 @@ static void *exf_worker(void *arg) {
              kbm_exf_text_prot_name(w->vmas, w->vma_count));
 
         w->page_cap = KBM_EXF_MAX_PAGES_PER_CAPTURE;
-        w->pages = calloc(w->page_cap, sizeof *w->pages);
+        w->pages = exf_zalloc(w->page_cap, sizeof *w->pages);
         uint8_t *chunk = malloc(KBM_EXF_CHUNK_BYTES);
         if (w->pages && chunk) {
             /* Page-slice driver: temporarily cap each VMA window to
@@ -1031,7 +1046,7 @@ int gta6_exf_command(const char *action, const char *scene,
 
     /* Snapshot identity read-only: attached process if we have one,
      * else find the GTA process without installing anything. */
-    ExfWork *w = calloc(1, sizeof *w);
+    ExfWork *w = exf_zalloc(1, sizeof *w);
     if (!w) return -1;
     w->scene = sc;
     w->boot_id = boot_id ? boot_id : 1;

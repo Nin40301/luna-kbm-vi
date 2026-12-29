@@ -32,7 +32,23 @@ static KbmExfCapture make_cap(KbmExfScene scene, uint32_t boot,
     return c;
 }
 
+static int cmp_u64(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
 int main(void) {
+    /* kbm_exf_sort replaces libc qsort (payload import regression) */
+    {
+        uint64_t v[257];
+        for (int i = 0; i < 257; i++) v[i] = (uint64_t)((i * 73) % 257);
+        kbm_exf_sort(v, 257, sizeof v[0], cmp_u64);
+        for (int i = 0; i < 257; i++) CHECK(v[i] == (uint64_t)i);
+        uint64_t one = 42;
+        kbm_exf_sort(&one, 1, sizeof one, cmp_u64);
+        CHECK(one == 42);
+        kbm_exf_sort(NULL, 0, sizeof one, cmp_u64);
+    }
     KbmExfSession s;
     kbm_exf_session_init(&s);
 

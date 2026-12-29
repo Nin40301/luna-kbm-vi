@@ -351,3 +351,14 @@ test_v25, test_v24 112 ações, gta6_sim com scanner), HTTP PASS,
 i18n PASS. Roteiro curto em README-TESTE-MIGUEL.md (cenas
 N/E/F/V/M, 2 boots, exportar JSON). Rollback: PKG v24 preservado.
 Hashes do PKG/ZIP finais no SHA256SUMS.txt da entrega.
+
+## Correção E04 tela preta (29/12, vídeo do Miguel)
+Sintoma: launcher "iniciado", tela preta, LUNA-E04 em 20 s, sem notify
+do Ghostcontrol — payload morria antes do main/HTTP. Únicos imports
+novos vs v24 eram calloc/qsort (backend scanner). Correção: sort
+próprio (kbm_exf_sort), alocação malloc+loop volátil (clang
+transformava malloc+memset de volta em calloc), retry de bind HTTP
+~10 s. ELF final sem calloc/qsort nos undefined. Testes host+HTTP
+PASS (test_exf_backend 308 checks). PKG coleta rebuildado/validado,
+roundtrip payload idêntico. Continua NÃO completa, sem ícone trocado;
+prova é retestar no PS5 com reboot limpo.

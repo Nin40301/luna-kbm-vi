@@ -5,6 +5,50 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Heapsort, no libc qsort (see header note). */
+void kbm_exf_sort(void *base, size_t n, size_t size,
+                  int (*cmp)(const void *, const void *)) {
+    unsigned char *b = base;
+    if (!b || n < 2 || !size || !cmp) return;
+    for (size_t start = n / 2; start-- > 0;) {
+        size_t root = start;
+        for (;;) {
+            size_t child = root * 2 + 1;
+            if (child >= n) break;
+            if (child + 1 < n && cmp(b + child * size, b + (child + 1) * size) < 0)
+                child++;
+            if (cmp(b + root * size, b + child * size) >= 0) break;
+            for (size_t k = 0; k < size; k++) {
+                unsigned char t = b[root * size + k];
+                b[root * size + k] = b[child * size + k];
+                b[child * size + k] = t;
+            }
+            root = child;
+        }
+    }
+    for (size_t end = n - 1; end > 0; end--) {
+        for (size_t k = 0; k < size; k++) {
+            unsigned char t = b[k];
+            b[k] = b[end * size + k];
+            b[end * size + k] = t;
+        }
+        size_t root = 0;
+        for (;;) {
+            size_t child = root * 2 + 1;
+            if (child >= end) break;
+            if (child + 1 < end && cmp(b + child * size, b + (child + 1) * size) < 0)
+                child++;
+            if (cmp(b + root * size, b + child * size) >= 0) break;
+            for (size_t k = 0; k < size; k++) {
+                unsigned char t = b[root * size + k];
+                b[root * size + k] = b[child * size + k];
+                b[child * size + k] = t;
+            }
+            root = child;
+        }
+    }
+}
+
 void kbm_exf_session_init(KbmExfSession *s) {
     if (!s) return;
     memset(s, 0, sizeof *s);
@@ -63,7 +107,7 @@ int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap) {
     }
     if (cap->page_count > KBM_EXF_MAX_PAGES_PER_CAPTURE)
         cap->page_count = KBM_EXF_MAX_PAGES_PER_CAPTURE;
-    qsort(cap->pages, cap->page_count, sizeof *cap->pages, cmp_page);
+    kbm_exf_sort(cap->pages, cap->page_count, sizeof *cap->pages, cmp_page);
     /* Dedupe same page (overlapping VMAs): keep first hash. */
     size_t w = 0;
     for (size_t i = 0; i < cap->page_count; i++) {
@@ -168,7 +212,7 @@ size_t kbm_exf_session_candidates(const KbmExfSession *s,
             if (pc.survives && worst < max) out[worst] = pc;
         }
     }
-    qsort(out, found, sizeof *out, cmp_candidate);
+    kbm_exf_sort(out, found, sizeof *out, cmp_candidate);
     return found;
 }
 
