@@ -14,6 +14,11 @@ _start:
     push rax
     lea rax, [rip + g_rawaim_state]
     inc dword ptr [rax + 0x18]
+    # v24 Etapa 1 (Claude): log the [rbx+0x30]/[rbx+0x34] multiplier pair
+    # BEFORE deciding it is zoom/FOV. Read-only telemetry into state+0x30;
+    # the mouse delta is NOT multiplied by it yet.
+    vmovups xmm0, XMMWORD PTR [rbx + 0x30]
+    vmovups XMMWORD PTR [rax + 0x30], xmm0
 
     cmp dword ptr [rax + 0x00], 0x52415736
     jne .Ldone

@@ -80,6 +80,9 @@ KbmPromptDecision kbm_prompt_icons_decide(KbmPromptMode mode,
     d.action_pt = kbm_prompt_stage_action_pt(d.stage);
     d.reason = "collect_only";
     d.missing = "coleta automatica de title/versao/firmware";
+    if (mode < KBM_PROMPT_MODE_OFF || mode > KBM_PROMPT_MODE_NATIVE) {
+        d.reason = "invalid_mode"; d.missing = "modo valido (off/collect/overlay/native)"; return d;
+    }
     if (mode == KBM_PROMPT_MODE_OFF) { d.reason = "off"; d.missing = "ativar icones reais"; return d; }
     if (d.stage == KBM_PROMPT_STAGE_DONE) { d.reason = "done"; d.missing = ""; return d; }
     /* Collection is always allowed and read-only: it is how missing data
@@ -104,6 +107,11 @@ KbmPromptDecision kbm_prompt_icons_decide(KbmPromptMode mode,
         d.reason = "no_kill_switch"; d.missing = "kill/reversao definidos antes de comecar"; return d;
     }
     if (mode == KBM_PROMPT_MODE_OVERLAY) {
+        if (ev->prompt_signal_ok != 1) {
+            d.reason = "no_prompt_signal";
+            d.missing = "sinal de contexto do prompt (E vs F) legivel";
+            return d;
+        }
         if (ev->shellui_overlay_ok != 1) {
             d.reason = "overlay_not_proven";
             d.missing = "Exp2 SceShellUI provado neste firmware/stack";
@@ -152,4 +160,71 @@ KbmPromptCard kbm_prompt_icons_card(KbmPromptMode mode, KbmPromptStage stage,
     }
     c.visible = (d.allowed && context_matches_stage && c.icon_file[0]) ? 1 : 0;
     return c;
+}
+
+/* ---- v24: real evidence wiring + honest PT-BR summary ---- */
+#include <stdio.h>
+
+static int state_proves_version(const char *st) {
+    /* kbm_gta6.c try_attach_locked(): the version check (camera hook site
+     * holds the original v01.002.001 bytes or our jump) runs BEFORE the
+     * state can become detect/blocked/attached/active. unsupported means
+     * the bytes did NOT match; waiting/off means not checked yet. */
+    return st && (!strcmp(st, "detect") || !strcmp(st, "blocked") ||
+                  !strcmp(st, "attached") || !strcmp(st, "active"));
+}
+
+void kbm_prompt_icons_collect(KbmPromptEvidence *ev, const char *title_id,
+                              int firmware_major, int firmware_minor,
+                              const char *gta_state_name) {
+    if (!ev) return;
+    memset(ev, 0, sizeof *ev);
+    if (title_id) snprintf(ev->title_id, sizeof ev->title_id, "%s", title_id);
+    if (gta_state_name)
+        snprintf(ev->gta_state, sizeof ev->gta_state, "%s", gta_state_name);
+    if (firmware_major > 0 && firmware_major < 100 &&
+        firmware_minor >= 0 && firmware_minor < 100)
+        ev->firmware = (uint32_t)(((firmware_major / 10) << 12) |
+                                  ((firmware_major % 10) << 8) |
+                                  ((firmware_minor / 10) << 4) |
+                                  (firmware_minor % 10)); /* 14.23 -> 0x1423 */
+    if (!strcmp(ev->title_id, KBM_PROMPT_ICONS_TITLE) &&
+        state_proves_version(ev->gta_state)) {
+        snprintf(ev->game_version, sizeof ev->game_version, "%s",
+                 KBM_PROMPT_ICONS_VERSION);
+        ev->version_by_camera_match = 1;
+    }
+    /* Not collected by any code in this build: say so, never fake it. */
+    ev->shellui_overlay_ok = -1;
+    ev->toast_icon_ok = -1;
+    ev->prompt_signal_ok = -1;
+    ev->signature_unique = -1;
+    ev->backup_verified = -1;
+    ev->user_approved = -1;
+    ev->kill_switch_ready = -1;
+}
+
+int kbm_prompt_icons_summary_pt(const KbmPromptEvidence *ev, char *buf, size_t n) {
+    if (!ev || !buf || n < 64) return -1;
+    char fw[16];
+    if (ev->firmware)
+        snprintf(fw, sizeof fw, "%u.%02u",
+                 (unsigned)(((ev->firmware >> 12) & 0xf) * 10 +
+                            ((ev->firmware >> 8) & 0xf)),
+                 (unsigned)(((ev->firmware >> 4) & 0xf) * 10 +
+                            (ev->firmware & 0xf)));
+    else
+        snprintf(fw, sizeof fw, "nao coletado");
+    int len = snprintf(buf, n,
+        "Icones reais (coleta v24): jogo %s; versao %s%s; firmware %s; "
+        "estado do GTA %s. FALTA (nao coletado): sinal do prompt E x F, "
+        "assinatura unica, overlay SceShellUI, icone no toast, backup, "
+        "aprovacao, kill switch. Nada foi trocado no jogo ainda.",
+        ev->title_id[0] ? ev->title_id : "nao coletado",
+        ev->game_version[0] ? ev->game_version : "nao coletada",
+        ev->version_by_camera_match
+            ? " (provada pelo codigo da camera, nao lida do jogo)" : "",
+        fw,
+        ev->gta_state[0] ? ev->gta_state : "desconhecido");
+    return (len < 0 || (size_t)len >= n) ? -1 : len;
 }

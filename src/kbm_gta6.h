@@ -51,6 +51,10 @@ typedef struct {
     int hook_live;
     int hook_age_ms;        /* ms since frame_hits last advanced, -1 unknown */
     int camtime_age_ms;     /* ms since g_camtime_ms last advanced, -1 unknown/invalid */
+    /* v24 Etapa 1 (Claude): [rbx+0x30]/[rbx+0x34] multiplier pair x1000.
+     * Hypothesis: zoom/FOV. Logged/sampled only; mouse is NOT multiplied
+     * by it until hip/ADS/scope logs prove what it is. */
+    int zoom_x_milli, zoom_y_milli, zoom_valid;
 } Gta6Info;
 
 /* Call often (inject thread). Attaches / detaches by itself; cheap when nothing changes. */

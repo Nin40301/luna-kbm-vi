@@ -9,6 +9,7 @@
  * Unknown title/version/signature = collect only, never guess.
  */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 #define KBM_PROMPT_ICONS_TITLE "PPSA38500"
@@ -47,6 +48,12 @@ typedef struct {
     int backup_verified;      /* save backup verified outside console */
     int user_approved;        /* Miguel approved this stage/experiment */
     int kill_switch_ready;    /* toggle/reboot reversal defined+tested */
+    /* v24 provenance: how game_version was obtained. 1 = inferred from the
+     * camera-code match in kbm_gta6.c (the hook site holds the exact
+     * v01.002.001 bytes, or our own jump over them); 0 = not collected.
+     * It is NEVER a direct read of the game's version string. */
+    int version_by_camera_match;
+    char gta_state[16];       /* hook state name the evidence came from */
 } KbmPromptEvidence;
 
 typedef struct {
@@ -97,3 +104,25 @@ KbmPromptCard kbm_prompt_icons_card(KbmPromptMode mode, KbmPromptStage stage,
 #define KBM_PROMPT_NEED_APPROVAL  0x40u
 #define KBM_PROMPT_NEED_KILL      0x80u
 uint32_t kbm_prompt_icons_missing_mask(const KbmPromptEvidence *ev);
+
+/* v24 evidence wiring (the v23 hole: only title_id was filled, everything
+ * else stayed unknown while the docs claimed automatic collection).
+ * Fills *ev from what the runtime REALLY knows:
+ *  - title_id: running title ("" unknown);
+ *  - firmware: decoded major/minor -> 0x1423 BCD style, 0 when unknown;
+ *  - game_version: "01.002.001" ONLY when title is PPSA38500 and the GTA
+ *    hook state proves the camera code matched that version
+ *    (detect/blocked/attached/active in kbm_gta6.c; unsupported = mismatch,
+ *    waiting/off = not proven yet). Documented as inference from the match,
+ *    never as a version-string read.
+ * Everything else (prompt signal E vs F, unique signature, SceShellUI
+ * overlay, toast icon, backup, approval, kill switch) is set to -1 =
+ * NOT collected, because no code in this build collects it. */
+void kbm_prompt_icons_collect(KbmPromptEvidence *ev, const char *title_id,
+                              int firmware_major, int firmware_minor,
+                              const char *gta_state_name);
+
+/* Human PT-BR summary for Miguel: what was collected (with values) and what
+ * is still missing (with the honest reason). No quotes/backslashes, safe to
+ * embed in JSON and in a text toast. Returns length, -1 on bad args. */
+int kbm_prompt_icons_summary_pt(const KbmPromptEvidence *ev, char *buf, size_t n);

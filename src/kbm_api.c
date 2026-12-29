@@ -5,6 +5,7 @@
 #include "kbm_profiles_io.h"
 #include "kbm_luna.h"
 #include "kbm_prompt_icons.h"
+#include "kbm_v24.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
 #endif
@@ -453,10 +454,11 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     }
     kbm_json_fmt(&j, "},\"cave\":{\"frame_hits\":%u,\"frame_hits_rate_hz_x10\":%d,"
                      "\"camtime_ms\":%u,\"camtime_valid\":%d,\"cave_last_time_ms\":%u,"
-                     "\"hook_live\":%d}",
+                     "\"hook_live\":%d,\"zoom_x_milli\":%d,\"zoom_y_milli\":%d,\"zoom_valid\":%d}",
                  s.cave.frame_hits, s.cave.frame_hits_rate_hz_x10,
                  s.cave.camtime_ms, s.cave.camtime_valid,
-                 s.cave.cave_last_time_ms, s.cave.hook_live);
+                 s.cave.cave_last_time_ms, s.cave.hook_live,
+                 s.cave.zoom_x_milli, s.cave.zoom_y_milli, s.cave.zoom_valid);
     kbm_json_raw(&j, ",\"devices\":[");
     int first = 1;
     for (int i = 0; i < KBM_TEST_MAX_DEVICES; ++i) {
@@ -752,20 +754,65 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
 int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     if (!api || !api->cfg || !buf || n < 64) return -1;
     if (api->lock) api->lock(api->user);
-    KbmPromptEvidence ev; memset(&ev,0,sizeof ev);
-    if (api->rt) snprintf(ev.title_id,sizeof ev.title_id,"%s",api->rt->title);
-    ev.shellui_overlay_ok=-1; ev.toast_icon_ok=-1; ev.prompt_signal_ok=-1;
-    ev.signature_unique=-1; ev.backup_verified=-1; ev.user_approved=-1; ev.kill_switch_ready=-1;
+    /* v24: wire the evidence the runtime really has (title, decoded
+     * firmware, GTA hook state -> version by camera-code match). The v23
+     * version filled only title_id and hardcoded the rest unknown while
+     * the docs claimed automatic collection. Items no code collects stay
+     * -1 and are reported as missing, with the reason, in summary_pt. */
+    KbmPromptEvidence ev;
+    kbm_prompt_icons_collect(&ev,
+        api->rt ? api->rt->title : "",
+        api->rt ? api->rt->firmware_major : 0,
+        api->rt ? api->rt->firmware_minor : 0,
+        api->rt ? api->rt->gta6 : "");
     int mode=api->cfg->prompt_icons_mode, stage=api->cfg->prompt_icons_stage;
     KbmPromptDecision d=kbm_prompt_icons_decide((KbmPromptMode)mode,(KbmPromptStage)stage,&ev);
     KbmPromptCard card=kbm_prompt_icons_card((KbmPromptMode)mode,(KbmPromptStage)stage,&ev,0);
+    char summary[512];
+    if (kbm_prompt_icons_summary_pt(&ev, summary, sizeof summary) < 0)
+        summary[0] = 0;
+    char fw[16];
+    if (ev.firmware)
+        snprintf(fw, sizeof fw, "%d.%02d",
+                 api->rt ? api->rt->firmware_major : 0,
+                 api->rt ? api->rt->firmware_minor : 0);
+    else
+        snprintf(fw, sizeof fw, "unknown");
+    size_t v24_actions=0; (void)kbm_v24_actions(&v24_actions);
+    KbmV24Gate v24g={ev.title_id,ev.game_version,ev.firmware,ev.signature_unique,
+      ev.prompt_signal_ok,ev.backup_verified,ev.user_approved,ev.kill_switch_ready,0}; /* rollback v23: arquivo preservado na VM, nao provado no console */
+    KbmV24GateDecision v24d=kbm_v24_gate_decide(&v24g);
+    /* No prompt signal collected yet: triangle stays ambiguous, no F claim. */
+    const KbmV24Action *tri_f = ev.prompt_signal_ok == 1
+        ? kbm_v24_resolve_prompt(KBM_V24_CTX_FOOT,"triangle","vehicle_enter_exit") : NULL;
     int len=snprintf(buf,n,"{\"ok\":true,\"mode\":%d,\"stage\":%d,\"stage_name\":\"%s\","
       "\"ps_prompt\":\"%s\",\"pc_key\":\"%s\",\"action\":\"%s\",\"allowed\":%d,"
       "\"collect_only\":%d,\"reason\":\"%s\",\"missing\":\"%s\",\"missing_mask\":%u,"
-      "\"title_id\":\"%s\",\"card\":{\"visible\":%d,\"icon_file\":\"%s\",\"x\":%d,\"y\":%d}}",
+      "\"title_id\":\"%s\",\"game_version\":\"%s\",\"version_source\":\"%s\","
+      "\"firmware\":\"%s\",\"firmware_raw\":%u,\"gta_state\":\"%s\","
+      "\"collected\":{\"title\":%d,\"version\":%d,\"firmware\":%d},"
+      "\"not_collected\":{\"prompt_signal_ok\":%d,\"signature_unique\":%d,"
+      "\"shellui_overlay_ok\":%d,\"toast_icon_ok\":%d,\"backup_verified\":%d,"
+      "\"user_approved\":%d,\"kill_switch_ready\":%d},"
+      "\"summary_pt\":\"%s\","
+      "\"card\":{\"visible\":%d,\"icon_file\":\"%s\",\"x\":%d,\"y\":%d},"
+      "\"v24\":{\"actions\":%zu,\"inject_allowed\":%d,\"collect_only\":%d,"
+      "\"gate_reason\":\"%s\",\"gate_missing_pt\":\"%s\","
+      "\"triangle_vehicle_key\":\"%s\",\"triangle_ambiguous_without_signal\":1,"
+      "\"raw_mouse\":\"cave_raw_active_or_analog_fallback_with_reason\","
+      "\"input_owner\":\"arbiter_module_not_wired_yet\",\"rollback\":\"v23_pkg_preserved_not_console_proven\"}}",
       mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
       d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
-      card.visible,card.icon_file,card.x_permille,card.y_permille);
+      ev.game_version,
+      ev.version_by_camera_match ? "camera_code_match" : "not_collected",
+      fw, ev.firmware, ev.gta_state,
+      ev.title_id[0] ? 1 : 0, ev.game_version[0] ? 1 : 0, ev.firmware ? 1 : 0,
+      ev.prompt_signal_ok, ev.signature_unique, ev.shellui_overlay_ok,
+      ev.toast_icon_ok, ev.backup_verified, ev.user_approved,
+      ev.kill_switch_ready, summary,
+      card.visible,card.icon_file,card.x_permille,card.y_permille,
+      v24_actions,v24d.inject_allowed,v24d.collect_only,v24d.reason,
+      v24d.missing_pt,tri_f?tri_f->pc_key:"");
     if (api->unlock) api->unlock(api->user);
     return (len<0||(size_t)len>=n)?-1:len;
 }

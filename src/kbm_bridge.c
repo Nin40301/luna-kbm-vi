@@ -31,6 +31,8 @@
 #include "kbm_test.h"
 #include "kbm_hidcompat.h"
 #include "kbm_luna.h"
+#include "kbm_prompt_icons.h"
+#include "kbm_v24.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -64,7 +66,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.41.0"
+#define KBM_VERSION "0.42.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -244,9 +246,13 @@ static KbmHidDiag g_hid_diag;
 static volatile uint64_t g_test_query_ns = 0;  /* last /api/test_state poll */
 static volatile int g_manual_notify = 0;       /* v21: detection lost, END manual layer */
 static volatile int g_manual_layer_notify = -1; /* v21: END pressed, layer to announce */
-static KbmLunaAimTracker g_aim_tracker;         /* gate1 B1 sustained transitions, g_lock */
+static KbmLunaAimTracker g_aim_tracker;
+static KbmV24RawHistory g_raw_history; /* v24 Etapa 1, g_lock */         /* gate1 B1 sustained transitions, g_lock */
 static char g_aim_toast[96];                    /* confirmed transition label for watcher, g_lock */
 static volatile int g_aim_toast_pending = 0;
+static char g_evidence_toast[512];              /* v24 prompt-icon evidence summary, g_lock */
+static volatile int g_evidence_toast_pending = 0;
+static int g_evidence_announced = 0;            /* once per GTA entry, g_lock */
 static volatile uint64_t g_gta6_read_ns = 0;    /* last detection sample (diagnostic age) */
 #define KBM_GTA6_LEARNED KBM_CFG_DIR "/gta6_vehicles.txt"
 static volatile int g_activation_requested = 0;
@@ -381,6 +387,9 @@ static void test_snapshot_locked(KbmTestState *out) {
         out->cave.camtime_valid = gi.camtime_valid;
         out->cave.cave_last_time_ms = gi.cave_last_time_ms;
         out->cave.hook_live = gi.hook_live;
+        out->cave.zoom_x_milli = gi.zoom_x_milli;
+        out->cave.zoom_y_milli = gi.zoom_y_milli;
+        out->cave.zoom_valid = gi.zoom_valid;
     }
     kbm_test_evaluate(out);
 }
@@ -1208,6 +1217,31 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
     g_auto_layer_was = use;
     g_rt.gta6_class = gi->vehicle_class;
     snprintf(g_rt.gta6, sizeof(g_rt.gta6), "%s", gta6_state_name(gi->state));
+    /* v24: real evidence for the prompt-icon gate. game_version is only
+     * published when the camera code proved v01.002.001 (see
+     * kbm_prompt_icons_collect); the toast fires once per GTA entry, as
+     * soon as the hook state settles the version question either way. */
+    {
+        KbmPromptEvidence ev;
+        kbm_prompt_icons_collect(&ev, g_rt.title, g_rt.firmware_major,
+                                 g_rt.firmware_minor, g_rt.gta6);
+        snprintf(g_rt.gta_version, sizeof(g_rt.gta_version), "%s",
+                 ev.game_version);
+        int settled = ev.version_by_camera_match ||
+                      !strcmp(g_rt.gta6, "unsupported");
+        if (!is_hook_title) g_evidence_announced = 0;
+        else if (settled && !g_evidence_announced) {
+            g_evidence_announced = 1;
+            if (kbm_prompt_icons_summary_pt(&ev, g_evidence_toast,
+                                            sizeof g_evidence_toast) > 0)
+                g_evidence_toast_pending = 1;
+            KLOG("PROMPT-ICONS EVIDENCE title=%s version=%s source=%s fw=%d.%02d state=%s missing_mask=0x%02x\n",
+                 ev.title_id, ev.game_version[0] ? ev.game_version : "unknown",
+                 ev.version_by_camera_match ? "camera_code_match" : "not_collected",
+                 g_rt.firmware_major, g_rt.firmware_minor, ev.gta_state,
+                 kbm_prompt_icons_missing_mask(&ev));
+        }
+    }
     g_gta6_class = gi->in_vehicle == 1 ? gi->vehicle_class : 0;
     if (!use) {
         /* v20 combat invariant: game says on foot (in_vehicle==0) even
@@ -1298,8 +1332,19 @@ static void aim_reason_locked(int is_gta6, int raw_on, int hooks,
     snprintf(g_rt.aim_label, sizeof(g_rt.aim_label), "%s",
              kbm_luna_aim_reason_label_pt(reason));
     g_rt.raw_active = raw_on;
+    if (is_gta6 && kbm_v24_raw_history_feed(&g_raw_history, now_ns / 1000000ull,
+            reason, g_rt.layer_name, gi ? gi->hook_age_ms : -1,
+            gi ? gi->camtime_age_ms : -1, gi ? gi->zoom_x_milli : 0,
+            gi ? gi->zoom_y_milli : 0, gi ? gi->zoom_valid : 0, raw_on)) {
+        KLOG("RAW-HISTORY %s ctx=%s hook_age=%d camtime_age=%d zoom=%d/%d valid=%d raw=%d\n",
+             reason, g_rt.layer_name, gi ? gi->hook_age_ms : -1,
+             gi ? gi->camtime_age_ms : -1, gi ? gi->zoom_x_milli : 0,
+             gi ? gi->zoom_y_milli : 0, gi ? gi->zoom_valid : 0, raw_on);
+    }
     if (is_gta6 && kbm_luna_aim_tracker_feed(&g_aim_tracker, reason, now_ns)) {
-        KLOG("AIM-TRANSITION %s (%s)\n", reason, g_rt.aim_label);
+        KLOG("AIM-TRANSITION %s (%s) zoom=%d/%d valid=%d\n", reason, g_rt.aim_label,
+             gi ? gi->zoom_x_milli : 0, gi ? gi->zoom_y_milli : 0,
+             gi ? gi->zoom_valid : 0);
         snprintf(g_aim_toast, sizeof(g_aim_toast), "%s", g_rt.aim_label);
         g_aim_toast_pending = 1;
     }
@@ -3648,6 +3693,14 @@ static void *watch_thread(void *unused) {
             pthread_mutex_lock(&g_lock);
             snprintf(toast, sizeof(toast), "%s", g_aim_toast);
             g_aim_toast_pending = 0;
+            pthread_mutex_unlock(&g_lock);
+            if (toast[0]) NOTIFY("LUNA KBM VI: %s", toast);
+        }
+        if (g_evidence_toast_pending) {
+            char toast[512];
+            pthread_mutex_lock(&g_lock);
+            snprintf(toast, sizeof(toast), "%s", g_evidence_toast);
+            g_evidence_toast_pending = 0;
             pthread_mutex_unlock(&g_lock);
             if (toast[0]) NOTIFY("LUNA KBM VI: %s", toast);
         }

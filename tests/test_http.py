@@ -98,6 +98,20 @@ try:
     assert cave["camtime_ms"] == 987654 and cave["camtime_valid"] == 1 and cave["hook_live"] == 1
     assert ts["input"]["ads_active"] == 0 and ts["input"]["weapon_wheel"] == 0
 
+    # v24 prompt-icon evidence: real firmware wired, version not faked
+    s, pi = api("/api/prompt_icons_state")
+    assert s == 200 and pi["ok"], pi
+    assert pi["firmware"] == "14.23" and pi["firmware_raw"] == 0x1423, pi
+    assert pi["collected"]["firmware"] == 1, pi
+    assert pi["game_version"] == "" and pi["version_source"] == "not_collected", pi
+    assert pi["collected"]["version"] == 0, pi
+    assert all(v == -1 for v in pi["not_collected"].values()), pi
+    assert "FALTA" in pi["summary_pt"] and "14.23" in pi["summary_pt"], pi
+    assert pi["allowed"] == 0 and pi["collect_only"] == 1, pi
+    assert pi["v24"]["actions"] >= 90 and pi["v24"]["inject_allowed"] == 0, pi
+    assert pi["v24"]["triangle_vehicle_key"] == "", pi  # no E/F signal collected yet
+    assert pi["v24"]["rollback"].startswith("v23"), pi
+
     # v22 /hud page + /api/hud_state context legend
     s, h, body = get("/hud")
     assert s == 200 and b"hud_state" in body, body[:200]
