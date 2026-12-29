@@ -61,7 +61,7 @@ fail-closed: `allowed=0`, collect-only, nada escrito no jogo pela coleta.
 - v14/v20/v21/v22/v23 intactas (hash do PKG v23 conferido, sem alteração).
 - Memória antes do trabalho pesado: ~1,5 GiB disponíveis, só processos do
   sistema/apt em uso — nada encerrado (nada ocioso pesado para fechar).
-- **Não publicado no GitHub** nesta rodada; nada escrito no PS5.
+- Finalização da entrega: suíte host (`make -C tests test`), `tests/test_http.py` e `tests/test_i18n.py` reexecutados e PASS; PKG conferido (Jogos, 01.024.000, PPSA51258, 4.932.916 bytes, sha256 `af61de5cd9f4d233876f5215cff497a41c4db9f5f805aa541abfee0d7ff8c6d0`); ZIP final `luna-kbm-vi-v24.zip` gerado na entrega; código publicado em github.com/Nin40301/luna-kbm-vi sem PKG/binários/segredos (commit e hash do ZIP confirmados no retorno da entrega). Nada escrito no PS5.
 
 ## Só o PS5 prova
 - Toast de evidência aparecendo na primeira entrada no GTA com os valores
