@@ -105,12 +105,32 @@ try:
     assert pi["collected"]["firmware"] == 1, pi
     assert pi["game_version"] == "" and pi["version_source"] == "not_collected", pi
     assert pi["collected"]["version"] == 0, pi
-    assert all(v == -1 for v in pi["not_collected"].values()), pi
+    # v25: signal/signature/overlay/toast still not collected (-1);
+    # approval=toggle, backup=user attestation, kill switch implemented
+    assert pi["not_collected"]["prompt_signal_ok"] == -1, pi
+    assert pi["not_collected"]["signature_unique"] == -1, pi
+    assert pi["not_collected"]["user_approved"] == 0, pi  # toggle OFF default
+    assert pi["not_collected"]["backup_verified"] == 0, pi
+    assert pi["not_collected"]["kill_switch_ready"] == 1, pi
     assert "FALTA" in pi["summary_pt"] and "14.23" in pi["summary_pt"], pi
     assert pi["allowed"] == 0 and pi["collect_only"] == 1, pi
     assert pi["v24"]["actions"] >= 90 and pi["v24"]["inject_allowed"] == 0, pi
     assert pi["v24"]["triangle_vehicle_key"] == "", pi  # no E/F signal collected yet
-    assert pi["v24"]["rollback"].startswith("v23"), pi
+    assert pi["v24"]["rollback"].startswith("v24"), pi
+    # v25 toggle: safe default OFF, unknown/compat never writes, kill switch
+    v25 = pi["v25"]
+    assert v25["toggle_on"] == 0 and v25["toggle_default"] == "off_safe", pi
+    assert v25["state"] == "off" and v25["write_allowed"] == 0, pi
+    assert v25["profiles_in_table"] >= 3 and v25["renderer_ready"] == 0, pi
+    s, pi = api("/api/prompt_icons_toggle?on=1&experimental=1&backup_confirmed=1")
+    assert pi["ok"] and pi["v25"]["toggle_on"] == 1, pi
+    assert pi["v25"]["write_allowed"] == 0, pi  # unknown title/no signal/renderer
+    assert pi["v25"]["profile_class"] == "unknown", pi  # host title PPSA04289
+    assert pi["v25"]["reason"] == "unknown_never_writes", pi
+    assert api("/api/state")[1]["config"]["prompt_icons_enabled"] == 1
+    s, pi = api("/api/prompt_icons_toggle?on=0")
+    assert pi["v25"]["toggle_on"] == 0 and pi["v25"]["state"] == "off", pi  # kill switch
+    assert pi["v25"]["write_allowed"] == 0, pi
 
     # v22 /hud page + /api/hud_state context legend
     s, h, body = get("/hud")
@@ -323,6 +343,7 @@ try:
     ini = open(cfg_out).read()
     assert "notify_mode=1" in ini and "curve=40" in ini and "deadzone=24" in ini
     assert "f12_toggle=0" in ini and "ds_auto_off=0" in ini and "lan_input=0" in ini
+    assert "prompt_icons_enabled=0" in ini and "prompt_icons_experimental=1" in ini and "prompt_icons_backup_confirmed=1" in ini  # v25 toggle persisted, kill switch OFF
     assert "lang=auto" in ini and "idle_exit_min=0" in ini and "ads_pct=220" in ini and "pointer_sens=50" in ini and "game_hooks=1" in ini and "wheel_car=720" in ini
     assert "PPSA04289=requiem" in ini and "[profile.re2r]" not in ini and "[profile.requiem]" in ini and "[profile.elden_ring]" not in ini and "key.heal=Q,H" in ini and "inject_hz=120" in ini
 

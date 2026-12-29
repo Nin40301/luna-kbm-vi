@@ -96,6 +96,9 @@ typedef struct {
     int menu_hotkey;      /* KBM_MENU_HOTKEY_*: F11, Ctrl+Alt+M, triple touchpad/M, or all */
     int prompt_icons_mode; /* v23: 0 off,1 collect,2 overlay,3 native (evidence-gated) */
     int prompt_icons_stage; /* v23: KbmPromptStage, one prompt at a time */
+    int prompt_icons_enabled; /* v25 toggle: 1=ON, 0=OFF kill switch. SAFE default OFF, persisted */
+    int prompt_icons_experimental; /* v25: explicit experimental ack for compat profiles */
+    int prompt_icons_backup_confirmed; /* v25: user attests save backup (not runtime-verified) */
     int notify_mode;      /* PS5 notification when switching on foot / vehicle */
     int game_hooks;       /* GTA VI: 1:1 raw mouse aim (patches the camera code) + live vehicle detection */
     int f12_toggle;       /* 1 = F12 switches keyboard & mouse on / off (Shift+F12 quits); 0 = F12 quits */

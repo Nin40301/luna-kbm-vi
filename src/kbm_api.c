@@ -6,6 +6,7 @@
 #include "kbm_luna.h"
 #include "kbm_prompt_icons.h"
 #include "kbm_v24.h"
+#include "kbm_v25.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
 #endif
@@ -765,6 +766,27 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
         api->rt ? api->rt->firmware_major : 0,
         api->rt ? api->rt->firmware_minor : 0,
         api->rt ? api->rt->gta6 : "");
+    /* v25: three evidence items are now real, with provenance:
+     * user_approved = the persistent toggle itself; backup_verified =
+     * Miguel's explicit confirmation in UI/API (attestation, the runtime
+     * cannot verify a save); kill_switch_ready = OFF toggle + Ctrl+Alt+I
+     * + reboot revert are implemented in this build. Prompt signal and
+     * unique signature are still NOT collected (-1). */
+    ev.user_approved = api->cfg->prompt_icons_enabled ? 1 : 0;
+    ev.backup_verified = api->cfg->prompt_icons_backup_confirmed ? 1 : 0;
+    ev.kill_switch_ready = 1;
+    KbmV25Classification v25cls = kbm_v25_classify(ev.title_id, ev.game_version, ev.firmware);
+    KbmV25GateInput v25in = { api->cfg->prompt_icons_enabled,
+        api->cfg->prompt_icons_experimental, ev.prompt_signal_ok,
+        ev.signature_unique, ev.backup_verified, ev.kill_switch_ready,
+        0, /* renderer_ready: no proven in-game renderer yet */
+        -1, -1, -1 /* stack_ok/expected_bytes_ok/writable_ok: not collected */ };
+    char v25key[160];
+    if (kbm_v25_profile_key(v25key, sizeof v25key, ev.firmware, ev.title_id,
+                            ev.game_version, "", "") < 0)
+        v25key[0] = 0;
+    KbmV25Decision v25d = kbm_v25_decide(&v25cls, &v25in);
+    size_t v25_profiles = 0; (void)kbm_v25_profiles(&v25_profiles);
     int mode=api->cfg->prompt_icons_mode, stage=api->cfg->prompt_icons_stage;
     KbmPromptDecision d=kbm_prompt_icons_decide((KbmPromptMode)mode,(KbmPromptStage)stage,&ev);
     KbmPromptCard card=kbm_prompt_icons_card((KbmPromptMode)mode,(KbmPromptStage)stage,&ev,0);
@@ -800,7 +822,24 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"gate_reason\":\"%s\",\"gate_missing_pt\":\"%s\","
       "\"triangle_vehicle_key\":\"%s\",\"triangle_ambiguous_without_signal\":1,"
       "\"raw_mouse\":\"cave_raw_active_or_analog_fallback_with_reason\","
-      "\"input_owner\":\"arbiter_module_not_wired_yet\",\"rollback\":\"v23_pkg_preserved_not_console_proven\"}}",
+      "\"input_owner\":\"arbiter_module_not_wired_yet\",\"rollback\":\"v24_pkg_preserved_not_console_proven\"},"
+      "\"v25\":{\"toggle_on\":%d,\"toggle_default\":\"off_safe\","
+      "\"experimental_ack\":%d,\"backup_confirmed\":%d,"
+      "\"backup_source\":\"user_attestation_not_runtime_verified\","
+      "\"profile_class\":\"%s\",\"profile_id\":\"%s\",\"class_reason\":\"%s\","
+      "\"profiles_in_table\":%zu,\"state\":\"%s\",\"write_allowed\":%d,"
+      "\"collect_only\":%d,\"triangle_f\":%d,\"experimental\":%d,"
+      "\"reason\":\"%s\",\"missing_pt\":\"%s\","
+      "\"kill_switch\":\"toggle_off_or_ctrl_alt_i_or_reboot_immediate\","
+      "\"kill_levels\":\"drain_restore_verify_journal\","
+      "\"profile_key\":\"%s\","
+      "\"stack\":{\"kstuff\":\"not_collected\",\"elfldr\":\"not_collected\"},"
+      "\"aob\":\"unique_plus_expected_bytes_required\","
+      "\"memory\":\"writable_proof_required_xo_retail_aborts_no_ptrace\","
+      "\"renderer_ready\":0,"
+      "\"known_profile\":\"PPSA38500 01.002.001 fw14.00-14.42\","
+      "\"compat\":\"other_version_edition_firmware_collect_only_experimental_strict_gate\","
+      "\"unknown\":\"never_writes\"}}",
       mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
       d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
       ev.game_version,
@@ -812,7 +851,14 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       ev.kill_switch_ready, summary,
       card.visible,card.icon_file,card.x_permille,card.y_permille,
       v24_actions,v24d.inject_allowed,v24d.collect_only,v24d.reason,
-      v24d.missing_pt,tri_f?tri_f->pc_key:"");
+      v24d.missing_pt,tri_f?tri_f->pc_key:"",
+      api->cfg->prompt_icons_enabled, api->cfg->prompt_icons_experimental,
+      api->cfg->prompt_icons_backup_confirmed,
+      kbm_v25_class_name(v25cls.cls),
+      v25cls.profile ? v25cls.profile->profile_id : "",
+      v25cls.reason, v25_profiles, kbm_v25_state_name(v25d.state),
+      v25d.write_allowed, v25d.collect_only, v25d.triangle_f,
+      v25d.experimental, v25d.reason, v25d.missing_pt, v25key);
     if (api->unlock) api->unlock(api->user);
     return (len<0||(size_t)len>=n)?-1:len;
 }
@@ -829,6 +875,22 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         return n2 < 0 ? 500 : 200;
     }
     if (!strcmp(path, "/api/prompt_icons_state")) {
+        int n2 = kbm_api_prompt_icons_json(api, out, n);
+        return n2 < 0 ? 500 : 200;
+    }
+    if (!strcmp(path, "/api/prompt_icons_toggle")) {
+        /* v25 kill switch / toggle: same token rule as other mutations.
+         * OFF is immediate rollback (write_allowed drops to 0 in the same
+         * decision); the choice persists via config_changed -> INI. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        int v;
+        if (api->lock) api->lock(api->user);
+        if (get_int(q, "on", &v)) api->cfg->prompt_icons_enabled = v ? 1 : 0;
+        if (get_int(q, "experimental", &v)) api->cfg->prompt_icons_experimental = v ? 1 : 0;
+        if (get_int(q, "backup_confirmed", &v)) api->cfg->prompt_icons_backup_confirmed = v ? 1 : 0;
+        if (api->config_changed) api->config_changed(api->user);
+        if (api->unlock) api->unlock(api->user);
         int n2 = kbm_api_prompt_icons_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
@@ -1067,6 +1129,9 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (get_int(q, "auto_native", &v)) c->auto_native = v ? 1 : 0;
         if (get_int(q, "notify_mode", &v)) c->notify_mode = v ? 1 : 0;
         if (get_int(q, "game_hooks", &v)) c->game_hooks = v ? 1 : 0;
+        if (get_int(q, "prompt_icons_enabled", &v)) c->prompt_icons_enabled = v ? 1 : 0;
+        if (get_int(q, "prompt_icons_experimental", &v)) c->prompt_icons_experimental = v ? 1 : 0;
+        if (get_int(q, "prompt_icons_backup_confirmed", &v)) c->prompt_icons_backup_confirmed = v ? 1 : 0;
         if (get_int(q, "f12_toggle", &v)) c->f12_toggle = v ? 1 : 0;
         if (get_int(q, "wheel_ffb", &v)) c->wheel_ffb = v ? 1 : 0;
         if (get_int(q, "wheel_spring", &v)) c->wheel_spring = v < 0 ? 0 : v > 100 ? 100 : v;

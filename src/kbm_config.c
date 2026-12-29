@@ -124,6 +124,9 @@ void kbm_config_defaults(KbmConfig *c) {
     c->luna_v22_migrated = 1;
     c->prompt_icons_mode = 1; /* v23 collect-only until evidence gates pass */
     c->prompt_icons_stage = 1; /* triangle -> F first */
+    c->prompt_icons_enabled = 0; /* v25 SAFE default: OFF until Miguel turns it ON */
+    c->prompt_icons_experimental = 0;
+    c->prompt_icons_backup_confirmed = 0;
     c->notify_mode = 1;   /* v16: always say on-foot/vehicle unless user turned it off after v16 */
     c->menu_hotkey = KBM_MENU_HOTKEY_ALL;
     copy_str(c->default_profile, sizeof(c->default_profile), "generic");
@@ -794,6 +797,9 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "notify_mode")) c->notify_mode = iv ? 1 : 0;
             else if (!strcmp(k, "prompt_icons_mode")) c->prompt_icons_mode = clampi(iv, 0, 3);
             else if (!strcmp(k, "prompt_icons_stage")) c->prompt_icons_stage = clampi(iv, 0, 7);
+            else if (!strcmp(k, "prompt_icons_enabled")) c->prompt_icons_enabled = iv ? 1 : 0;
+            else if (!strcmp(k, "prompt_icons_experimental")) c->prompt_icons_experimental = iv ? 1 : 0;
+            else if (!strcmp(k, "prompt_icons_backup_confirmed")) c->prompt_icons_backup_confirmed = iv ? 1 : 0;
             else if (!strcmp(k, "idle_exit_min")) c->idle_exit_min = iv < 0 ? 0 : (iv > 240 ? 240 : iv);
             else if (!strcmp(k, "open_settings_on_launch")) c->open_settings_on_launch = iv ? 1 : 0;
             else if (!strcmp(k, "lang")) c->lang = kbm_lang_from_code(v);
@@ -1002,8 +1008,8 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     buf[0] = 0;
     outf(&o, "# PS5 Control Hub config (v2). Editable from http://<PS5-IP>:8099\n"
              "# Only profiles you changed are stored; the rest come built into the bridge.\n");
-    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
-         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->game_hooks, c->f12_toggle,
+    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\nprompt_icons_enabled=%d\nprompt_icons_experimental=%d\nprompt_icons_backup_confirmed=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
+         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, c->game_hooks, c->f12_toggle,
          c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input, c->default_profile);
     outf(&o, "[titles]\n");
     for (int i = 0; i < c->n_titles; ++i) outf(&o, "%s=%s\n", c->titles[i].tid, c->titles[i].target);
@@ -1037,7 +1043,7 @@ void kbm_json_str(KbmJson *j, const char *s) {
 }
 void kbm_json_int(KbmJson *j, long long v) { char t[32]; snprintf(t, sizeof(t), "%lld", v); kbm_json_raw(j, t); }
 void kbm_json_fmt(KbmJson *j, const char *fmt, ...) {
-    char t[512];
+    char t[1024]; /* v25: config header outgrew 512 with toggle fields */
     va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof(t), fmt, ap); va_end(ap);
     kbm_json_raw(j, t);
 }
@@ -1091,10 +1097,11 @@ int kbm_config_json(const KbmConfig *c, const char *edit, char *buf, size_t n) {
     kbm_json_fmt(&j, "{\"inject_hz\":%d,\"effective_hz\":%d,\"auto_activate\":%d,\"release_on_exit\":%d,"
                  "\"native_switch\":%d,\"auto_native\":%d,\"idle_exit_min\":%d,\"open_settings_on_launch\":%d,\"pointer_sens\":%d,"
                  "\"title_db\":%d,\"lang\":\"%s\",\"menu_hotkey\":\"%s\",\"notify_mode\":%d,\"game_hooks\":%d,\"f12_toggle\":%d,"
-                 "\"wheel_ffb\":%d,\"wheel_spring\":%d,\"wheel_car\":%d,\"wheel_bike\":%d,\"wheel_air\":%d,\"wheel_adz\":%d,\"wheel_pedal_adz\":%d,\"wheel_reverse\":%d,\"ds_auto_off\":%d,\"lan_input\":%d,"
+                 "\"prompt_icons_enabled\":%d,\"prompt_icons_experimental\":%d,\"prompt_icons_backup_confirmed\":%d,\"wheel_ffb\":%d,\"wheel_spring\":%d,\"wheel_car\":%d,\"wheel_bike\":%d,\"wheel_air\":%d,\"wheel_adz\":%d,\"wheel_pedal_adz\":%d,\"wheel_reverse\":%d,\"ds_auto_off\":%d,\"lan_input\":%d,"
                  "\"default_profile\":", c->inject_hz, kbm_config_effective_hz(c),
                  c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min,
                  c->open_settings_on_launch, c->pointer_sens, KBM_TITLE_COUNT, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->game_hooks, c->f12_toggle,
+                 c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed,
                  c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input);
     kbm_json_str(&j, c->default_profile);
     kbm_json_raw(&j, ",\"titles\":[");

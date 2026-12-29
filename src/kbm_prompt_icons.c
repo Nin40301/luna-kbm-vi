@@ -216,10 +216,11 @@ int kbm_prompt_icons_summary_pt(const KbmPromptEvidence *ev, char *buf, size_t n
     else
         snprintf(fw, sizeof fw, "nao coletado");
     int len = snprintf(buf, n,
-        "Icones reais (coleta v24): jogo %s; versao %s%s; firmware %s; "
+        "Icones reais (v25): jogo %s; versao %s%s; firmware %s; "
         "estado do GTA %s. FALTA (nao coletado): sinal do prompt E x F, "
-        "assinatura unica, overlay SceShellUI, icone no toast, backup, "
-        "aprovacao, kill switch. Nada foi trocado no jogo ainda.",
+        "assinatura unica, overlay SceShellUI, icone no toast. "
+        "Toggle ON/OFF (padrao OFF), backup e kill switch na tela "
+        "F10/F11 ou Ctrl+Alt+I. Nada foi trocado no jogo ainda.",
         ev->title_id[0] ? ev->title_id : "nao coletado",
         ev->game_version[0] ? ev->game_version : "nao coletada",
         ev->version_by_camera_match

@@ -33,6 +33,7 @@
 #include "kbm_luna.h"
 #include "kbm_prompt_icons.h"
 #include "kbm_v24.h"
+#include "kbm_v25.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -66,7 +67,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.42.0"
+#define KBM_VERSION "0.43.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -1235,7 +1236,8 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
             if (kbm_prompt_icons_summary_pt(&ev, g_evidence_toast,
                                             sizeof g_evidence_toast) > 0)
                 g_evidence_toast_pending = 1;
-            KLOG("PROMPT-ICONS EVIDENCE title=%s version=%s source=%s fw=%d.%02d state=%s missing_mask=0x%02x\n",
+            KLOG("PROMPT-ICONS EVIDENCE v25 toggle=%s title=%s version=%s source=%s fw=%d.%02d state=%s missing_mask=0x%02x kstuff=not_collected elfldr=not_collected\n",
+                 g_cfg.prompt_icons_enabled ? "ON" : "OFF",
                  ev.title_id, ev.game_version[0] ? ev.game_version : "unknown",
                  ev.version_by_camera_match ? "camera_code_match" : "not_collected",
                  g_rt.firmware_major, g_rt.firmware_minor, ev.gta_state,
@@ -1794,6 +1796,7 @@ typedef struct {
     unsigned mouse_logged, kb_logged;
     int f6_was, f7_was, f8_was, f9_was, f10_was, f11_was, f12_was;
     int menu_chord_was;
+    int icons_chord_was; /* v25 Ctrl+Alt+I toggle/kill switch */
     int enter_was, mouse1_was;
     int touchpad_was;
     KbmLunaTripleTap touchpad_tap;
@@ -2162,6 +2165,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         unsigned aim_hotkeys = 0;
         int ctrl_alt = (buf[0] & 0x11) && (buf[0] & 0x44);
         int menu_chord = 0;
+        int icons_chord = 0;
         for (int j = 2; j < 8; ++j) {
             if (buf[j]) ++slots;
             if (buf[j] == KBM_KEY_F6) f6 = 1;
@@ -2173,6 +2177,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             if (buf[j] == KBM_KEY_F12) f12 = 1;
             if (buf[j] == 0x28) enter = 1;
             if (ctrl_alt && buf[j] == 0x10) menu_chord = 1;              /* M */
+            if (ctrl_alt && buf[j] == 0x0c) icons_chord = 1;             /* I: v25 icons toggle */
             if (ctrl_alt && buf[j] == KBM_KEY_UP) aim_hotkeys |= 1u;
             if (ctrl_alt && buf[j] == KBM_KEY_DOWN) aim_hotkeys |= 2u;
             if (ctrl_alt && buf[j] == KBM_KEY_RIGHT) aim_hotkeys |= 4u;
@@ -2283,6 +2288,22 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                                         menu_chord ? "Ctrl+Alt+M" :
                                         (f10 && !c->f10_was) ? "F10" : "F11");
             }
+            if (icons_chord && !c->icons_chord_was) {
+                /* v25 toggle/kill switch in-game: flips the persistent
+                 * toggle; OFF is immediate rollback (decision drops to
+                 * write_allowed=0, nothing was ever written without the
+                 * gate). Saved via config_changed -> INI. */
+                int now_on;
+                pthread_mutex_lock(&g_lock);
+                g_cfg.prompt_icons_enabled = !g_cfg.prompt_icons_enabled;
+                now_on = g_cfg.prompt_icons_enabled;
+                config_changed(NULL);
+                pthread_mutex_unlock(&g_lock);
+                KLOG("PROMPT-ICONS toggle %s via Ctrl+Alt+I (persisted)\n",
+                     now_on ? "ON" : "OFF (kill switch/rollback)");
+                NOTIFY("LUNA KBM VI: Icones reais %s (Ctrl+Alt+I alterna; F10/F11 mostra o estado).",
+                       now_on ? "ON" : "OFF - kill switch/rollback imediato");
+            }
             static uint64_t aim_repeat_next_ns = 0;
             unsigned fresh_aim = aim_hotkeys & ~c->aim_hotkey_was;
             if (!aim_hotkeys) aim_repeat_next_ns = 0;
@@ -2337,6 +2358,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         c->enter_was = enter;
         c->f6_was = f6; c->f7_was = f7; c->f8_was = f8; c->f9_was = f9; c->f10_was = f10; c->f11_was = f11; c->f12_was = f12;
         c->menu_chord_was = menu_chord; c->aim_hotkey_was = aim_hotkeys;
+        c->icons_chord_was = icons_chord;
     } else {
         ++g_win_mouse;
         ++g_mouse_since_take;

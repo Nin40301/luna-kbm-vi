@@ -265,16 +265,45 @@ footer{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;color:
     <div class="item ok"><span class="mark">R3</span><span><b>Mouse3 / Mouse4 / segurar Y / segurar U</b><br><small>trajetória · olhar atrás · subopções · porta-malas carro</small></span></div>
     <div class="item ok"><span class="mark">♪</span><span><b>, . / segurar</b><br><small>rádio anterior/seguinte/desligar</small></span></div>
   </div>
-  <div class="item" style="margin-top:14px"><span class="mark">v24</span><span><b>Evidência dos ícones reais (coleta)</b><br><small id="promptEvidence">carregando…</small></span></div>
+  <div class="item" style="margin-top:14px" data-i18n-fallback="pt-BR"><span class="mark">v25</span><span><b>Ícones reais no GTA (triângulo→F primeiro)</b><br>
+  <small id="promptEvidence">carregando…</small><br>
+  <small id="promptV25State">estado v25: carregando…</small>
+  <div class="controls" style="margin-top:8px">
+    <button id="iconsToggleBtn" class="secondary">Ícones reais: OFF (padrão seguro)</button>
+    <label><input type="checkbox" id="iconsExperimental"> Experimental (outra versão/edição/firmware)</label>
+    <label><input type="checkbox" id="iconsBackup"> Backup do save confirmado</label>
+  </div>
+  <small>Toggle salvo no console. OFF = kill switch/rollback imediato (também Ctrl+Alt+I no jogo ou reboot). Perfil conhecido: PPSA38500 01.002.001. Outra versão/edição/firmware = compatibilidade (só coleta; experimental só com assinatura única + backup + kill switch). Desconhecido nunca escreve. Nenhuma versão é prometida sem prova no console.</small>
+  </span></div>
   <script>
-  (function(){var el=document.getElementById('promptEvidence');function poll(){
-    fetch('/api/prompt_icons_state').then(function(r){return r.json();}).then(function(d){
-      el.textContent=(d.summary_pt||'sem dados')+' [title='+(d.title_id||'?')+
-        ' versao='+(d.game_version||'nao coletada')+' ('+(d.version_source||'?')+')'+
-        ' firmware='+(d.firmware||'?')+' estado='+(d.gta_state||'?')+
-        ' missing_mask='+(d.missing_mask)+' allowed='+(d.allowed)+']';
-    }).catch(function(){el.textContent='nao consegui ler /api/prompt_icons_state';});
-  }poll();setInterval(poll,3000);})();
+  (function(){var el=document.getElementById('promptEvidence');
+  var st=document.getElementById('promptV25State');
+  var btn=document.getElementById('iconsToggleBtn');
+  var exp=document.getElementById('iconsExperimental');
+  var bak=document.getElementById('iconsBackup');
+  var tok=new URLSearchParams(location.search).get('token')||'';
+  var cur=null;
+  function render(d){cur=d;var v=d.v25||{};
+    el.textContent=(d.summary_pt||'sem dados')+' [title='+(d.title_id||'?')+
+      ' versao='+(d.game_version||'nao coletada')+' ('+(d.version_source||'?')+')'+
+      ' firmware='+(d.firmware||'?')+' estado='+(d.gta_state||'?')+']';
+    st.textContent='estado v25: toggle='+(v.toggle_on?'ON':'OFF')+
+      ' perfil='+(v.profile_class||'?')+' ('+(v.profile_id||'sem perfil')+')'+
+      ' state='+(v.state||'?')+' write_allowed='+(v.write_allowed)+
+      ' falta: '+(v.missing_pt||'nada');
+    btn.textContent='Ícones reais: '+(v.toggle_on?'ON — tocar desliga (kill switch)':'OFF (padrão seguro) — tocar liga');
+    btn.disabled=!tok; exp.disabled=!tok; bak.disabled=!tok;
+    if(document.activeElement!==exp)exp.checked=!!v.experimental_ack;
+    if(document.activeElement!==bak)bak.checked=!!v.backup_confirmed;
+  }
+  function poll(){fetch('/api/prompt_icons_state').then(function(r){return r.json();}).then(render)
+    .catch(function(){el.textContent='nao consegui ler /api/prompt_icons_state';});}
+  function send(params){var q=new URLSearchParams(params);q.set('token',tok);
+    fetch('/api/prompt_icons_toggle?'+q.toString()).then(function(r){return r.json();}).then(render).catch(poll);}
+  btn.onclick=function(){if(cur&&cur.v25)send({on:cur.v25.toggle_on?'0':'1'});};
+  exp.onchange=function(){send({experimental:exp.checked?'1':'0'});};
+  bak.onchange=function(){send({backup_confirmed:bak.checked?'1':'0'});};
+  poll();setInterval(poll,3000);})();
   </script>
   <p class="stats" data-i18n="menu_text">Menu no jogo: F10/F11 ou Ctrl+Alt+M abre esta tela sem fechar o GTA. Ctrl+Alt+↑/↓ sensibilidade, ←/→ ADS, PageUp/PageDown Y. F6 pausa o virtual, F7 modo stick, F8 recupera USB, F9 cursor/câmera.</p>
 </section>

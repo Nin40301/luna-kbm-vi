@@ -1,5 +1,12 @@
 # Changelog — LUNA KBM VI
 
+## v25 — toggle ícones reais + perfis (padrão seguro OFF)
+
+- Toggle persistente Ícones reais ON/OFF (default OFF): UI F10/F11, API `/api/prompt_icons_toggle` + `/api/global`, Ctrl+Alt+I no jogo; OFF = kill switch/rollback imediato (3 níveis drenar→restaurar→verificar com journal).
+- Perfis extensíveis title/versão/firmware: conhecido PPSA38500/01.002.001; compat PPSA38500+PPSA01547/01.003.001 (coleta; experimental só assinatura única+bytes esperados+backup+kill+stack+gravável); resto recusado; desconhecido nunca escreve. Chave fw×title×versão×kstuff×elfldr.
+- Triângulo→F arma só com gate completo; sem renderer/sinal/assinatura provados, estado `collect`/`armed` sem escrever. Pesquisas TrueKeys/larp/runtimes/GFx/PS5 incorporadas como arquitetura/gates, sem offsets/DLL/fontes vazadas.
+- PKG Jogos 01.025.000, KBM 0.43.0. Nada escrito no PS5.
+
 ## v23 — ícones de verdade, não legendas
 
 - Módulo `kbm_prompt_icons`: gate fail-closed um-prompt-por-vez triângulo→F, E, Espaço, R, Tab, D-pad; coleta automática title/versão/FW/sinal/assinatura; overlay/native só com evidência do console.

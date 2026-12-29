@@ -1,49 +1,41 @@
-# Teste v24 — Miguel (um boot só, sem teste de 1h)
+# Teste v25 — Miguel (um boot só)
 
-**O que é:** correção da coleta de evidência dos ícones reais. A v23 dizia
-que coletava title/versão/firmware/sinal/assinatura, mas no código só o
-title era preenchido — o resto ficava vazio/desconhecido. **Não testa a
-v23.** A v24 liga o que dá para coletar de verdade e mostra na tela o que
-coletou e o que falta. **Ícone trocado dentro do jogo ainda NÃO existe** —
-esta é a etapa de evidência corrigida, não a missão cumprida.
+**O que é:** toggle **Ícones reais ON/OFF** (padrão seguro **OFF**, salvo no
+console) + perfis por versão/edição/firmware + kill switch imediato.
+**Ícone trocado dentro do jogo ainda NÃO existe** — falta coletar o sinal
+do prompt E×F e a assinatura, e provar o renderer. A v25 deixa o controle
+pronto e honesto: com toggle ON ela mostra exatamente o que falta, sem
+escrever nada no jogo. Não testa a v24.
 
 ## Roteiro (um boot)
 1. Backup do save. Desbloqueio normal, esperar "FPKG patch installed
    successfully".
-2. Excluir a LUNA antiga, instalar só o PKG v24 (Jogos, **01.024.000**),
-   abrir sem PSN.
-3. Seguir a tela guiada; só desligar o DualSense quando mandar; Enter abre
-   o GTA.
-4. Entrar no GTA e esperar ~30 segundos no jogo. Vai aparecer **uma
-   notificação** começando com "LUNA KBM VI: Icones reais (coleta v24):"
-   mostrando jogo, versão, firmware e o que falta.
-5. Se a notificação sumir rápido: F10/F11 abre a tela do app — no card
-   "Mapa de prompts do GTA" tem a linha **"Evidência dos ícones reais
-   (coleta)"** com os mesmos dados, atualizando sozinha.
+2. Excluir a LUNA antiga, instalar só o PKG v25 (Jogos, **01.025.000**),
+   abrir sem PSN. Seguir a tela guiada; Enter abre o GTA.
+3. Dentro do GTA, apertar **F10/F11** → card "Ícones reais no GTA
+   (triângulo→F primeiro)": deve mostrar **toggle=OFF**, perfil
+   `known` (PPSA38500 01.002.001, FW 14.23) e o que falta.
+4. Tocar em **"Ícones reais: OFF — tocar liga"** → vira ON, estado
+   `collect`, falta sinal E×F. Marcar **"Backup do save confirmado"**
+   (só se fez o backup mesmo). **Não** precisa marcar experimental
+   (sua versão é a conhecida).
+5. Voltar ao jogo e apertar **Ctrl+Alt+I**: toast "Icones reais OFF -
+   kill switch" = desligou na hora. Apertar de novo = ON. Deixar como
+   preferir; a escolha fica salva (reboot mantém).
+6. Jogar 2 min normal (mirar, dirigir, F entrar/sair) e confirmar que
+   nada quebrou: mira/teclas iguais à v24.
 
 ## Fotos para mandar (máx. 3)
-1. **A notificação** "Icones reais (coleta v24)" dentro do GTA — prova
-   title + versão + firmware coletados no seu console.
-2. **A tela F10/F11** com a linha de evidência — prova o estado completo
-   (incl. o que falta).
-3. Só se algo travar/der erro: foto da tela do erro.
+1. **Tela F10/F11** com o card v25 (toggle/perfil/estado/falta).
+2. **Toast Ctrl+Alt+I** dentro do GTA (ON ou OFF).
+3. Só se travar: foto do erro.
 
-## O que esperar ver
-- jogo `PPSA38500`, versão `01.002.001` "(provada pelo codigo da camera,
-  nao lida do jogo)", firmware `14.23`, estado do GTA `active`/`attached`.
-- "FALTA (nao coletado): sinal do prompt E x F, assinatura unica, overlay
-  SceShellUI, icone no toast, backup, aprovacao, kill switch" — isso é o
-  esperado, é a parte honesta: ninguém coletou isso ainda.
-- Se aparecer versão "nao coletada" ou estado `unsupported`, foto disso
-  também vale ouro: significa que o código da câmera não casou.
+## O que esperar
+- Toggle nasce **OFF**; ON não troca ícone ainda, só arma o gate e mostra
+  a falta (sinal E×F, assinatura). Isso é o esperado, não é bug.
+- OFF desliga na hora (kill switch), sem reboot.
+- Se perfil vier `compat`/`refused`/`unknown` no seu GTA, foto vale ouro.
 
 ## Se travar
-Foto + reboot. Não empilha overlay/payload; um experimento por boot;
-reboot reverte. Nada é escrito no jogo pela coleta (só leitura + toast de
-texto).
-
-## Etapa 1 do Claude (raw/zoom) — o que mandar de volta
-Jogar hip → ADS → luneta com o mesmo movimento e 2 min a pé. Se a câmera
-cair lenta, foto da tela F10/F11 (motivo + zoom) e, se der, o log com
-RAW-HISTORY/AIM-TRANSITION. Ficar em 01.002.001 offline; não atualizar
-para 01.003.001. Rollback: reinstalar o PKG v23 guardado.
+Foto + reboot. Rollback: reinstalar o PKG v24 guardado. Nada é escrito
+no jogo pela v25 (coleta + toggle + toast).
