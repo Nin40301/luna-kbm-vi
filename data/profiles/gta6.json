@@ -12,10 +12,10 @@
   "https://outputlag.com/guides/gta-6-controls/"
  ],
  "tips": {
-  "es": "En el juego: Ajustes → Controles → Esquema de control: Predeterminado (este perfil usa ese esquema, no el Clásico). Con GTA VI 01.002.001 el mouse gira la cámara 1:1 (sin zona muerta ni aceleración del stick) y el bridge sabe cuándo subís o bajás de un vehículo: los controles cambian solos. Dentro de una moto o aeronave apretá B para elegir el modo (auto → moto → avión → a pie); se acuerda para ese tipo de vehículo. «A pie» sirve para lo que el juego trata como vehículo pero se maneja caminando, como la silla de ruedas. Minijuegos (puentear autos, billar, pesca): F7 = modo stick (mouse = stick derecho, WASD = stick izquierdo; L1 = Tab, R1 = Q, L2 = clic derecho, R2 = clic izquierdo), F7 otra vez para volver. Pesca: Controles de pesca en Opción 2. Si la versión del juego es otra, el mouse mueve el stick como siempre: zona muerta al mínimo y Shift+F10 para medirla. Mods: F1 = R3 + derecha (abre el menú Leonida; con VI-Patch, primera persona), F2 = cámara libre de VI-Patch, F3 / F4 = siguiente / anterior canción de la radio propia de VI-Patch, F5 = L3 + Cuadrado (otros menús de mods). En el menú: flechas = cruceta, Enter = Cruz, Retroceso = Círculo. F6 apaga el mando virtual para jugar con un DualSense real. v18: E interactuar/recoger △ (mantener = social), T hablar/saludar, M solo mapa (mantener), F vehículo △, Enter confirmar ✕, R recargar, V amenazar/golpe (S+V armlock), Caps foco. v20: mapa final lógico GTA V→VI; scroll contextual; P pausa, celular ↑, Mouse5 cámara, I inventario.",
-  "en": "In the game: Settings → Controls → Control Scheme: Default (this profile uses that scheme, not Classic). With GTA VI 01.002.001 the mouse turns the camera 1:1 (no stick dead zone or acceleration) and the bridge knows when you get in or out of a vehicle: the controls switch by themselves. In a motorbike or aircraft press B to pick the mode (car → bike → aircraft → on foot); it is remembered for that kind of vehicle. «On foot» is for things the game treats as a vehicle but you move like walking, such as the wheelchair. Minigames (hotwiring, pool, fishing): F7 = stick mode (mouse = right stick, WASD = left stick; L1 = Tab, R1 = Q, L2 = right click, R2 = left click), F7 again to go back. Fishing: set Fishing controls to Option 2. On another game version the mouse drives the stick as before: dead zone at minimum and Shift+F10 to measure it. Mods: F1 = R3 + Right (opens the Leonida menu; with VI-Patch, first person), F2 = VI-Patch freecam, F3 / F4 = VI-Patch custom radio next / previous song, F5 = L3 + Square (other mod menus). In the menu: arrows = D-pad, Enter = Cross, Backspace = Circle. F6 turns the virtual controller off to play with a real DualSense. v18: E interact/pickup △ (hold = social), T talk/greet, M map only (hold), F vehicle △, Enter confirm ✕, R reload, V threaten/melee (S+V armlock), Caps focus. v20: mapa final lógico GTA V→VI; scroll contextual; P pausa, celular ↑, Mouse5 cámara, I inventario."
+  "es": "En el juego: Ajustes → Controles → Esquema de control: Predeterminado (no Clásico). Con GTA VI PPSA38500 01.002.001 el mouse gira la cámara 1:1 y la capa cambia sola al subir/bajar de un vehículo; sin detección, END cambia la capa a mano. v21: E = △ puro (sin social al mantener), F = △ sin cambiar capa, T mantenido = conversar, G mantenido (~350 ms) = compañero/explosivos (toque corto no detona), Ctrl = ○ agacharse, R/V = □, Alt no esquiva. Scroll = arma; con RMB mantenido, scroll = zoom. RMB en vehículo/moto/avión no pulsa L1; LMB en vehículo = R1. Shift tiene 3 modos en la UI (v21: clic). Moto y avión incluidos; en avión A/D = □/○ timón. Bicicleta: W = R2 y Shift = ✕+stick↑ pedalear fuerte, a confirmar en consola. Minijuegos: F7 = modo stick (mouse = stick derecho, WASD = izquierdo; L1 = Tab, R1 = Q, L2 = clic derecho, R2 = clic izquierdo), F7 para volver. Pesca: Controles de pesca en Opción 2. En otra versión del juego el mouse mueve el stick: zona muerta al mínimo y Shift+F10 para medirla. Acciones de mods (menú Leonida/VI-Patch) quedan sin tecla: remapealas solo si usás mods. F6 apaga el mando virtual para un DualSense real.",
+  "en": "In the game: Settings → Controls → Control Scheme: Default (not Classic). With GTA VI PPSA38500 01.002.001 the mouse turns the camera 1:1 and the layer switches by itself when you get in/out of a vehicle; with no detection, END switches the layer manually. v21: E = plain △ (no hold-social), F = △ without switching layer, hold T = talk, hold G (~350 ms) = partner/explosives (a short tap does not detonate), Ctrl = ○ crouch, R/V = □, Alt does not dodge. Scroll = weapon; with RMB held, scroll = zoom. RMB in car/bike/aircraft does not pulse L1; LMB in vehicle = R1. Shift has 3 modes in the UI (v21: click). Motorbike and aircraft included; in aircraft A/D = □/○ yaw. Bicycle: W = R2 and Shift = ✕+LS↑ pedal hard, to be confirmed on console. Minigames: F7 = stick mode (mouse = right stick, WASD = left; L1 = Tab, R1 = Q, L2 = right click, R2 = left click), F7 to go back. Fishing: set Fishing controls to Option 2. On another game version the mouse drives the stick: dead zone at minimum and Shift+F10 to measure it. Mod actions (Leonida menu/VI-Patch) are unbound: remap them only if you use mods. F6 turns the virtual controller off for a real DualSense."
  },
- "notes": "v20 final logical map studied from GTA V PC defaults + GTA VI actions. WASD move, Shift sprint, Space jump/climb/dodge, Ctrl stealth/crouch, C look behind, E context/interact/pickup Triangle, F vehicle Triangle, T Talk (new VI social; GTA V T=chat), M map (Miguel/modern; GTA V M=interaction, so Y/I=sub-options/inventory), Esc/P pause/options, Tab hold weapon wheel, scroll GTA V direction: up=next weapon/zoom in while aiming, down=previous/zoom out; map scroll=zoom, menu scroll=navigate, arrows=D-pad only optional zoom alias [ ]. R reload/light melee, V threaten/melee (deviation: GTA V V=camera, so Mouse5=camera), O heavy melee, G grenade/explosives/partner hold, Q cover, Alt dodge/partner context, Caps focus, Z radar/objective, phone Up, X shoulder/duck, Mouse3 throw-path, Mouse4 look-back, Mouse5 camera. Vehicle W/S/A/D, Space handbrake, E horn, H lights, radio , . hold / off, U hold trunk, [ ] suspension. Bike Shift/Ctrl lean, Caps focus. Air W/S throttle, A/D yaw, arrows pitch/roll (numpad alias), G gear, E hook/VTOL. Swim Shift fast/Space surface/Q dive; parachute WASD steer, F deploy/detach, Q/E brakes by game prompt. Raw aim proven only PPSA38500 v01.002.001.",
+ "notes": "v21 LUNA KBM VI. GTA PPSA38500 01.002.001 working (raw aim proven only there; no promise for other versions). E = plain TRIANGLE (no HOLD_SOCIAL), F = TRIANGLE only (no MODE_TOGGLE; END = manual layer switch when detection is absent), hold T = L2 talk on foot / HOLD_DPAD_UP in vehicle, phone Up tap stays DPAD_UP, R = SQUARE reload, V = SQUARE threaten/melee, Ctrl = CIRCLE crouch, Alt is not dodge. Vehicle/bike/air RMB sends no PULSE_L1 (veh_aim/bike_aim/air_aim removed); vehicle LMB = R1. Scroll = weapon_prev/next, scroll+RMB = zoom (foot [ ] zoom removed). Hold G = HOLD_DPAD_RIGHT partner/explosives (~350 ms gate so a tap does not detonate; RIGHT alt removed). Vehicle Q = SQUARE weapon switch (veh_indicate_l id kept), X = DPAD_LEFT shoulder, comma/period = D-pad left/right (radio ids kept), hold slash = HOLD_DPAD_LEFT radio off. Removed: point, heavy_melee, dodge, veh_aim, bike_aim, air_aim, veh_crouch, bike_lights, bike_cover, air_cover, air_melee, air_melee2, air_crouch, air_lights, air_radio_prev/next/off, zoom_in, zoom_out. Unbound but kept for remapping: weapon_hand (was 9 = TRIANGLE, would enter cars), mod_menu/vip_*/mod_menu_alt (was F1-F5; no L3/R3 sent without mods). Motorbike and aircraft layers included; aircraft A/D = SQUARE/CIRCLE yaw. Bicycle: W = R2 pedal, Shift = CROSS+LS_UP pedal hard/sprint (bike_sprint kept) - only the console can confirm pedalling. Params: anti_jitter=0, y_stabilize=0, raw_cm360_x10=71 (equals legacy raw_sens=8 at 800 dpi, preserving feel; adjust DPI/cm in UI), shift_mode=1 (click; 3 modes in UI), analog_sat_cps=3000; legacy sens/raw_sens/mouse_dpi kept.",
  "actions": [
   {
    "id": "run",
@@ -68,8 +68,8 @@
   },
   {
    "id": "interact",
-   "label": "Interactuar / recoger △ (E)",
-   "ps5": "TRIANGLE+HOLD_SOCIAL",
+   "label": "Interactuar / recoger △ puro (E)",
+   "ps5": "TRIANGLE",
    "pc": [
     "E",
     ""
@@ -78,7 +78,7 @@
   },
   {
    "id": "talk",
-   "label": "Hablar / saludar Talk (T)",
+   "label": "Hablar / conversar (mantener T = L2)",
    "ps5": "L2",
    "pc": [
     "T",
@@ -124,26 +124,6 @@
     "TAB",
     ""
    ]
-  },
-  {
-   "id": "zoom_in",
-   "label": "Mira: zoom in (scroll ↑ mirando; ] alias)",
-   "ps5": "DPAD_UP",
-   "pc": [
-    "RBRACKET",
-    ""
-   ],
-   "layer": "foot"
-  },
-  {
-   "id": "zoom_out",
-   "label": "Mira: zoom out (scroll ↓ mirando; [ alias)",
-   "ps5": "DPAD_DOWN",
-   "pc": [
-    "LBRACKET",
-    ""
-   ],
-   "layer": "foot"
   },
   {
    "id": "shoulder",
@@ -207,8 +187,8 @@
   },
   {
    "id": "vehicle",
-   "label": "Subir / bajar del vehículo",
-   "ps5": "TRIANGLE+MODE_TOGGLE",
+   "label": "Subir/bajar vehículo △ (F)",
+   "ps5": "TRIANGLE",
    "pc": [
     "F",
     ""
@@ -247,31 +227,31 @@
   },
   {
    "id": "partner",
-   "label": "Granada / explosivos / compañero (mantener G)",
-   "ps5": "DPAD_RIGHT",
+   "label": "Granada/compañero (mantener G)",
+   "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
-    "RIGHT"
+    ""
    ],
    "layer": "foot"
   },
   {
    "id": "veh_partner",
-   "label": "Explosivos / menú de compañero (mantener)",
-   "ps5": "DPAD_RIGHT",
+   "label": "Explosivos/compañero (mantener G)",
+   "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
-    "RIGHT"
+    ""
    ],
    "layer": "vehicle"
   },
   {
    "id": "bike_partner",
-   "label": "Explosivos / menú de compañero (mantener)",
-   "ps5": "DPAD_RIGHT",
+   "label": "Explosivos/compañero (mantener G)",
+   "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
-    "RIGHT"
+    ""
    ],
    "layer": "bike"
   },
@@ -407,8 +387,8 @@
   },
   {
    "id": "veh_indicate_l",
-   "label": "Intermitente izquierdo / radio",
-   "ps5": "DPAD_LEFT",
+   "label": "Cambiar arma en vehículo (Q)",
+   "ps5": "SQUARE",
    "pc": [
     "Q",
     ""
@@ -417,7 +397,7 @@
   },
   {
    "id": "bike_pedal",
-   "label": "Pedalear",
+   "label": "Pedalear (W = R2; a confirmar en consola)",
    "ps5": "R2",
    "pc": [
     "W",
@@ -427,7 +407,7 @@
   },
   {
    "id": "bike_sprint",
-   "label": "Esprintar / inclinarse adelante (Shift)",
+   "label": "Pedalear fuerte (Shift; confirmar)",
    "ps5": "CROSS+LS_UP",
    "pc": [
     "LSHIFT",
@@ -586,16 +566,6 @@
    "layer": "air"
   },
   {
-   "id": "dodge",
-   "label": "Esquivar / agacharse (Alt)",
-   "ps5": "CIRCLE",
-   "pc": [
-    "LALT",
-    ""
-   ],
-   "layer": "both"
-  },
-  {
    "id": "weapon_prev",
    "label": "Arma anterior (scroll ↓ sin apuntar)",
    "ps5": "WEAPON_PREV",
@@ -697,10 +667,10 @@
   },
   {
    "id": "weapon_hand",
-   "label": "Cambiar mano/arma rápido (9)",
+   "label": "Mano/arma rápido △ (sin tecla)",
    "ps5": "TRIANGLE",
    "pc": [
-    "9",
+    "",
     ""
    ],
    "layer": "both"
@@ -727,7 +697,7 @@
   },
   {
    "id": "veh_radio_prev",
-   "label": "Radio: emisora anterior (,)",
+   "label": "Cruceta izquierda (,) / radio anterior",
    "ps5": "DPAD_LEFT",
    "pc": [
     "COMMA",
@@ -737,7 +707,7 @@
   },
   {
    "id": "veh_radio_next",
-   "label": "Radio: emisora siguiente (.)",
+   "label": "Cruceta derecha (.) / radio siguiente",
    "ps5": "DPAD_RIGHT",
    "pc": [
     "PERIOD",
@@ -816,26 +786,6 @@
    "layer": "air"
   },
   {
-   "id": "air_melee",
-   "label": "Recargar (R)",
-   "ps5": "SQUARE",
-   "pc": [
-    "R",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
-   "id": "air_cover",
-   "label": "Arma secundaria (Q)",
-   "ps5": "R1",
-   "pc": [
-    "Q",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
    "id": "air_gear_key",
    "label": "Tren de aterrizaje (G)",
    "ps5": "L3",
@@ -847,57 +797,57 @@
   },
   {
    "id": "mod_menu",
-   "label": "Menú Leonida / 1ª persona (VI-Patch)",
+   "label": "Menú Leonida VI-Patch (sin tecla)",
    "ps5": "R3+DPAD_RIGHT",
    "pc": [
-    "F1",
+    "",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_freecam",
-   "label": "Cámara libre (VI-Patch)",
+   "label": "Cámara libre VI-Patch (sin tecla)",
    "ps5": "R3+DPAD_LEFT",
    "pc": [
-    "F2",
+    "",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_radio_next",
-   "label": "Radio propia: siguiente (VI-Patch)",
+   "label": "Radio propia siguiente (sin tecla)",
    "ps5": "L3+DPAD_RIGHT",
    "pc": [
-    "F3",
+    "",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_radio_prev",
-   "label": "Radio propia: anterior (VI-Patch)",
+   "label": "Radio propia anterior (sin tecla)",
    "ps5": "L3+DPAD_LEFT",
    "pc": [
-    "F4",
+    "",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "mod_menu_alt",
-   "label": "Menú de mods (L3 + Cuadrado)",
+   "label": "Menú de mods (sin tecla)",
    "ps5": "L3+SQUARE",
    "pc": [
-    "F5",
+    "",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "bike_radio_prev",
-   "label": "Radio: emisora anterior (,)",
+   "label": "Cruceta izquierda (,) / radio anterior",
    "ps5": "DPAD_LEFT",
    "pc": [
     "COMMA",
@@ -907,7 +857,7 @@
   },
   {
    "id": "bike_radio_next",
-   "label": "Radio: emisora siguiente (.)",
+   "label": "Cruceta derecha (.) / radio siguiente",
    "ps5": "DPAD_RIGHT",
    "pc": [
     "PERIOD",
@@ -946,36 +896,6 @@
    "layer": "bike"
   },
   {
-   "id": "air_radio_prev",
-   "label": "Radio: emisora anterior (,)",
-   "ps5": "DPAD_LEFT",
-   "pc": [
-    "COMMA",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
-   "id": "air_radio_next",
-   "label": "Radio: emisora siguiente (.)",
-   "ps5": "DPAD_RIGHT",
-   "pc": [
-    "PERIOD",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
-   "id": "air_radio_off",
-   "label": "Radio: apagar (mantener /)",
-   "ps5": "HOLD_DPAD_LEFT",
-   "pc": [
-    "SLASH",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
    "id": "air_lower",
    "label": "Bajar suspensión / bajar ([)",
    "ps5": "DPAD_DOWN",
@@ -997,43 +917,13 @@
   },
   {
    "id": "veh_shoulder",
-   "label": "Cambiar hombro",
+   "label": "Cambiar hombro (X)",
    "ps5": "DPAD_LEFT",
-   "pc": [
-    "",
-    ""
-   ],
-   "layer": "vehicle"
-  },
-  {
-   "id": "veh_crouch",
-   "label": "Agacharse en vehículo (X)",
-   "ps5": "CIRCLE",
    "pc": [
     "X",
     ""
    ],
    "layer": "vehicle"
-  },
-  {
-   "id": "bike_aim",
-   "label": "Apuntar / fijar",
-   "ps5": "PULSE_L1",
-   "pc": [
-    "MOUSE2",
-    ""
-   ],
-   "layer": "bike"
-  },
-  {
-   "id": "bike_cover",
-   "label": "Cubrirse (mantener: lanzar rápido) / bucear",
-   "ps5": "R1",
-   "pc": [
-    "Q",
-    ""
-   ],
-   "layer": "bike"
   },
   {
    "id": "bike_shoulder",
@@ -1046,51 +936,11 @@
    "layer": "bike"
   },
   {
-   "id": "bike_lights",
-   "label": "Luces (mantener: agacharse)",
-   "ps5": "CIRCLE",
-   "pc": [
-    "H",
-    ""
-   ],
-   "layer": "bike"
-  },
-  {
-   "id": "air_aim",
-   "label": "Apuntar / fijar",
-   "ps5": "PULSE_L1",
-   "pc": [
-    "MOUSE2",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
    "id": "air_shoulder",
    "label": "Cambiar hombro",
    "ps5": "DPAD_LEFT",
    "pc": [
     "X",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
-   "id": "air_crouch",
-   "label": "Agacharse (Ctrl o C)",
-   "ps5": "CIRCLE",
-   "pc": [
-    "LCTRL",
-    ""
-   ],
-   "layer": "air"
-  },
-  {
-   "id": "air_lights",
-   "label": "Luces (mantener: agacharse)",
-   "ps5": "CIRCLE",
-   "pc": [
-    "H",
     ""
    ],
    "layer": "air"
@@ -1106,16 +956,6 @@
    "layer": "both"
   },
   {
-   "id": "heavy_melee",
-   "label": "Golpe pesado (O)",
-   "ps5": "SQUARE",
-   "pc": [
-    "O",
-    ""
-   ],
-   "layer": "foot"
-  },
-  {
    "id": "inventory",
    "label": "Inventario / subopciones (I; Y alias)",
    "ps5": "HOLD_L1_R1",
@@ -1124,26 +964,6 @@
     ""
    ],
    "layer": "both"
-  },
-  {
-   "id": "point",
-   "label": "Apuntar / gesto (B)",
-   "ps5": "DPAD_RIGHT",
-   "pc": [
-    "B",
-    ""
-   ],
-   "layer": "foot"
-  },
-  {
-   "id": "air_melee2",
-   "label": "Amenazar / golpe (V)",
-   "ps5": "SQUARE",
-   "pc": [
-    "V",
-    ""
-   ],
-   "layer": "air"
   },
   {
    "id": "mode_vehicle",
@@ -1196,19 +1016,9 @@
    "layer": "bike"
   },
   {
-   "id": "veh_aim",
-   "label": "Apuntar desde el vehículo (RMB)",
-   "ps5": "PULSE_L1",
-   "pc": [
-    "MOUSE2",
-    ""
-   ],
-   "layer": "vehicle"
-  },
-  {
    "id": "veh_talk",
-   "label": "Hablar / saludar Talk (T)",
-   "ps5": "DPAD_UP",
+   "label": "Hablar / conversar (mantener T)",
+   "ps5": "HOLD_DPAD_UP",
    "pc": [
     "T",
     ""
@@ -1232,6 +1042,9 @@
  "smooth_ms": 12,
  "deadzone": 14,
  "curve": 40,
- "anti_jitter": 1,
- "y_stabilize": 35
+ "anti_jitter": 0,
+ "y_stabilize": 0,
+ "raw_cm360_x10": 71,
+ "shift_mode": 1,
+ "analog_sat_cps": 3000
 }

@@ -40,7 +40,7 @@ typedef struct {
 } KbmAction;
 
 typedef struct {               /* what "Restore factory keys" goes back to */
-    int sens, raw_sens, mouse_dpi, yratio, smooth_ms, deadzone, invert_y, ads_pct, curve;
+    int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y, ads_pct, curve;
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
     uint8_t key[KBM_MAX_ACTIONS][2];
 } KbmProfileDefaults;
@@ -50,7 +50,7 @@ typedef struct {               /* what "Restore factory keys" goes back to */
 typedef struct {
     char id[KBM_ID_LEN];
     const char *name, *name_en;     /* built-in or custom-pool strings (Spanish / English) */
-    int sens, raw_sens, mouse_dpi, yratio, smooth_ms, deadzone, invert_y;
+    int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y;
     int curve;            /* 0..100 small-movement boost (0 = linear) */
     int ads_pct;          /* sensitivity % while aiming (L2 held) */
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
@@ -85,6 +85,7 @@ typedef struct {
     int luna_v16_migrated; /* one-shot v16 input repair / notify_mode default done */
     int luna_v18_migrated; /* one-shot v18 interaction semantics migration done */
     int luna_v20_migrated; /* one-shot v20 GTA V logical map migration done */
+    int luna_v21_migrated; /* one-shot v21: raw cm/360, shift mode, filters off */
     int sens_migration_applied; /* runtime only: log/notify once */
     int input_repair_applied;   /* runtime only: v16 repaired a known bad bind */
     char input_repair_msg[192]; /* runtime only: what was repaired (for log/notify) */

@@ -129,7 +129,10 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
     kbm_json_str(j, r->lan_peer);
     kbm_json_fmt(j, ",\"f12_toggle\":%d,\"launched_by\":", r->f12_toggle); kbm_json_str(j, r->launched_by);
     kbm_json_fmt(j, ",\"stick_mode\":%d,\"gta6\":", r->stick_mode); kbm_json_str(j, r->gta6[0] ? r->gta6 : "off");
-    kbm_json_fmt(j, ",\"gta6_vehicle\":%d,\"gta6_class\":\"%08x\"", r->gta6_vehicle, r->gta6_class);
+    kbm_json_fmt(j, ",\"gta6_vehicle\":%d,\"gta6_class\":\"%08x\",\"gta6_in_menu\":%d,\"gta6_learned_layer\":%d,\"gta6_read_age_ms\":%d,\"manual_layer\":%d",
+                 r->gta6_vehicle, r->gta6_class, r->gta6_in_menu, r->gta6_learned_layer,
+                 r->gta6_read_age_ms, r->manual_layer);
+    kbm_json_raw(j, ",\"detection_mode\":"); kbm_json_str(j, r->detection_mode[0] ? r->detection_mode : "unknown");
     kbm_json_raw(j, ",\"aim_mode\":"); kbm_json_str(j, r->aim_mode[0] ? r->aim_mode : "analog_raw_not_active");
     kbm_json_fmt(j, ",\"raw_active\":%d,\"settings_open\":%d,\"focus_app\":%d,\"game_app\":%d",
                  r->raw_active, r->settings_open, r->focus_app, r->game_app);
@@ -348,10 +351,11 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
         kbm_json_str(&j, kbm_lang_code(api->cfg ? kbm_lang_effective(api->cfg, api->rt ? api->rt->sys_lang : 0) : KBM_LANG_EN));
         kbm_json_raw(&j, ",\"profile\":");
         kbm_json_str(&j, prof ? prof->id : (api->rt ? api->rt->profile : ""));
-        kbm_json_fmt(&j, ",\"sens\":%d,\"raw_sens\":%d,\"mouse_dpi\":%d,\"cm360_x100\":%d,\"ads_pct\":%d,\"yratio\":%d,\"aim_mode\":",
+        kbm_json_fmt(&j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"cm360_x100\":%d,\"ads_pct\":%d,\"yratio\":%d,\"aim_mode\":",
                      prof ? prof->sens : 0, prof ? prof->raw_sens : 0,
-                     prof ? prof->mouse_dpi : 0,
-                     prof ? kbm_luna_raw_cm360_x100(prof->mouse_dpi, prof->raw_sens) : 0,
+                     prof ? prof->raw_cm360_x10 : 0, prof ? prof->shift_mode : 1,
+                     prof ? prof->analog_sat_cps : 3000, prof ? prof->mouse_dpi : 0,
+                     prof ? prof->raw_cm360_x10 * 10 : 0,
                      prof ? prof->ads_pct : 0, prof ? prof->yratio : 0);
         kbm_json_str(&j, api->rt && api->rt->aim_mode[0] ? api->rt->aim_mode : "analog_raw_not_active");
         kbm_json_fmt(&j, ",\"raw_active\":%d,\"settings_open\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"mouse_jitter_state\":",
@@ -374,13 +378,22 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     kbm_json_str(&j, api->rt && api->rt->layer_name[0] ? api->rt->layer_name : "foot");
     kbm_json_fmt(&j, ",\"layer\":%d,\"auto_layer\":%d,\"overlay\":%d,\"pointer_mode\":%d,"
                      "\"move_x\":%d,\"move_y\":%d,\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,\"buttons\":%u,"
-                     "\"gta6_vehicle\":%d,\"input_repair\":",
+                     "\"gta6_vehicle\":%d",
                  api->rt ? api->rt->layer : 0, api->rt ? api->rt->auto_layer : 0,
                  api->rt ? api->rt->overlay : 0, api->rt ? api->rt->pointer_mode : 0,
                  api->rt ? api->rt->move_x : 0, api->rt ? api->rt->move_y : 0,
                  api->rt ? api->rt->lx : 128, api->rt ? api->rt->ly : 128,
                  api->rt ? api->rt->rx : 128, api->rt ? api->rt->ry : 128,
                  api->rt ? api->rt->buttons : 0, api->rt ? api->rt->gta6_vehicle : -1);
+    kbm_json_fmt(&j, ",\"gta6_class\":\"%08x\",\"gta6_in_menu\":%d,\"gta6_learned_layer\":%d,\"gta6_read_age_ms\":%d,\"manual_layer\":%d,\"gta6_state\":",
+                 api->rt ? api->rt->gta6_class : 0, api->rt ? api->rt->gta6_in_menu : -1,
+                 api->rt ? api->rt->gta6_learned_layer : -1,
+                 api->rt ? api->rt->gta6_read_age_ms : -1,
+                 api->rt ? api->rt->manual_layer : 0);
+    kbm_json_str(&j, api->rt && api->rt->gta6[0] ? api->rt->gta6 : "off");
+    kbm_json_raw(&j, ",\"detection_mode\":");
+    kbm_json_str(&j, api->rt && api->rt->detection_mode[0] ? api->rt->detection_mode : "unknown");
+    kbm_json_raw(&j, ",\"input_repair\":");
     kbm_json_str(&j, api->rt ? api->rt->input_repair : "");
     kbm_json_raw(&j, ",\"layer_reason\":");
     kbm_json_str(&j, api->rt && api->rt->layer_reason[0] ? api->rt->layer_reason : "unknown");
@@ -469,7 +482,7 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         api->lock(api->user);
         KbmProfile *p = kbm_config_profile(c, pid0 ? pid0 : api->rt->profile);
         if (!p) { api->unlock(api->user); return reply(out, n, 0, "unknown profile", NULL, NULL); }
-        int raw_path = api->rt && api->rt->raw_active;
+        int raw_path = (api->rt && api->rt->raw_active) || !strcmp(p->id, "gta6"); /* v21: GTA profile calibrates raw cm/360 even before the game opens */
         KbmLunaCalibrationInput in = {
             .current_sens = raw_path ? p->raw_sens : p->sens, .dpi = dpi,
             .measured_cm_x100 = measured_cm, .measured_deg = measured_deg,
@@ -483,11 +496,14 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         char profile_id[KBM_ID_LEN];
         snprintf(profile_id, sizeof(profile_id), "%s", p->id);
         if (apply) {
-            if (raw_path) p->raw_sens = cal.recommended_sens;
-            else p->sens = cal.recommended_sens;
+            if (raw_path) {
+                p->raw_sens = cal.recommended_sens;
+                if (desired_cm > 0) p->raw_cm360_x10 = (desired_cm + 5) / 10;
+            } else p->sens = cal.recommended_sens;
             if (dpi >= 100 && dpi <= 32000) p->mouse_dpi = dpi;
-            p->ads_pct = cal.recommended_ads_pct;
-            p->yratio = cal.recommended_yratio;
+            /* v21: never overwrite the user's ADS/Y from calibration defaults */
+            if (!p->ads_pct) p->ads_pct = cal.recommended_ads_pct;
+            if (!p->yratio) p->yratio = cal.recommended_yratio;
             kbm_profile_clamp(p);
             api->config_changed(api->user);
         }
@@ -588,6 +604,9 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         }
         get_int(q, "sens", &p->sens);
         get_int(q, "raw_sens", &p->raw_sens);
+        get_int(q, "raw_cm360_x10", &p->raw_cm360_x10);
+        get_int(q, "shift_mode", &p->shift_mode);
+        get_int(q, "analog_sat_cps", &p->analog_sat_cps);
         get_int(q, "mouse_dpi", &p->mouse_dpi);
         get_int(q, "yratio", &p->yratio);
         get_int(q, "smooth_ms", &p->smooth_ms);

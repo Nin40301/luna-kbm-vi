@@ -206,3 +206,12 @@ int kbm_hid_decode_mouse_ex(const KbmHidReportMap *map, const uint8_t *report,
 int kbm_hid_decode_both(const KbmHidReportMap *map, const uint8_t *report,
                         size_t len, uint8_t kb_out[8], uint8_t mouse_out[4],
                         int8_t *hwheel, KbmHidMouseState *state);
+/* v21 int32 mouse decode: full 12/16-bit deltas, no int8 clamp and no
+ * carry remainder that would leak as ghost motion on the next report. */
+int kbm_hid_decode_mouse_i32(const KbmHidReportMap *map, const uint8_t *report,
+                             size_t len, uint8_t *buttons, int32_t *dx,
+                             int32_t *dy, int32_t *wheel, int32_t *hwheel);
+int kbm_hid_decode_both_i32(const KbmHidReportMap *map, const uint8_t *report,
+                            size_t len, uint8_t kb_out[8], uint8_t *buttons,
+                            int32_t *dx, int32_t *dy, int32_t *wheel,
+                            int32_t *hwheel);

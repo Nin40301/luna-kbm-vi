@@ -22,7 +22,7 @@ static void copy_str(char *dst, size_t n, const char *src) {
 
 void kbm_profile_snapshot_defaults(KbmProfile *p) {
     KbmProfileDefaults *d = &p->def;
-    d->sens = p->sens; d->raw_sens = p->raw_sens; d->mouse_dpi = p->mouse_dpi; d->yratio = p->yratio; d->smooth_ms = p->smooth_ms; d->deadzone = p->deadzone;
+    d->sens = p->sens; d->raw_sens = p->raw_sens; d->raw_cm360_x10 = p->raw_cm360_x10; d->shift_mode = p->shift_mode; d->analog_sat_cps = p->analog_sat_cps; d->mouse_dpi = p->mouse_dpi; d->yratio = p->yratio; d->smooth_ms = p->smooth_ms; d->deadzone = p->deadzone;
     d->invert_y = p->invert_y; d->ads_pct = p->ads_pct; d->curve = p->curve;
     d->anti_jitter = p->anti_jitter; d->y_stabilize = p->y_stabilize;
     d->mouse_bias_x_milli = p->mouse_bias_x_milli; d->mouse_bias_y_milli = p->mouse_bias_y_milli;
@@ -38,7 +38,7 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
     p->name = d->name;
     p->name_en = d->name_en;
     KbmMapping m; kbm_mapping_defaults(&m);
-    p->sens = m.sens; p->raw_sens = m.raw_sens; p->mouse_dpi = m.mouse_dpi; p->yratio = m.yratio; p->smooth_ms = m.smooth_ms;
+    p->sens = m.sens; p->raw_sens = m.raw_sens; p->raw_cm360_x10 = m.raw_cm360_x10; p->shift_mode = m.shift_mode; p->analog_sat_cps = m.analog_sat_cps; p->mouse_dpi = m.mouse_dpi; p->yratio = m.yratio; p->smooth_ms = m.smooth_ms;
     p->deadzone = m.deadzone; p->invert_y = m.invert_y;
     p->curve = m.curve;
     p->anti_jitter = m.anti_jitter; p->y_stabilize = m.y_stabilize;
@@ -47,6 +47,9 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
     p->ads_pct = d->ads_pct;
     if (d->sens) p->sens = d->sens;
     if (d->raw_sens) p->raw_sens = d->raw_sens;
+    if (d->raw_cm360_x10) p->raw_cm360_x10 = d->raw_cm360_x10;
+    if (d->shift_mode) p->shift_mode = d->shift_mode;
+    if (d->analog_sat_cps) p->analog_sat_cps = d->analog_sat_cps;
     if (d->mouse_dpi) p->mouse_dpi = d->mouse_dpi;
     if (d->smooth_ms) p->smooth_ms = d->smooth_ms;
     if (d->deadzone) p->deadzone = d->deadzone;
@@ -88,6 +91,7 @@ void kbm_config_defaults(KbmConfig *c) {
     c->luna_v16_migrated = 1;
     c->luna_v18_migrated = 1;
     c->luna_v20_migrated = 1;
+    c->luna_v21_migrated = 1;
     c->notify_mode = 1;   /* v16: always say on-foot/vehicle unless user turned it off after v16 */
     c->menu_hotkey = KBM_MENU_HOTKEY_ALL;
     copy_str(c->default_profile, sizeof(c->default_profile), "generic");
@@ -99,7 +103,7 @@ int kbm_profile_reset(KbmConfig *c, const char *id) {
     KbmProfile *p = kbm_config_profile(c, id);
     if (!p) return -1;
     const KbmProfileDefaults *d = &p->def;
-    p->sens = d->sens; p->raw_sens = d->raw_sens; p->mouse_dpi = d->mouse_dpi; p->yratio = d->yratio; p->smooth_ms = d->smooth_ms; p->deadzone = d->deadzone;
+    p->sens = d->sens; p->raw_sens = d->raw_sens; p->raw_cm360_x10 = d->raw_cm360_x10; p->shift_mode = d->shift_mode; p->analog_sat_cps = d->analog_sat_cps; p->mouse_dpi = d->mouse_dpi; p->yratio = d->yratio; p->smooth_ms = d->smooth_ms; p->deadzone = d->deadzone;
     p->invert_y = d->invert_y; p->ads_pct = d->ads_pct; p->curve = d->curve;
     p->anti_jitter = d->anti_jitter; p->y_stabilize = d->y_stabilize;
     p->mouse_bias_x_milli = d->mouse_bias_x_milli; p->mouse_bias_y_milli = d->mouse_bias_y_milli;
@@ -114,7 +118,7 @@ void kbm_profile_restore_builtin(KbmProfile *p) {
 
 int kbm_profile_modified(const KbmProfile *p) {
     const KbmProfileDefaults *d = &p->def;
-    if (p->sens != d->sens || p->raw_sens != d->raw_sens || p->mouse_dpi != d->mouse_dpi || p->yratio != d->yratio || p->smooth_ms != d->smooth_ms || p->deadzone != d->deadzone || p->curve != d->curve ||
+    if (p->sens != d->sens || p->raw_sens != d->raw_sens || p->raw_cm360_x10 != d->raw_cm360_x10 || p->shift_mode != d->shift_mode || p->analog_sat_cps != d->analog_sat_cps || p->mouse_dpi != d->mouse_dpi || p->yratio != d->yratio || p->smooth_ms != d->smooth_ms || p->deadzone != d->deadzone || p->curve != d->curve ||
         p->anti_jitter != d->anti_jitter || p->y_stabilize != d->y_stabilize ||
         p->mouse_bias_x_milli != d->mouse_bias_x_milli || p->mouse_bias_y_milli != d->mouse_bias_y_milli ||
         p->mouse_noise_milli != d->mouse_noise_milli ||
@@ -333,6 +337,9 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 void kbm_profile_clamp(KbmProfile *p) {
     p->sens = clampi(p->sens, 1, 50);
     p->raw_sens = clampi(p->raw_sens, 1, 50);
+    p->raw_cm360_x10 = clampi(p->raw_cm360_x10 ? p->raw_cm360_x10 : 71, 10, 1000);
+    p->shift_mode = clampi(p->shift_mode, 0, 2);
+    p->analog_sat_cps = clampi(p->analog_sat_cps ? p->analog_sat_cps : 3000, 500, 12000);
     p->mouse_dpi = clampi(p->mouse_dpi, 100, 32000);
     p->yratio = clampi(p->yratio, 25, 400);
     p->smooth_ms = clampi(p->smooth_ms, 4, 60);
@@ -351,14 +358,14 @@ void kbm_profile_clamp(KbmProfile *p) {
  * actions; otherwise it uses the actions marked BOTH (movement, PS, pause...). */
 void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
     kbm_mapping_defaults(m);
-    m->sens = p->sens; m->raw_sens = p->raw_sens; m->mouse_dpi = p->mouse_dpi; m->yratio = p->yratio; m->smooth_ms = p->smooth_ms;
+    m->sens = p->sens; m->raw_sens = p->raw_sens; m->raw_cm360_x10 = p->raw_cm360_x10; m->shift_mode = p->shift_mode; m->analog_sat_cps = p->analog_sat_cps; m->mouse_dpi = p->mouse_dpi; m->yratio = p->yratio; m->smooth_ms = p->smooth_ms;
     m->deadzone = p->deadzone; m->invert_y = p->invert_y;
     m->curve = p->curve;
     m->anti_jitter = p->anti_jitter; m->y_stabilize = p->y_stabilize;
     m->mouse_bias_x_milli = p->mouse_bias_x_milli; m->mouse_bias_y_milli = p->mouse_bias_y_milli;
     m->mouse_noise_milli = p->mouse_noise_milli;
     m->ads_pct = p->ads_pct;
-    m->mouse_dpad = p->mouse_dpad; m->ads_scroll_zoom = !strcmp(p->id,"gta6") || !strcmp(p->id,"gta5");
+    m->mouse_dpad = p->mouse_dpad; m->ads_scroll_zoom = !strcmp(p->id,"gta6") || !strcmp(p->id,"gta5"); m->end_manual_only = !strcmp(p->id,"gta6");
     static uint64_t spec[5][256], both[256];   /* index = layer (2 unused: BOTH) */
     static uint8_t bound[5][256];
     memset(spec, 0, sizeof(spec)); memset(both, 0, sizeof(both)); memset(bound, 0, sizeof(bound));
@@ -401,7 +408,7 @@ static const struct { uint64_t bit; const char *name; } OUTS[] = {
     {KBM_OUT_WEAPON_PREV,"WEAPON_PREV"},{KBM_OUT_WEAPON_NEXT,"WEAPON_NEXT"},
     {KBM_OUT_SLOT_1,"SLOT_1"},{KBM_OUT_SLOT_2,"SLOT_2"},{KBM_OUT_SLOT_3,"SLOT_3"},{KBM_OUT_SLOT_4,"SLOT_4"},
     {KBM_OUT_SLOT_5,"SLOT_5"},{KBM_OUT_SLOT_6,"SLOT_6"},{KBM_OUT_SLOT_7,"SLOT_7"},{KBM_OUT_SLOT_8,"SLOT_8"},
-    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},
+    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},{KBM_OUT_HOLD_DPAD_RIGHT,"HOLD_DPAD_RIGHT"},{KBM_OUT_HOLD_DPAD_UP,"HOLD_DPAD_UP"},{KBM_OUT_RUN_PULSE,"RUN_PULSE"},
 };
 /* "CROSS+L1" -> bits. 0 if any part is unknown (or empty). */
 uint64_t kbm_out_parse(const char *s) {
@@ -510,15 +517,18 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
     }
     if (merged) { repairs += merged; repair_note(msg, n, "acoes novas do mapa v16 adicionadas ao perfil antigo"); }
     if (p->n >= KBM_MAX_ACTIONS) repair_note(msg, n, "perfil antigo lotado: nem toda acao nova coube");
-    /* v18 semantics (Miguel): E is the main interact / pickup and the
-     * pickup prompt is Triangle, so E = Triangle (hold E = touchpad
-     * social alias).  F stays Triangle only for vehicles, T = Talk,
-     * M = map only, Enter = Cross confirm in menus. */
+    /* v21 semantics: E = Triangle pure (no L1/Triangle/Cross/L2 macro),
+     * F = Triangle only and never switches layer, T = Talk, M = map. */
     {
         KbmAction *a = kbm_profile_action(p, "interact");
-        if (a && (a->out != (KBM_BTN_TRIANGLE | KBM_OUT_HOLD_SOCIAL) || a->layer != KBM_LAYER_FOOT)) {
-            a->out = KBM_BTN_TRIANGLE | KBM_OUT_HOLD_SOCIAL; a->layer = KBM_LAYER_FOOT; ++repairs;
-            repair_note(msg, n, "E virou interagir/pegar triangulo (segurar E = social, T = Talk, M = mapa)");
+        if (a && (a->out != KBM_BTN_TRIANGLE || a->layer != KBM_LAYER_FOOT)) {
+            a->out = KBM_BTN_TRIANGLE; a->layer = KBM_LAYER_FOOT; ++repairs;
+            repair_note(msg, n, "E virou interagir/pegar triangulo puro (v21)");
+        }
+        KbmAction *v = kbm_profile_action(p, "vehicle");
+        if (v && (v->out & KBM_OUT_MODE_TOGGLE)) {
+            v->out &= ~KBM_OUT_MODE_TOGGLE; if (!v->out) v->out = KBM_BTN_TRIANGLE;
+            ++repairs; repair_note(msg, n, "F nao troca mais de camada (END manual sem deteccao)");
         }
     }
     /* v18 run invariant: Shift must actually run (L3 + Cross pulses). */
@@ -644,7 +654,7 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
     int applied = 0;
     enum { S_NONE, S_GLOBAL, S_TITLES, S_PROFILE } sec = S_NONE;
     KbmProfile *prof = NULL;
-    int gta_has_raw = 0, saw_migrated = 0, saw_v16 = 0, saw_v18 = 0, saw_v20 = 0;
+    int gta_has_raw = 0, saw_migrated = 0, saw_v16 = 0, saw_v18 = 0, saw_v20 = 0, saw_v21 = 0, gta_has_cm360 = 0, gta_has_shift = 0;
     const char *p = text;
     while (p && *p) {
         size_t i = 0;
@@ -695,6 +705,7 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "luna_v16_migrated")) { c->luna_v16_migrated = iv ? 1 : 0; saw_v16 = 1; }
             else if (!strcmp(k, "luna_v18_migrated")) { c->luna_v18_migrated = iv ? 1 : 0; saw_v18 = 1; }
             else if (!strcmp(k, "luna_v20_migrated")) { c->luna_v20_migrated = iv ? 1 : 0; saw_v20 = 1; }
+            else if (!strcmp(k, "luna_v21_migrated")) { c->luna_v21_migrated = iv ? 1 : 0; saw_v21 = 1; }
             else if (!strcmp(k, "pointer_sens")) c->pointer_sens = iv < 1 ? 1 : (iv > 50 ? 50 : iv);
             else if (!strcmp(k, "default_profile") && kbm_valid_profile_id(c, v))
                 copy_str(c->default_profile, sizeof(c->default_profile), v);
@@ -705,6 +716,9 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
         } else if (sec == S_PROFILE && prof) {
             if (!strcmp(k, "sens")) prof->sens = iv;
             else if (!strcmp(k, "raw_sens")) { prof->raw_sens = iv; if (!strcmp(prof->id, "gta6")) gta_has_raw = 1; }
+            else if (!strcmp(k, "raw_cm360_x10")) { prof->raw_cm360_x10 = iv; if (!strcmp(prof->id, "gta6")) gta_has_cm360 = 1; }
+            else if (!strcmp(k, "shift_mode")) { prof->shift_mode = iv; if (!strcmp(prof->id, "gta6")) gta_has_shift = 1; }
+            else if (!strcmp(k, "analog_sat_cps")) prof->analog_sat_cps = iv;
             else if (!strcmp(k, "mouse_dpi")) prof->mouse_dpi = iv;
             else if (!strcmp(k, "yratio")) prof->yratio = iv;
             else if (!strcmp(k, "smooth_ms")) prof->smooth_ms = iv;
@@ -795,6 +809,41 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
                     c->input_repair_applied=1;repair_note(c->input_repair_msg,sizeof(c->input_repair_msg),"Caps foco em todas camadas; V ameacar");
                 }}
         }
+        if (g && !saw_v21) {
+            /* v21 one-shot, known old defaults only; Miguel's own DPI,
+             * sens, ADS, Y and remaps are preserved. cm/360 is derived
+             * from his saved raw_sens+DPI so the raw feel does not jump. */
+            if (!gta_has_cm360) {
+                int cm100 = kbm_luna_raw_cm360_x100(g->mouse_dpi, g->raw_sens);
+                if (cm100 > 0) g->raw_cm360_x10 = (cm100 + 5) / 10;
+            }
+            if (!gta_has_shift) g->shift_mode = 1;
+            if (!g->analog_sat_cps) g->analog_sat_cps = 3000;
+            if (g->anti_jitter == 1 && g->y_stabilize == 35) {
+                g->anti_jitter = 0; g->y_stabilize = 0;
+                c->input_repair_applied = 1;
+                repair_note(c->input_repair_msg, sizeof(c->input_repair_msg),
+                            "v21 mira direta sem filtro anti-jitter/Y");
+            }
+            static const char *partner_ids[3] = {"partner","veh_partner","bike_partner"};
+            for (int i = 0; i < 3; ++i) {
+                KbmAction *a = kbm_profile_action(g, partner_ids[i]);
+                if (a) for (int sl = 0; sl < 2; ++sl)
+                    if (a->key[sl] == KBM_KEY_RIGHT) a->key[sl] = 0;
+            }
+            KbmAction *hand = kbm_profile_action(g, "weapon_hand");
+            if (hand) for (int sl = 0; sl < 2; ++sl)
+                if (hand->key[sl] == 0x26 /* 9 */) hand->key[sl] = 0;
+            static const struct { const char *id; uint8_t key; } mods[5] = {
+                {"mod_menu",0x3a},{"vip_freecam",0x3b},{"vip_radio_next",0x3c},
+                {"vip_radio_prev",0x3d},{"mod_menu_alt",0x3e}};
+            for (int i = 0; i < 5; ++i) {
+                KbmAction *a = kbm_profile_action(g, mods[i].id);
+                if (a) for (int sl = 0; sl < 2; ++sl)
+                    if (a->key[sl] == mods[i].key) a->key[sl] = 0;
+            }
+            kbm_profile_clamp(g);
+        }
         if (g) {
             char rmsg[192];
             int nr = kbm_profile_repair_gta6_mode(g, rmsg, sizeof(rmsg), !saw_v16, !saw_v18);
@@ -806,6 +855,7 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
         c->luna_v16_migrated = 1;
         c->luna_v18_migrated = 1;
     c->luna_v20_migrated = 1;
+        c->luna_v21_migrated = 1;
     }
     return applied;
 }
@@ -828,16 +878,16 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     buf[0] = 0;
     outf(&o, "# PS5 Control Hub config (v2). Editable from http://<PS5-IP>:8099\n"
              "# Only profiles you changed are stored; the rest come built into the bridge.\n");
-    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
-         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->game_hooks, c->f12_toggle,
+    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
+         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->game_hooks, c->f12_toggle,
          c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input, c->default_profile);
     outf(&o, "[titles]\n");
     for (int i = 0; i < c->n_titles; ++i) outf(&o, "%s=%s\n", c->titles[i].tid, c->titles[i].target);
     for (int i = 0; i < c->n_profiles; ++i) {
         const KbmProfile *p = &c->p[i];
         if (!kbm_profile_modified(p)) continue;
-        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\n",
-             p->id, p->sens, p->raw_sens, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\n",
+             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
         for (int a = 0; a < p->n; ++a)
             outf(&o, "key.%s=%s,%s\n", p->a[a].id, kn(p->a[a].key[0]), kn(p->a[a].key[1]));
     }
@@ -886,8 +936,8 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
     kbm_json_raw(j, ",\"title_ids\":[");
     for (int t = 0; t < p->n_tids; ++t) { if (t) jput(j, ','); kbm_json_str(j, p->tids[t]); }
     jput(j, ']');
-    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"actions\":[",
-                 p->sens, p->raw_sens, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"actions\":[",
+                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
     for (int a = 0; a < p->n; ++a) {
         char d[96];
         if (a) jput(j, ',');

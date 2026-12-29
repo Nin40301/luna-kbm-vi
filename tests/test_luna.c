@@ -61,10 +61,10 @@ int main(void) {
     assert(kbm_luna_stuck_decision(0, start, start, start + 60000000000ull) == KBM_LUNA_STUCK_NONE);
 
     char redacted[512];
-    const char *diag = "ip 192.0.2.10 token=abc123 Authorization: Bearer xyz "
+    const char *diag = "ip 192.168.1.79 token=abc123 Authorization: Bearer xyz "
                        "title=PPSA38500 version=01.002.001 secret=hunter2";
     assert(kbm_luna_redact_diagnostic(diag, redacted, sizeof(redacted)) > 0);
-    assert(!strstr(redacted, "192.0.2.10"));
+    assert(!strstr(redacted, "192.168.1.79"));
     assert(!strstr(redacted, "abc123"));
     assert(!strstr(redacted, "Bearer"));
     assert(!strstr(redacted, "hunter2"));
@@ -146,6 +146,13 @@ int main(void) {
     assert(kbm_luna_overlay_decision(&ov) == KBM_LUNA_OVERLAY_OFF); /* live camera */
     ov.gameplay_alive = 0; ov.now_ns = 9000000000ull;
     assert(kbm_luna_overlay_decision(&ov) == KBM_LUNA_OVERLAY_KEEP); /* real menu stays */
+    /* v21: focus sample fa==0/invalid arrives as focus_known=0. It must
+     * never turn overlay ON by itself, and PS return still escapes. */
+    KbmLunaOverlayInput ov2 = {0};
+    ov2.title_is_game = 1; ov2.focus_known = 0; ov2.focus_is_game = 0;
+    assert(kbm_luna_overlay_decision(&ov2) == KBM_LUNA_OVERLAY_KEEP);
+    ov2.overlay_on = 1; ov2.ps_edge = 1;
+    assert(kbm_luna_overlay_decision(&ov2) == KBM_LUNA_OVERLAY_OFF);
     KbmLunaSettingsToggle tg = {0, 0};
     assert(kbm_luna_settings_toggle(&tg, 1000000000ull) == KBM_LUNA_SETTINGS_OPEN);
     assert(kbm_luna_settings_toggle(&tg, 1100000000ull) == KBM_LUNA_SETTINGS_NONE);

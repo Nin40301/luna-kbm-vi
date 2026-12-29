@@ -238,6 +238,9 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
         else if (!strcmp(k, "mouse")) { jstr(&j, s, sizeof(s)); np.mouse_dpad = !strcmp(s, "dpad"); }
         else if (!strcmp(k, "sens")) np.sens = (int)jnum(&j);
         else if (!strcmp(k, "raw_sens")) np.raw_sens = (int)jnum(&j);
+        else if (!strcmp(k, "raw_cm360_x10")) np.raw_cm360_x10 = (int)jnum(&j);
+        else if (!strcmp(k, "shift_mode")) np.shift_mode = (int)jnum(&j);
+        else if (!strcmp(k, "analog_sat_cps")) np.analog_sat_cps = (int)jnum(&j);
         else if (!strcmp(k, "mouse_dpi")) np.mouse_dpi = (int)jnum(&j);
         else if (!strcmp(k, "anti_jitter")) np.anti_jitter = (int)jnum(&j);
         else if (!strcmp(k, "y_stabilize")) np.y_stabilize = (int)jnum(&j);
@@ -455,9 +458,9 @@ int kbm_profile_export(const KbmConfig *c, const KbmProfile *p, char *buf, size_
         kbm_json_str(&j, c->titles[t].tid);
     }
     kbm_json_raw(&j, "]");
-    kbm_json_fmt(&j, ",\n  \"mouse\": \"%s\",\n  \"sens\": %d,\n  \"raw_sens\": %d,\n  \"mouse_dpi\": %d,\n  \"yratio\": %d,\n  \"smooth_ms\": %d,\n  \"deadzone\": %d,\n"
+    kbm_json_fmt(&j, ",\n  \"mouse\": \"%s\",\n  \"sens\": %d,\n  \"raw_sens\": %d,\n  \"raw_cm360_x10\": %d,\n  \"shift_mode\": %d,\n  \"analog_sat_cps\": %d,\n  \"mouse_dpi\": %d,\n  \"yratio\": %d,\n  \"smooth_ms\": %d,\n  \"deadzone\": %d,\n"
                  "  \"curve\": %d,\n  \"anti_jitter\": %d,\n  \"y_stabilize\": %d,\n  \"mouse_bias_x_milli\": %d,\n  \"mouse_bias_y_milli\": %d,\n  \"mouse_noise_milli\": %d,\n  \"invert_y\": %d,\n  \"ads_pct\": %d,\n  \"no_auto_move\": true",
-                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
     if (p->notes && *p->notes) { kbm_json_raw(&j, ",\n  \"notes\": "); kbm_json_str(&j, p->notes); }
     if ((p->tips && *p->tips) || (p->tips_en && *p->tips_en)) {
         kbm_json_raw(&j, ",\n  \"tips\": {\"es\": "); kbm_json_str(&j, p->tips);

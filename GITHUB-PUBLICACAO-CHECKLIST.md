@@ -1,23 +1,22 @@
 # Checklist de publicação no GitHub — LUNA KBM VI
 
-Miguel autorizou a criação do repositório completo e escolheu visibilidade
-pública. Nome sugerido: `luna-kbm-vi`. Este checklist separa o push do
-código-fonte dos gates adicionais para anunciar releases binárias.
+Não publicar sem conta/permissão explícita do Miguel. Este checklist prepara
+um repo local limpo; ele não autoriza publicação.
 
 ## Antes de criar o repositório
 
-- [x] Nome sugerido `luna-kbm-vi` e visibilidade pública escolhidos; falta apenas a URL/conta para o push.
+- [ ] Confirmar conta/organização, nome do repo e visibilidade com Miguel.
 - [ ] Confirmar commits exatos das bases: PS5-Control-Hub, Ghostcontrol,
       PS5 Payload SDK e launcher/boilerplate.
 - [ ] Resolver licença/proveniência do raw aim herdado; sem LICENSE ou
       permissão verificável, não apresentar como GPL nem copiar código novo.
-- [x] Revisar `LICENSE`, `NOTICE`, `CREDITS.md`,
+- [ ] Revisar `LICENSE`, `NOTICE`, `CREDITS.md`,
       `THIRD_PARTY_LICENSES.md` e `launcher/THIRD_PARTY_NOTICES.md`.
-- [x] Garantir que nenhum asset Rockstar/GTA, código LPZ, ferramenta Sony ou
+- [ ] Garantir que nenhum asset Rockstar/GTA, código LPZ, ferramenta Sony ou
       binário de terceiros entrou no repo.
-- [x] Remover `.sdk`, `.deps`, `entrega`, builds, ELFs, PKGs, logs com dados
-      pessoais, tokens, IPs privados e diagnósticos da árvore exportada.
-- [x] Conferir `.gitignore`: `*.elf`, `*.pkg`, `pkg-staging/`, builds,
+- [ ] Remover `.sdk`, `.deps`, `entrega`, builds, ELFs, PKGs, logs com dados
+      pessoais, tokens, IPs, diagnósticos e arquivos do Miguel.
+- [ ] Conferir `.gitignore`: `*.elf`, `*.pkg`, `pkg-staging/`, builds,
       `launcher/luna-kbm.payload`, caches e saídas de teste fora do Git.
 
 ## README público mínimo

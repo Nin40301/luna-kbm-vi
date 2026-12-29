@@ -1,17 +1,18 @@
 # Exportação Git — LUNA KBM VI
 
-Preparada em 2026-12-28 para revisão e colaboração pública. O nome
-sugerido do repositório é **`luna-kbm-vi`** e a visibilidade escolhida é
-**pública**. Esta árvore local ainda não foi publicada por esta tarefa e
-nenhum remote foi configurado aqui.
+Repositório público: https://github.com/Nin40301/luna-kbm-vi
+Atualizado em 2026-12-28 com o código-fonte da v21 e o
+`RELATORIO-PARA-CLAUDE-V22.md` (auditoria/plano da v22, sem implementar).
 
 ## Estado honesto
 
-- A v20 foi testada em um PS5 no firmware 14.23 e, nas palavras do
-  testador, “não resolveu muita coisa”. Este repositório é para inspeção e
-  correção, não uma release aprovada ou estável.
-- O código corresponde à árvore pós-v20, filtrada para fonte e
-  documentação.
+- A v21 foi testada por Miguel no PS5 firmware 14.23 (GTA PPSA38500
+  v01.002.001): teclas aprovadas, mira melhorou muito mas ainda não fluida
+  como FPS de PC, acelerar/frear com R2/L2 reprovado por ele. Ver
+  `RELATORIO-PARA-CLAUDE-V22.md`.
+- O código corresponde à árvore da v21, filtrada para fonte e documentação.
+  A v22 só é aprovada quando todos os requisitos do gate do relatório forem
+  aprovados; nenhuma modificação da v22 foi feita nesta atualização.
 - Nada foi escrito no PS5 nesta exportação.
 
 ## Incluído

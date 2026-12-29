@@ -54,6 +54,11 @@ const char *gta6_state_name(int st);
  * stair-stepped into cardinal counts by an int8 truncation. */
 void gta6_feed(int dx, int dy, int sens, int yratio, int ads_pct, int invert_y, int l2_held);
 void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_pct, int invert_y, int l2_held);
+/* v21: raw aim by cm/360 (x10) + user-informed DPI; ads_active is the
+ * physical RMB aim context, not any L2. Falls back to legacy sens scale
+ * only when cm360/dpi are invalid. */
+void gta6_feed_cm360(int dx_milli, int dy_milli, int cm360_x10, int dpi,
+                     int yratio, int ads_pct, int invert_y, int ads_active);
 /* Remember the KBM layer the player picked for the current vehicle class. */
 void gta6_learn_layer(uint32_t vehicle_class, int layer);
 /* Load / save the learned vehicle classes (watch loop, not the inject thread). */

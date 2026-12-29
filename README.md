@@ -1,99 +1,114 @@
-# LUNA KBM VI — Teclado & Mouse para GTA VI
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="PS5 Control Hub: keyboard and mouse, controllers and racing wheels on your PS5" width="100%">
+</p>
 
-> **Estado experimental (2026-12-28):** a v20 foi testada em um PS5 no
-> firmware 14.23 e não resolveu muita coisa na prática. Este repositório
-> público existe para inspeção, correção e colaboração; não é uma release
-> aprovada, estável ou plug-and-play garantida. Ver `EXPORTACAO-GIT.md`.
+<p align="center">
+  <a href="https://github.com/coru182/PS5-Control-Hub/releases/latest"><img src="https://img.shields.io/github/v/release/coru182/PS5-Control-Hub?include_prereleases&label=download&color=3b82f6" alt="Latest release"></a>
+  <a href="https://github.com/coru182/PS5-Control-Hub/releases"><img src="https://img.shields.io/github/downloads/coru182/PS5-Control-Hub/total?color=3b82f6" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/PS5-jailbroken-1f2a4d" alt="For jailbroken PS5 consoles">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-1f2a4d" alt="License: GPL-3.0"></a>
+</p>
 
-Aplicativo/payload para PS5 desbloqueado que testa teclado e mouse USB, cria um DualSense virtual e guia o fluxo seguro antes de abrir o GTA VI.
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-## Teste do Miguel: PKG v20 (estudo GTA V, gate 3 agentes, combate/E/scroll)
+**Plug a keyboard and mouse, an Xbox controller or a racing wheel into a jailbroken PS5 and play, even games that don't support them.** No adapter, no PC. PS5 Control Hub turns them into a virtual DualSense, picks the right setup for each game, and you change everything from a page in your browser.
 
-V19 foi estudo interno; entrega é só v20. WASD só movimento a pé, RMB mirar, LMB atirar, Q cover, Tab roda, M mapa (touchpad só mapa), E pegar sequencial L1→△→✕ sem travar WASD, T Talk L2, Shift clique L3 sem pular, scroll sem mirar arma / mirando zoom / mapa-menu navega, RMB veículo/bike/air pulso L1 sacar arma + drive-by. Mouse5/Y/I/U experimentais só segurando 300 ms. Gate: Agente1 regras → Agente2 sentido → Agente3 conferência, com loops de reprovação/correção registrados em `docs/evolucao/ESTUDO-GTA-V-V20.md`. O PKG Games `01.020.000` de teste não é incluído neste repositório de código-fonte; detalhes e hash estão em `docs/RELATORIO-V20.md`.
+> [!WARNING]
+> **Experimental homebrew for jailbroken consoles. Use at your own risk.** It translates input; the only thing it ever writes into a game is the optional GTA VI 1:1 mouse aim. Some online games ban keyboard/mouse adapters, so it's meant for offline play.
 
-## Conteúdo do repositório
+## What you can plug in
 
-Este é um repositório de código-fonte e documentação. Ele inclui `src/`,
-`web/`, `data/`, `launcher/`, `tests/`, `tools/`, estudos de mapeamento e
-auditoria de licenças. PKGs, ELFs, payloads, builds e outros binários não
-são versionados aqui; quando houver uma release, ela deve ser publicada
-separadamente com hash, notas de teste e fonte correspondente conforme a
-GPL. Não sobrescreva uma versão antiga ao testar outra e guarde o hash da
-versão que funcionou no seu console.
+| | Device | What you get | Tried on a PS5 |
+|:-:|---|---|:-:|
+| ⌨️ 🖱️ | **Keyboard and mouse**: nearly any USB pair, or one wireless receiver for both | Mouse aim that feels the same at 30, 60 or 120 fps, PC-style keys in each game | ✅ |
+| 💻 | **A PC's keyboard and mouse, over your network**: open `http://PS5-IP:8099/play` in a browser on the PC | The same as a USB pair, nothing plugged into the PS5. Turn it on under General first | 🧪 |
+| 🎮 | **Xbox controllers**: Xbox One, Series, Elite and Xbox 360, on a USB cable | Works alone or together with the keyboard and mouse | 🧪 |
+| 🏎️ | **Racing wheels**: Thrustmaster T300 RS / T-GT II, Logitech G29 / G923 (PlayStation versions), Hori Racing Wheel Apex | Steering, pedals and buttons; the wheel's rotation follows the vehicle. Basic support: no force feedback from the game yet | ✅ T300 RS<br>🧪 others |
 
-## Instalação de desenvolvimento por pasta (não é o teste final do Miguel)
+✅ tried on a console · 🧪 passes the PC tests, not tried on a console yet · details in [what's tested](docs/tested.md)
 
-1. Faça backup do save e de `/data/ps5-control-hub/`, se existir.
-2. Não coloque no Autoloader no primeiro teste. Nunca coloque diagnóstico no Autoloader.
-3. Copie a pasta `PPSA51258` para `/data/homebrew/PPSA51258/` pelo método que você já usa no Prospero Manager/ShadowMountPlus. Mostre/confirme o destino antes de escrever.
-4. Teclado e mouse USB ligados direto no PS5, cada um no seu USB se possível. GTA fechado no primeiro teste.
-5. Abra **LUNA KBM VI** pelo ícone. Se o Hub já estiver rodando, o app não duplica: ele abre a tela de teste.
-6. Siga uma instrução por vez na tela `/test`:
-   - aperte W, A, S, D, Enter e Esc;
-   - mexa o mouse em X e Y, clique esquerdo e direito; roda é opcional;
-   - confira se o DualSense virtual ficou ativo.
-7. **Só desligue o DualSense físico depois** que teclado, mouse e virtual estiverem verdes. A tela só pede isso no passo certo.
-8. Depois de desligar, aperte Enter no teclado para confirmar.
-9. Escolha o title ID do GTA VI: `PPSA38500`, `PPSA01547`, `PPSA29660` ou manual `PPSA#####`.
-10. Abertura automática (v7+): depois do Enter final, a LUNA tenta abrir o title ID escolhido, confirma pelo título rodando e só cai para fallback manual se a chamada falhar/não confirmar. No fallback, teclado/mouse continuam ativos: abra o GTA pelo menu usando WASD/setas, Z/X para trocar Mídia/Jogos e Enter.
+## Highlights
 
-## Arquitetura: app/pasta, ELF e PKG futuro
+- 🔎 **Knows your game:** about 9,800 PS5 and PS4 games. 52 of them use their PC keys, mapped to the matching PS5 buttons, and about 280 more use a genre template ([full list](data/PROFILES.md)).
+- 📱 **Settings page** at `http://PS5-IP:8099`, on your phone, your PC or the PS5 itself (**F11** in the middle of a game).
+- 🚗 **On foot, in cars, on bikes and in planes.** Profiles can use different keys in each; in GTA VI the controls switch by themselves when you get in or out.
+- 🎯 **GTA VI 1:1 mouse aim** (v01.002.001): the mouse turns the camera directly, with no stick dead zone or acceleration. Based on soldsawn's [ps5-gta6-rawaim](https://github.com/soldsawn/ps5-gta6-rawaim).
+- 🧭 **PS5 menus** with the keyboard and mouse.
+- 🧩 **Your own profiles:** export, edit, import and share them ([how](docs/custom-profiles.md)).
+- 🤝 **Games with their own keyboard/mouse support** (Fortnite, Call of Duty…): it offers to hand the keyboard and mouse back to the PS5.
+- 🌐 **English and Spanish**, following your PS5's language.
 
-ELF não gera PKG. O PKG/app abre a interface; o payload residente cuida de USB HID, DualSense virtual, tela/API local e abertura do GTA. Dentro do app/PKG o payload se chama `luna-kbm.payload` (bytes ELF) para o builder de fPKG não fake-signar o residente por engano. Pasta homebrew e fPKG/PKG são diferentes: pasta depende de scan/registro do ShadowMountPlus; fPKG é instalado pelo sistema/gerenciador e exige kstuff FPKG-ready a cada boot. Reversão do PKG é desinstalar o app pelo gerenciador conferindo `PPSA51258`, não apagar o arquivo `.pkg`. Detalhes e fontes: `docs/evolucao/PKG-FPKG-14.23-2026-12-28.md`.
+<p align="center">
+  <img src="docs/images/settings.en.png" alt="The settings page with GTA VI and a racing wheel connected" width="720">
+</p>
 
-## Atalhos
+## Get it running
 
-- `M` três vezes rápido (touchpad 3×), `F11` ou `Ctrl+Alt+M`: abre a tela/menu da LUNA sem fechar o GTA. Configurável: todos, só touchpad/M 3×, F11+Ctrl+Alt+M, só F11 ou só Ctrl+Alt+M. Apertar M devagar continua sendo mapa/touchpad.
-- `Ctrl+Alt+↑/↓`: sensibilidade ao vivo. `Ctrl+Alt+←/→`: ADS. `Ctrl+Alt+PageUp/PageDown`: eixo Y.
-- `F8`: reconecta/recupera teclado/mouse. Se o mouse estiver silencioso, o F8 agora dispara recuperação limitada, não fica sem fazer nada.
-- `F6`: pausa/remove o DualSense virtual; apertar de novo traz de volta.
-- `Esc`: volta/cancela na tela; no jogo depende do perfil.
-- `F12`: encerra o Hub, conforme modo configurado.
+**You need** a jailbroken PS5 with **elfldr** and **kstuff** (developed on 11.60; testers have run it on 5.02 and 10.60; 14.00–14.42 supported from v0.28, not tested yet), plus **ShadowMountPlus** if you want the home-screen icon.
 
-## Compatibilidade de teclado/mouse
+1. **Download** `PS5-Control-Hub-vX.Y.zip` from [Releases](https://github.com/coru182/PS5-Control-Hub/releases/latest) and unzip it.
+2. **Copy** the `homebrew/PPSA51258` folder to `/data/homebrew/PPSA51258` on the PS5 over FTP (ps5upload or similar).
+3. **Restart the PS5 and load your payloads.** The **PS5 Control Hub** icon appears on the home screen.
+   - No ShadowMountPlus? Send `ps5-control-hub-vXXX.elf` to elfldr (port 9021) instead.
+   - Using etaHEN? Copy `etaHEN/payloads/*` to `/data/etaHEN/payloads/` and it starts on its own.
+4. **Turn your DualSense off** (PS button → Accessories → your controller → Turn Off). While it's on, games listen to it instead of Control Hub.
+5. **Plug in your devices and open the icon.** Move the mouse and press a key, or press a button on the controller or wheel. The virtual DualSense appears.
+6. **Start a game.** A notification says which game and profile it picked. **F11** changes things mid-game; the **PS button** (or the Windows key) takes you back.
 
-A v2 em diante tenta, nesta ordem: boot HID simples; interface útil escolhida por inventário/score; report protocol com parser de HID report descriptor. Isso cobre muitos teclados/mouses USB genéricos, receptores únicos, dispositivos compostos, múltiplos endpoints, report ID, eixos 16-bit e teclado NKRO. Não é promessa de “qualquer” dispositivo: Bluetooth direto, interface vendor sem descriptor HID padrão, handshake proprietário ou endpoint sem interrupt-IN podem continuar fora. O diagnóstico exportável mostra interfaces úteis/ignoradas e contadores para ajustar o próximo caso real.
+> [!TIP]
+> **Coming from PS5 KBM Bridge?** Copy the new `homebrew/PPSA51258` over the old one (you can delete the old `ps5-kbm-bridge.elf` inside it). Your settings come along by themselves on the first start. With etaHEN, delete the two `ps5-kbm-bridge.elf…` files in `/data/etaHEN/payloads/` and copy the new ones.
 
-## Calibração guiada (v4)
+<details>
+<summary><b>How it picks the profile</b></summary>
 
-Na tela `/test`, informe DPI do mouse, quantos cm você moveu, quantos graus a câmera girou e quantos cm/360 você quer. **Calcular** mostra a recomendação sem aplicar; **Aplicar calibração** grava sensibilidade/ADS/Y no perfil escolhido. Exemplo: mover 20 cm e girar 270° querendo 360° nos mesmos 20 cm multiplica a sensibilidade por 1,333. A escala absoluta só se confirma jogando no console; se o giro real ficar fora do esperado, recalibre com a nova medição.
+For each game, in this order:
 
-A mesma tela mostra a saúde USB: polling estimado de teclado/mouse, gaps e estado anti-presa. Se uma tecla/botão ficar preso e os reports pararem, a LUNA solta tudo e avisa; segurar W dirigindo com reports chegando não é liberado.
+1. what you chose for that game on the settings page;
+2. the game's own profile;
+3. its genre template;
+4. the default profile (for games it doesn't recognise).
 
-Ao salvar configuração, a versão anterior fica em `config.ini.bak` com `config.ini.manifest` (tamanho/checksum). Diagnóstico compartilhável sai redigido de IP/token/segredos.
+With no game open it uses the PS5 menu profile. If the game supports keyboard and mouse itself, it suggests "native" and hands them to the game; it only does that without asking if you turn that option on.
 
-## Mapa de prompts (legenda segura)
+</details>
 
-Enquanto a troca dos ícones dentro do GTA não for comprovada para a versão exata, a LUNA mostra legenda visual e não sobrescreve arquivos do jogo. Pelo perfil `gta6.json`: △/F entrar-sair do veículo, △/E interagir/pegar item, T Talk, M mapa, ✕/Espaço pular, ✕/Enter confirmar, □/R recarregar, □/V ameaçar/golpe (S+V armlock), Shift+WASD correr, ○/Ctrl agachar, C olhar atrás, L2/botão direito mirar, R2/botão esquerdo atirar, L1/Tab segurado roda de armas, R1/Q cobertura, scroll arma anterior/seguinte, números 1–8/9 slots/mão. Padrão PC alvo: WASD andar, Shift correr, F entrar/sair do carro, E interagir/pegar item e Tab segurado para roda/equipamento. Inject de prompts só por title/versão com assinatura antes de escrever, sem sobrescrever arquivos originais e com fallback para legenda. Plano técnico e fronteira sobre material vazado/pirata: `docs/evolucao/PROMPTS-INJECT-OVERLAY-2026-12-28.md` e `docs/evolucao/MENU-HUD-COMPATIBILIDADE-2026-12-28.md`.
+## Keyboard shortcuts
 
-## Autoteste guiado à prova de erro
+| Key | What it does |
+|---|---|
+| Windows | PS button |
+| F6 | Pause: removes the virtual DualSense so you can play with a real one. F6 again brings it back |
+| Create + Options (wheel / controller), held 1 s | The same as F6, without a keyboard |
+| F7 | GTA VI: stick mode for minigames |
+| F8 | Start by hand, or reconnect the keyboard and mouse |
+| F9 | Mouse as cursor ↔ as camera |
+| F10 | Measure the game's right-stick dead zone |
+| F11 | Settings on the PS5 |
+| F12 | Stop Control Hub. In *F12 on/off* mode: keyboard and mouse on/off, and **Shift+F12** stops |
 
-A tela mostra categoria do problema sem jargão: kstuff/loader, instalação, dispositivo, controle virtual, abertura do GTA ou versão do GTA. Cada etapa fica registrada no estado exportável: instalação/app, teclado, mouse, virtual, físico desligado e launch. O diagnóstico redigido inclui firmware/title/versão quando conhecidos, compatibilidade, tentativas/rc do launch, dispositivos e gates, sem token e sem gravar teclas digitadas.
+## Something not working?
 
-## Idiomas e ajustes
+- **The settings page shows your device working but the game ignores it** → turn your DualSense off (step 4), or try *Switch between the wheel or controller and my DualSense by itself* under General (still a test): the DualSense's PS button switches back to it, a wheel button or the gas switches back to the wheel.
+- **The keyboard or mouse stopped responding** → **F8**, or *Reconnect keyboard and mouse* on the page.
+- **First time on a new console** → try `ps5-control-hub-diag-vXXX.elf` first. It only reads and logs to `/data/ghostpad/gc_status.log`, never creates the virtual controller, and quits after 5 minutes.
+- **Anything else** → *Export diagnostics* on the settings page and attach it to a [GitHub issue](https://github.com/coru182/PS5-Control-Hub/issues/new/choose).
 
-Tela plug-and-play em português, inglês, espanhol, russo, francês, alemão, italiano, japonês e chinês. Idioma e tema ficam em menu compacto de configurações mostrando o valor atual e abrindo a lista ao clicar; tema padrão LUNA roxo/rosa, com azul, verde, vermelho e alto contraste, persistência local e fallback. Refinamentos grandes de UI ficam para depois do teste real (`docs/evolucao/UI-BACKLOG-POS-TESTE.md`). Sensibilidade/ADS/Y têm sliders e hotkeys ao vivo; remapeamento rápido visual usa captura de tecla para ações principais do perfil GTA VI.
+Settings live in `/data/ps5-control-hub/`. The settings page has no password: anyone on your home network can change settings, which is fine at home but not on a public network.
 
-## Frame generation
+## More
 
-Framegen vem **desligado e não integrado** nestas versões. A tela mostra o status e não bloqueia abrir o GTA só com teclado/mouse. Nenhum código do LPZ-Framegen foi clonado, baixado ou reaproveitado aqui.
+- [What's tested on a console](docs/tested.md)
+- [Build it yourself, add a profile](docs/building.md)
+- [Custom profiles](docs/custom-profiles.md) · [Built-in profiles](data/PROFILES.md)
+- [Changelog](CHANGELOG.md) · [Credits](CREDITS.md)
 
-## Segurança da porta 8099
+## Credits and license
 
-A tela e a API ficam na porta `8099` da rede local. Desde a v5, tudo que altera estado (perfil, binds, ajustes, parar, importar, diagnóstico) exige o token de sessão: abra pelo app LUNA ou aperte **F10/F11** no PS5 e use o botão **Ajustes** da tela de teste, que já leva o token. Abrir só pelo IP no PC fica somente leitura. Mesmo assim, **não exponha a porta 8099 para a internet** e não faça port forwarding.
+GPL-3.0-or-later ([LICENSE](LICENSE)). PS5 Control Hub was called **PS5 KBM Bridge** up to v0.20.
 
-## Diagnóstico sem gravar teclas
+- [**Ghostcontrol**](https://github.com/srbraboo/Ghostcontrol-PS5-USB-Controller-Patcher) by StonedModder (srbraboo): the virtual DualSense everything is built on. The build downloads it from the original repo.
+- [**ps5-gta6-rawaim**](https://github.com/soldsawn/ps5-gta6-rawaim) by soldsawn: GTA VI 1:1 aim.
+- [**ps5-native-app-boilerplate**](https://github.com/blackbearreloaded/ps5-native-app-boilerplate) by BlackBearReloaded (via [ScreenTester5](https://github.com/Marice/ScreenTester5)): the icon app.
+- [**PS5 Payload SDK**](https://github.com/ps5-payload-dev/sdk) by ps5-payload-dev, and [**PlayStation-Titles**](https://github.com/andshrew/PlayStation-Titles) by andshrew (the title database).
 
-`/api/test_state` guarda só estado em memória: teclas atuais/validadas, deltas/botões/roda do mouse, idade dos reports, contadores aceitos/rejeitados e dispositivos capturados. A LUNA não grava keystrokes em log/disco nesse módulo. Para diagnosticar mouse silencioso, envie foto da tela, modelo do mouse, title ID/versão do GTA e, se conseguir, `/data/ghostpad/gc_status.log` ou print de `http://IP_DO_PS5:8099/test`.
-
-## Reversão
-
-1. Aperte `F12` para encerrar o Hub, se ele estiver respondendo.
-2. Feche o GTA e reinicie o PS5 se algo travar; não desligue durante escrita em disco.
-3. Remova a LUNA do Autoloader antes do próximo boot, se tiver colocado.
-4. Apague/restaure `/data/homebrew/PPSA51258/` somente com confirmação do destino.
-5. Restaure save/configuração só dos backups feitos antes do teste.
-
-## Créditos e licenças
-
-LUNA KBM VI é um fork/adaptação local do PS5-Control-Hub e usa bases do Ghostcontrol/PS5 Payload SDK conforme `LICENSE`, `NOTICE`, `CREDITS.md`, `THIRD_PARTY_LICENSES.md` e `launcher/THIRD_PARTY_NOTICES.md`. Ícone/identidade são originais; nenhum asset Rockstar/GTA ou código LPZ foi adicionado. Os PKGs v11/v12 foram gerados na VM com LibProsperoPKG GPL-3.0-or-later pinado e wrapper próprio em `tools-pkg/LunaPkgTool/`; preserve LICENSE/NOTICE do builder ao redistribuir.
+The full list, with the sources of each profile, is in [CREDITS.md](CREDITS.md).

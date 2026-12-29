@@ -58,7 +58,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.38.0"
+#define KBM_VERSION "0.39.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -226,14 +226,14 @@ static kbm_inject_cb g_inject;
 static kbm_notify_cb g_notify;
 static volatile int g_injection_enabled = 0;
 /* GTA VI raw aim: the inject thread decides, the USB threads feed mouse deltas */
-static volatile int g_raw_active = 0, g_raw_l2 = 0, g_raw_sens = 8, g_raw_yratio = 100, g_raw_ads = 100, g_raw_invy = 0;
+static volatile int g_raw_active = 0, g_raw_ads_active = 0, g_raw_cm360_x10 = 71, g_raw_dpi = 800, g_raw_yratio = 100, g_raw_ads = 100, g_raw_invy = 0;
 static KbmLunaMouseCalib g_mouse_calib;
 static int g_mouse_calib_applied = 0;
 static volatile uint32_t g_gta6_class = 0;     /* vehicle class the player sits in (0 = none) */
 static int g_auto_layer_was = 0;               /* v16: detect auto->manual fall */
-static volatile int g_manual_notify = 0;       /* v16: tell the player F/B manual mode */
-static volatile uint64_t g_f_rescue_deadline_ns = 0; /* v16: F pressed in vehicle, recheck */
-static volatile int g_rescue_notify = 0;
+static volatile int g_manual_notify = 0;       /* v21: detection lost, END manual layer */
+static volatile int g_manual_layer_notify = -1; /* v21: END pressed, layer to announce */
+static volatile uint64_t g_gta6_read_ns = 0;    /* last detection sample (diagnostic age) */
 #define KBM_GTA6_LEARNED KBM_CFG_DIR "/gta6_vehicles.txt"
 static volatile int g_activation_requested = 0;
 /* F12 toggle mode (v0.20): F12 = virtual DualSense on / off, Shift+F12 = quit.
@@ -652,7 +652,14 @@ static void set_overlay_locked(int on, const char *why) {
     if (on) { g_overlay_saved_layer = g_engine.layer; g_overlay_since_ns = mono_ns(); }
     else g_overlay_since_ns = 0;
     g_overlay = on;
-    kbm_reset_motion(&g_engine);
+    if (on && kbm_is_gta6_title(g_rt.title)) {
+        /* v21: PS menu exits manual vehicle layer for good. Death/respawn
+         * has no proven signal; focus/context loss is the documented proxy. */
+        kbm_exit_manual(&g_engine, "overlay_manual_exit_foot");
+        g_overlay_saved_layer = KBM_LAYER_FOOT;
+    }
+    kbm_cancel_weapon_macro(&g_engine);
+    kbm_suppress_all(&g_engine);   /* v21: PS menu in/out releases everything held */
     apply_profile_locked(g_rt.title);
     if (!on) {
         /* v16: never blindly restore a vehicle layer.  If detection says
@@ -843,7 +850,8 @@ static void set_stick_locked(int on, const char *why) {
     if (g_stick_mode == on) return;
     g_stick_mode = on;
     g_rt.stick_mode = on;
-    kbm_reset_motion(&g_engine);
+    if (on) kbm_exit_manual(&g_engine, "stick_manual_exit_foot");
+    kbm_suppress_all(&g_engine);
     g_stick_notify = on;
     KLOG("stick mode %s (%s)\n", on ? "ON" : "off", why);
 }
@@ -851,7 +859,8 @@ static void set_pointer_locked(int on, const char *why) {
     if (g_engine.pointer_mode == on) return;
     g_engine.pointer_mode = on;
     g_rt.pointer_mode = on;
-    kbm_reset_motion(&g_engine);
+    if (on) kbm_exit_manual(&g_engine, "pointer_manual_exit_foot");
+    kbm_suppress_all(&g_engine);
     g_pointer_notify = on;
     KLOG("pointer mode %s (%s)\n", on ? "ON" : "off", why);
 }
@@ -866,7 +875,8 @@ static volatile int g_pause_notify = -1;
 static void set_paused_locked(int on, const char *why) {
     if (g_rt.paused == on) return;
     g_rt.paused = on;
-    kbm_reset_motion(&g_engine);
+    if (on) kbm_exit_manual(&g_engine, "paused_manual_exit_foot");
+    kbm_suppress_all(&g_engine);
     refresh_status_locked();
     g_pause_notify = on;
     KLOG("bridge %s (%s)\n", on ? "PAUSED: virtual DualSense off" : "RESUMED", why);
@@ -875,6 +885,7 @@ static void api_set_paused(void *u, int on) { (void)u; set_paused_locked(on, "we
 static void api_set_layer(void *u, int layer) {   /* lock held */
     (void)u;
     kbm_set_layer_reason(&g_engine, layer, "web_ui");
+    g_engine.manual_layer_active = g_engine.layer != KBM_LAYER_FOOT && !g_engine.auto_layer;
     g_rt.layer = g_engine.layer;
     KLOG("MODE -> %s (web UI)\n", layer_name(g_engine.layer));
 }
@@ -958,8 +969,8 @@ static void mouse_calib_poll_locked(uint64_t now_ns) {
             p->mouse_bias_x_milli = g_mouse_calib.bias_x_milli;
             p->mouse_bias_y_milli = g_mouse_calib.bias_y_milli;
             p->mouse_noise_milli = g_mouse_calib.noise_milli;
-            if (p->anti_jitter < 1) p->anti_jitter = 1;
-            if (p->y_stabilize < 35) p->y_stabilize = 35;
+            /* v21: still-mouse calibration never forces anti-jitter/Y
+             * filters on; raw aim bypasses them and defaults are off. */
             kbm_profile_clamp(p);
             config_changed(NULL);
         }
@@ -1122,16 +1133,22 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
     static uint64_t veh_since_ns = 0;   /* v17 entry debounce */
     int use = is_hook_title && !g_overlay && gi->in_vehicle >= 0 && g_engine.map.has_layers;
     g_rt.gta6_vehicle = is_hook_title ? gi->in_vehicle : -1;
+    g_rt.gta6_in_menu = gi->in_menu;
+    g_rt.gta6_learned_layer = gi->learned_layer;
+    if (is_hook_title && gi->in_vehicle >= 0) g_gta6_read_ns = mono_ns();
+    if (use && !g_auto_layer_was && g_engine.manual_layer_active) {
+        g_engine.manual_layer_active = 0;
+        kbm_suppress_all(&g_engine);
+        KLOG("AUTO-LAYER returned: manual layer exited\n");
+    }
     if (use && !g_auto_layer_was && is_gta6_any)
         KLOG("AUTO-LAYER on (vehicle detection live)\n");
     if (!use && g_auto_layer_was && is_gta6_any && !g_overlay) {
-        /* v17: detection lost defaults to ON FOOT.  Leaving a vehicle
-         * layer behind is the S=L2/NPC-focus bug; if the player really
-         * is driving, detection returning re-enters vehicle layer, and
-         * F/B manual mode remains available meanwhile. */
+        /* v21: detection lost defaults to ON FOOT (doubt = foot).
+         * END cycles the manual layer; F only sends Triangle. */
         kbm_set_layer_reason(&g_engine, KBM_LAYER_FOOT, "detection_lost_foot");
         g_rt.layer = g_engine.layer;
-        KLOG("AUTO-LAYER off: manual F/B mode, layer reset to foot\n");
+        KLOG("AUTO-LAYER off: layer reset to foot, END manual mode\n");
         g_manual_notify = 1;
     }
     g_auto_layer_was = use;
@@ -1252,7 +1269,10 @@ static void *inject_thread(void *unused) {
         int want_raw = is_gta6 && !g_overlay && !g_engine.pointer_mode && !g_engine.map.mouse_dpad &&
                        !g_engine.calib_active && !g_stick_mode && !(f.buttons & KBM_BTN_L1);  /* L1: weapon wheel */
         int in_gear = g_rt.wheel_gear;
-        int r_sens = g_engine.map.raw_sens, r_yratio = g_engine.map.yratio, r_ads = g_engine.map.ads_pct, r_invy = g_engine.map.invert_y;
+        int r_cm360 = g_engine.map.raw_cm360_x10, r_dpi = g_engine.map.mouse_dpi, r_yratio = g_engine.map.yratio, r_ads = g_engine.map.ads_pct, r_invy = g_engine.map.invert_y;
+        int r_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+                           g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
+                           !g_overlay && !g_engine.pointer_mode;
         pthread_mutex_unlock(&g_lock);
 
         gta6_note_input(f.r2, f.l2, f.lx, in_gear);
@@ -1263,25 +1283,8 @@ static void *inject_thread(void *unused) {
         pthread_mutex_lock(&g_lock);
         gta6_auto_layer_locked(is_gta6_any, is_gta6, &gi);
         pthread_mutex_unlock(&g_lock);
-        /* v16 F rescue: F in a vehicle with auto-layer schedules a recheck.
-         * If detection still says "in vehicle" but the player is really on
-         * foot (S=L2 signature), force on-foot without learning foot for
-         * that vehicle class.  B remains the explicit learning path. */
-        if (g_f_rescue_deadline_ns && now >= g_f_rescue_deadline_ns) {
-            g_f_rescue_deadline_ns = 0;
-            pthread_mutex_lock(&g_lock);
-            if (g_engine.auto_layer && g_engine.in_vehicle &&
-                g_engine.layer != KBM_LAYER_FOOT) {
-                kbm_set_layer_reason(&g_engine, KBM_LAYER_FOOT, "f_rescue");
-                g_rt.layer = g_engine.layer;
-                g_rescue_notify = 1;
-                KLOG("MODE -> on foot (F rescue: detection stuck in vehicle)\n");
-            }
-            pthread_mutex_unlock(&g_lock);
-        }
-        if (!g_engine.in_vehicle) g_f_rescue_deadline_ns = 0;
-        g_raw_sens = r_sens; g_raw_yratio = r_yratio; g_raw_ads = r_ads; g_raw_invy = r_invy;
-        g_raw_l2 = (f.buttons & KBM_BTN_L2) != 0;
+        g_raw_cm360_x10 = r_cm360; g_raw_dpi = r_dpi; g_raw_yratio = r_yratio; g_raw_ads = r_ads; g_raw_invy = r_invy;
+        g_raw_ads_active = r_ads_active;
         g_raw_active = raw_on;
         g_gameplay_alive = gi.in_menu == 0;
         pthread_mutex_lock(&g_lock);
@@ -1296,6 +1299,12 @@ static void *inject_thread(void *unused) {
             g_rt.raw_active = raw_on;
             g_rt.settings_open = g_settings_toggle.open;
             g_rt.auto_layer = g_engine.auto_layer;
+            g_rt.manual_layer = g_engine.manual_layer_active;
+            snprintf(g_rt.detection_mode, sizeof(g_rt.detection_mode), "%s",
+                     g_engine.manual_layer_active ? "manual" :
+                     g_engine.auto_layer ? "automatic" : "unknown");
+            g_rt.gta6_read_age_ms = g_gta6_read_ns ?
+                (int)((now - g_gta6_read_ns) / 1000000ull) : -1;
             snprintf(g_rt.layer_reason, sizeof(g_rt.layer_reason), "%s",
                      g_engine.layer_reason ? g_engine.layer_reason : "unknown");
             g_rt.layer_seq = g_engine.layer_seq;
@@ -1628,40 +1637,55 @@ typedef struct {
 } KbmSinkCtx;
 #define KBM_KIND_BOTH 3
 
-static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns, const KbmReportMeta *meta);
+typedef struct { uint8_t buttons; int32_t dx, dy, wheel; } KbmMouseI32;
+static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns,
+                           const KbmReportMeta *meta, const KbmMouseI32 *mouse_override);
 static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns, const KbmReportMeta *meta) {
+    return on_report_inner(user, kind, buf, len, t_ns, meta, NULL);
+}
+static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns,
+                           const KbmReportMeta *meta, const KbmMouseI32 *mouse_override) {
     KbmSinkCtx *c = (KbmSinkCtx *)user;
     int ok, active = 0, captured = -1;
-    uint8_t fixed[4];
     uint8_t decoded[8];
+    uint8_t synth[4] = {0, 0, 0, 0};
+    KbmMouseI32 mi = {0, 0, 0, 0};
+    int mouse_i32_valid = 0;
+    if (mouse_override) { mi = *mouse_override; mouse_i32_valid = 1; }
     int ep_idx = meta ? meta->idx : -1;
-    if (ep_idx >= 0 && ep_idx < KBM_MAX_EP && c->map_valid[ep_idx]) {
+    if (!mouse_i32_valid && ep_idx >= 0 && ep_idx < KBM_MAX_EP && c->map_valid[ep_idx]) {
         const KbmHidReportMap *map = &c->maps[ep_idx];
-        int want_decode = meta->protocol == 1 || map->has_report_id ||
-                          (kind == KBM_KIND_KEYBOARD && len != 8) ||
-                          (kind == KBM_KIND_MOUSE && len > 8) || kind == KBM_KIND_BOTH ||
-                          /* report layout differs from boot shape (16-bit
-                           * mouse len 6, NKRO map, ...): trust the map */
-                          (map->max_input_bytes != 0 && map->max_input_bytes != len) ||
-                          (kind == KBM_KIND_MOUSE && map->max_input_bytes > 4);
+        /* v21: a Boot-protocol report is already in boot shape. Never
+         * decode a 4-byte boot mouse (or 8-byte boot keyboard) through a
+         * rich report descriptor just because the descriptor announces
+         * report IDs / 16-bit axes: that corrupted Y. Known 16-bit-in-
+         * boot mice are handled by kbm_mouse_fix_i32 below. */
+        int boot_shape = meta->protocol == 0 &&
+            ((kind == KBM_KIND_MOUSE && len == 4) ||
+             (kind == KBM_KIND_KEYBOARD && len == 8));
+        int want_decode = !boot_shape && !c->mfmt.known &&
+            (meta->protocol == 1 || kind == KBM_KIND_BOTH ||
+             (kind == KBM_KIND_KEYBOARD && len != 8) ||
+             (kind == KBM_KIND_MOUSE && len != 4) ||
+             (meta->protocol != 0 && map->has_report_id));
         if (want_decode) {
             int r = 0;
             if (kind == KBM_KIND_BOTH) {
-                /* Combined kb+mouse report: apply BOTH halves. The mouse
-                 * half goes through on_report recursively with no endpoint
-                 * meta (already decoded); this call continues as keyboard. */
-                uint8_t kb_dec[8], ms_dec[4]; int8_t hw = 0;
-                int both = kbm_hid_decode_both(map, buf, len, kb_dec, ms_dec, &hw,
-                                               &c->mouse_state[ep_idx]);
+                uint8_t kb_dec[8]; int32_t hw = 0;
+                KbmMouseI32 half = {0, 0, 0, 0};
+                int both = kbm_hid_decode_both_i32(map, buf, len, kb_dec,
+                                                   &half.buttons, &half.dx, &half.dy,
+                                                   &half.wheel, &hw);
                 if (both & 2) {
                     KbmReportMeta m2 = *meta; m2.idx = -1; m2.protocol = 0;
-                    (void)on_report(user, KBM_KIND_MOUSE, ms_dec, 4, t_ns, &m2);
+                    uint8_t dummy[4] = {half.buttons, 0, 0, 0};
+                    (void)on_report_inner(user, KBM_KIND_MOUSE, dummy, 4, t_ns, &m2, &half);
                 }
                 if (both & 1) {
                     memcpy(decoded, kb_dec, 8);
                     kind = KBM_KIND_KEYBOARD; buf = decoded; len = 8; r = 1;
                 } else if (both & 2) {
-                    return 0; /* mouse-only half already applied */
+                    return 0;
                 } else {
                     r = both < 0 ? both : 0;
                 }
@@ -1669,10 +1693,10 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
                 r = kbm_hid_decode_keyboard(map, buf, len, decoded);
                 if (r == 1) { buf = decoded; len = 8; }
             } else if (kind == KBM_KIND_MOUSE) {
-                int8_t hw = 0;
-                r = kbm_hid_decode_mouse_ex(map, buf, len, decoded, &hw,
-                                            &c->mouse_state[ep_idx]);
-                if (r == 1) { buf = decoded; len = 4; }
+                int32_t hw = 0;
+                r = kbm_hid_decode_mouse_i32(map, buf, len, &mi.buttons, &mi.dx,
+                                             &mi.dy, &mi.wheel, &hw);
+                if (r == 1) mouse_i32_valid = 1;
             }
             if (r != 1 && (meta->protocol == 1 || kind == KBM_KIND_BOTH)) {
                 pthread_mutex_lock(&g_lock);
@@ -1705,11 +1729,26 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
         }
         return 0;
     }
-    if (kind != KBM_KIND_KEYBOARD) {
+    if (kind != KBM_KIND_KEYBOARD && !mouse_i32_valid) {
         int sw = 0;
-        if (kbm_mouse_fix(&c->mfmt, buf, len, fixed, &sw)) { buf = fixed; len = sizeof(fixed); }
+        if (kbm_mouse_fix_i32(&c->mfmt, buf, len, &mi.buttons, &mi.dx, &mi.dy, &mi.wheel, &sw))
+            mouse_i32_valid = 1;
         if (sw) KLOG("worker %d: mouse reports read as %s\n", c->owner,
                      sw == KBM_MFMT_HID16 ? "16-bit X/Y (bytes 4-7)" : "boot X/Y again (bytes 1-2)");
+    }
+    if (kind != KBM_KIND_KEYBOARD) {
+        if (!mouse_i32_valid && len >= 3) {
+            mi.buttons = buf[0]; mi.dx = (int8_t)buf[1]; mi.dy = (int8_t)buf[2];
+            mi.wheel = len >= 4 ? (int8_t)buf[3] : 0;
+            mouse_i32_valid = 1;
+        }
+        /* Synthetic boot-shaped view for diagnostics/test state only;
+         * engine and raw aim always receive the full int32 deltas. */
+        synth[0] = mi.buttons;
+        synth[1] = (uint8_t)(int8_t)(mi.dx > 127 ? 127 : mi.dx < -127 ? -127 : mi.dx);
+        synth[2] = (uint8_t)(int8_t)(mi.dy > 127 ? 127 : mi.dy < -127 ? -127 : mi.dy);
+        synth[3] = (uint8_t)(int8_t)(mi.wheel > 127 ? 127 : mi.wheel < -127 ? -127 : mi.wheel);
+        buf = synth; len = 4;
     }
     char moved[64] = {0};
     uint8_t guided_suppressed[8];
@@ -1773,7 +1812,7 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
                 buf[j] == 0x4b || buf[j] == 0x4e) hot = 1;
         if (hot) {
             memcpy(guided_suppressed, buf, sizeof(guided_suppressed));
-            guided_suppressed[0] = 0;
+            guided_suppressed[0] &= (uint8_t)~0x55; /* only Ctrl/Alt bits; Shift etc. stay */
             for (int j = 2; j < 8; ++j)
                 if (guided_suppressed[j] == 0x10 || guided_suppressed[j] == KBM_KEY_UP ||
                     guided_suppressed[j] == KBM_KEY_DOWN || guided_suppressed[j] == KBM_KEY_LEFT ||
@@ -1783,27 +1822,15 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
         }
     }
     int layer_before = g_engine.layer;
-    int f_edge = 0;
-    if (kind == KBM_KIND_KEYBOARD && len >= 8) {
-        KbmProfile *cp = kbm_config_profile(&g_cfg, g_rt.profile);
-        KbmAction *va = cp ? kbm_profile_action(cp, "vehicle") : NULL;
-        for (int j = 2; j < 8; ++j) {
-            uint8_t code = engine_buf[j];
-            if (!code || g_engine.down[code]) continue;
-            if (code == KBM_KEY_F || (va && (code == va->key[0] || code == va->key[1]))) f_edge = 1;
-        }
-    }
-    int filtered_x_milli = 0, filtered_y_milli = 0;
     ok = kind == KBM_KIND_KEYBOARD ? kbm_keyboard(&g_engine, c->owner, engine_buf, len)
-                                   : kbm_mouse(&g_engine, c->owner, buf, len, t_ns);
-    if (ok && f_edge && g_engine.auto_layer && g_engine.in_vehicle &&
-        g_engine.layer != KBM_LAYER_FOOT) {
-        g_f_rescue_deadline_ns = t_ns + 1800000000ull;
-        KLOG("F in vehicle (auto-layer): rescue recheck in 1.8 s\n");
-    }
+                                   : kbm_mouse_i32(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns);
     if (g_engine.layer != layer_before) {
         g_rt.layer = g_engine.layer;
-        KLOG("MODE -> %s (mode key%s)\n", layer_name(g_engine.layer), g_engine.pointer_mode ? ", pointer mode on" : "");
+        if (g_engine.layer_reason && !strcmp(g_engine.layer_reason, "manual_end"))
+            g_manual_layer_notify = g_engine.layer;
+        KLOG("MODE -> %s (%s%s)\n", layer_name(g_engine.layer),
+             g_engine.layer_reason ? g_engine.layer_reason : "mode key",
+             g_engine.pointer_mode ? ", pointer mode on" : "");
         if (g_engine.auto_layer && g_engine.in_vehicle && g_gta6_class && !g_engine.menu_mode) {   /* on foot too: wheelchair (issue #2) */
             gta6_learn_layer(g_gta6_class, g_engine.layer);
             KLOG("GTA VI: vehicle class %08x -> %s (remembered)\n", (unsigned)g_gta6_class, layer_name(g_engine.layer));
@@ -1840,12 +1867,8 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
         } else {
             test_sync_runtime_locked();
             kbm_test_mouse_report(&g_test, buf, len, t_ns);
-            filtered_x_milli = g_engine.jitter_last_x_milli;
-            filtered_y_milli = g_engine.jitter_last_y_milli;
-            if (len >= 3) {
-                kbm_luna_mouse_calib_feed(&g_mouse_calib, (int8_t)buf[1], (int8_t)buf[2], t_ns);
-                mouse_calib_poll_locked(t_ns);
-            }
+            kbm_luna_mouse_calib_feed(&g_mouse_calib, mi.dx, mi.dy, t_ns);
+            mouse_calib_poll_locked(t_ns);
         }
         /* Plug-and-play: once the guided keyboard+mouse tests are green,
          * request the virtual DualSense even if an old config disabled
@@ -1865,14 +1888,12 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
             NOTIFY("LUNA KBM VI: %s", launch_msg);
     }
     if (!ok) return -1;
-    if (kind != KBM_KIND_KEYBOARD && g_raw_active && len >= 3) { /* owning mouse only (ok) */
-        /* v17: raw aim receives the filtered vector in milli-counts
-         * directly.  The old int8 carry emitted the large axis now and the
-         * small axis several reports later, stair-stepping shallow
-         * diagonals into cardinal motion. */
-        if (filtered_x_milli || filtered_y_milli)
-            gta6_feed_milli(filtered_x_milli, filtered_y_milli, g_raw_sens,
-                            g_raw_yratio, g_raw_ads, g_raw_invy, g_raw_l2);
+    if (kind != KBM_KIND_KEYBOARD && g_raw_active) {
+        /* v21 raw aim: unfiltered int32 deltas straight to the camera,
+         * cm/360 + user DPI. No anti-jitter/Y-stabilize, no int8 carry. */
+        if (mi.dx || mi.dy)
+            gta6_feed_cm360(mi.dx * 1000, mi.dy * 1000, g_raw_cm360_x10, g_raw_dpi,
+                            g_raw_yratio, g_raw_ads, g_raw_invy, g_raw_ads_active);
     }
     g_last_input_ns = t_ns;
     if (captured >= 0) {
@@ -1994,7 +2015,8 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
             menu_mode = g_cfg.menu_hotkey;
             pthread_mutex_unlock(&g_lock);
             if (triple_touchpad_menu ||
-                (f10 && !c->f10_was && !(buf[0] & 0x22)) ||
+                (f10 && !c->f10_was && !(buf[0] & 0x22) &&
+                 (menu_mode == KBM_MENU_HOTKEY_BOTH || menu_mode == KBM_MENU_HOTKEY_ALL)) ||
                 (f11 && !c->f11_was &&
                  (menu_mode == KBM_MENU_HOTKEY_BOTH || menu_mode == KBM_MENU_HOTKEY_F11 ||
                   menu_mode == KBM_MENU_HOTKEY_ALL)) ||
@@ -2029,7 +2051,11 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
                     aim.sens = raw_path ? prof->raw_sens : prof->sens;
                     aim.ads_pct = prof->ads_pct; aim.yratio = prof->yratio;
                     kbm_luna_adjust_aim(&aim, sens_d, ads_d, y_d);
-                    if (raw_path) prof->raw_sens = aim.sens; else prof->sens = aim.sens;
+                    if (raw_path) {
+                        /* Ctrl+Alt arrows step cm/360 by 0.5 cm (finer = slower) */
+                        prof->raw_cm360_x10 -= sens_d * 5;
+                        prof->raw_sens = aim.sens;
+                    } else prof->sens = aim.sens;
                     prof->ads_pct = aim.ads_pct; prof->yratio = aim.yratio;
                     kbm_profile_clamp(prof);
                     snprintf(profile_id, sizeof(profile_id), "%s", prof->id);
@@ -2040,9 +2066,11 @@ static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uin
                     KLOG("aim hotkey: profile=%s mode=%s sens=%d ads=%d y=%d\n",
                          profile_id, raw_path ? "raw_1_1" : "analog", aim.sens, aim.ads_pct, aim.yratio);
                     if (raw_path) {
-                        int cm = kbm_luna_raw_cm360_x100(dpi, aim.sens);
-                        NOTIFY("LUNA KBM VI: Mira 1:1 %d · ADS %d%% · Y %d%% · ~%d,%02d cm/360",
-                               aim.sens, aim.ads_pct, aim.yratio, cm / 100, cm % 100);
+                        KbmProfile *pp2 = kbm_config_profile(&g_cfg, profile_id);
+                        int cmx10 = pp2 ? pp2->raw_cm360_x10 : 71;
+                        (void)dpi;
+                        NOTIFY("LUNA KBM VI: Mira 1:1 %d,%d cm/360 · ADS %d%% · Y %d%%",
+                               cmx10 / 10, cmx10 % 10, aim.ads_pct, aim.yratio);
                     } else
                         NOTIFY("LUNA KBM VI: Analógico %d · ADS %d%% · Y %d%%",
                                aim.sens, aim.ads_pct, aim.yratio);
@@ -3227,8 +3255,8 @@ static void *watch_thread(void *unused) {
         if (changed) {
             g_overlay = 0; g_overlay_since_ns = 0;      /* new game (or closed): leave the menu state */
             if (g_engine.layer != KBM_LAYER_FOOT) KLOG("MODE -> on foot (title changed to %s)\n", tid[0] ? tid : "none");
-            kbm_set_layer_reason(&g_engine, KBM_LAYER_FOOT, "title_change_foot");   /* new game: start on foot */
-            kbm_reset_motion(&g_engine);                /* don't carry mouse motion across profiles */
+            kbm_exit_manual(&g_engine, "title_change_foot"); /* new game: start on foot, manual over */
+            kbm_suppress_all(&g_engine);                /* v21: nothing held carries across titles */
             apply_profile_locked(tid);
             if (tid[0]) {
                 set_pointer_locked(0, "game started");
@@ -3263,11 +3291,11 @@ static void *watch_thread(void *unused) {
         pthread_mutex_unlock(&g_lock);
         if (g_manual_notify) {
             g_manual_notify = 0;
-            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel. Modo manual: F entra/sai, B troca modo. A pe, S anda para tras.");
+            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel, camada a pe. END troca camada manual (carro/moto/aviao). F so entra/sai.");
         }
-        if (g_rescue_notify) {
-            g_rescue_notify = 0;
-            NOTIFY("%s", "LUNA KBM VI: modo a pe restaurado (S = tras). Se estiver no carro, aperte B.");
+        if (g_manual_layer_notify >= 0) {
+            int ml = g_manual_layer_notify; g_manual_layer_notify = -1;
+            NOTIFY("LUNA KBM VI: camada manual END -> %s", layer_name(ml));
         }
         if (mode_msg >= 0)
             NOTIFY("%s", mode_msg == KBM_LAYER_VEHICLE ? kbm_tr("LUNA KBM VI: modo vehiculo", "LUNA KBM VI: vehicle mode")
@@ -3290,7 +3318,7 @@ static void *watch_thread(void *unused) {
         }
         if (changed && !first) {
             if (tid[0] && kbm_is_gta6_title(tid) && !kbm_is_gta6_hook_title(tid))
-                NOTIFY("%s", "LUNA KBM VI: GTA VI modo manual (F entra/sai, B modo). Mira 1:1 so na edicao comprovada.");
+                NOTIFY("%s", "LUNA KBM VI: GTA VI modo manual (END troca camada, F entra/sai). Mira 1:1 so na edicao comprovada.");
             if (tid[0] && !native) NOTIFY("LUNA KBM VI: %s -> %s%s", game, pname,
                                           suggest ? kbm_tr(" (tiene teclado/mouse nativo: F11)", " (supports keyboard/mouse natively: F11)") : "");
         }
@@ -3377,11 +3405,15 @@ static void *watch_thread(void *unused) {
             sleep_ns(100000000ull);   /* 1 s, but react to F10/F11 within ~0.1 s */
             if ((i & 1) || !tid[0] || app <= 0 || KBM_DIAG_ONLY) continue;
             int fa = 0, focus_known = 0;
-            if (g_focus_ok != 0) {
+            {
+                /* v21: retry forever (a single error must not latch the
+                 * fallback for the session) and only trust a positive
+                 * focused app id. rc==0 with fa==0/invalid is unknown,
+                 * never "PS menu", so it cannot trap ps_menu overlay. */
                 int rc = focused_app_id(&fa);
-                if (rc != 0) {
-                    if (g_focus_ok != 0)
-                        KLOG("focus: sceSystemServiceGetAppFocusedAppStatus rc=0x%x -> PS/gameplay fallback\n", (unsigned)rc);
+                if (rc != 0 || fa <= 0) {
+                    if (g_focus_ok == 1)
+                        KLOG("focus: invalid sample rc=0x%x fa=0x%x -> unknown, retrying\n", (unsigned)rc, (unsigned)fa);
                     g_focus_ok = 0;
                 } else {
                     focus_known = 1;

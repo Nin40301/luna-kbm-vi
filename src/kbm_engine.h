@@ -62,11 +62,13 @@
 #define KBM_OUT_HOLD_DPAD_DOWN (1ull << 52)
 #define KBM_OUT_HOLD_L1_R1   (1ull << 53)
 #define KBM_OUT_CAMERA_MACRO (1ull << 54)
-#define KBM_OUT_PULSE_L1     (1ull << 55)  /* hold Shift: L3 + Cross pulses while moving (GTA mash-run safe) */
+#define KBM_OUT_PULSE_L1     (1ull << 55)  /* legacy v20: ignored in v21 (guarded/sheathed weapon in vehicles) */
+#define KBM_OUT_HOLD_DPAD_RIGHT (1ull << 56) /* send only after ~350 ms held (partner/detonate) */
+#define KBM_OUT_HOLD_DPAD_UP    (1ull << 57) /* send only after ~350 ms held (vehicle talk) */
 #define KBM_OUT_MACRO_MASK  (KBM_OUT_WEAPON_PREV | KBM_OUT_WEAPON_NEXT | \
                              KBM_OUT_SLOT_1 | KBM_OUT_SLOT_2 | KBM_OUT_SLOT_3 | KBM_OUT_SLOT_4 | \
                              KBM_OUT_SLOT_5 | KBM_OUT_SLOT_6 | KBM_OUT_SLOT_7 | KBM_OUT_SLOT_8 | \
-                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1)
+                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1 | KBM_OUT_HOLD_DPAD_RIGHT | KBM_OUT_HOLD_DPAD_UP)
 
 /* Key layers: a profile may bind a key differently on foot and in a vehicle. */
 #define KBM_LAYER_FOOT    0
@@ -89,10 +91,13 @@ typedef struct {
     uint64_t out_bike[256], out_air[256];
     int has_layers;      /* profile defines vehicle actions */
     unsigned layers;     /* KBM_LAYER_BIT() of the vehicle modes it defines */
-    int mouse_dpad; int ads_scroll_zoom;      /* menus: mouse movement -> D-pad steps (pointer_sens = speed), no camera */
+    int mouse_dpad; int ads_scroll_zoom; int end_manual_only; /* GTA VI v21: END manual, F/B never switch */      /* menus: mouse movement -> D-pad steps (pointer_sens = speed), no camera */
     int sens;            /* 1..50 analog-stick sensitivity */
-    int raw_sens;        /* 1..50 GTA VI 1:1 raw-aim sensitivity */
-    int mouse_dpi;       /* selected/assumed DPI for cm/360 display */
+    int raw_sens;        /* legacy 1..50 GTA VI 1:1 raw-aim sensitivity */
+    int raw_cm360_x10;   /* v21: cm/360 x10 for raw aim (285 = 28.5 cm) */
+    int shift_mode;      /* v21: 0 hold L3, 1 click L3, 2 double-click L3 */
+    int analog_sat_cps;  /* v21: analog fallback saturation, counts/s at sens 16 */
+    int mouse_dpi;       /* DPI informed by the user, 100..32000 */
     int yratio;          /* 25..400 % of X sensitivity */
     int smooth_ms;       /* 4..60 velocity window */
     int deadzone;        /* 0..90 game's right-stick dead zone to jump over (radial) */
@@ -124,6 +129,7 @@ typedef struct {
     unsigned layer_seq;      /* increments on every layer change */
     int auto_layer;          /* 1 = the game tells on foot / vehicle (GTA VI): the in/out key doesn't switch,
                               * the vehicle-mode key only cycles modes while in a vehicle */
+    int manual_layer_active; /* v21: END/web explicitly put a vehicle layer on (only WASD-trigger exception) */
     int in_vehicle;          /* auto_layer: the game says the player sits in something. The mode key then
                               * cycles car -> bike -> aircraft -> on foot (a wheelchair, issue #2) -> car */
     /* mouse_dpad: accumulated counts and the current D-pad step */
@@ -155,7 +161,7 @@ typedef struct {
     int menu_mode;           /* game map/pause: wheel navigates, no weapon macros */
     uint8_t macro_code;      /* key that started a hold macro (hold follows it) */
     int pending_kind, pending_slot; uint32_t pending_button; uint8_t pending_code;
-    int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_pulse_until; /* notches not yet consumed */
+    int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_start_ns; int run_active; /* notches / shift state */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);
@@ -163,8 +169,17 @@ void kbm_mapping_defaults(KbmMapping *m);  /* params only; out[] cleared */
 /* Return 1 on accepted report, 0 rejected/other owner. */
 int  kbm_keyboard(KbmEngine *e, int owner, const uint8_t *report, size_t n);
 int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
+/* v21 int32 mouse path: no int8 truncation/carry before engine or raw aim. */
+int  kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns);
 void kbm_disconnect(KbmEngine *e, int owner);
 void kbm_release_all(KbmEngine *e); /* anti-stuck: release every key/button/motion */
+/* v21 context change: held inputs are suppressed until released and
+ * pressed again; all accumulated mouse motion/macros are discarded. */
+void kbm_suppress_all(KbmEngine *e);
+/* Exit manual vehicle layer: back on foot, held inputs suppressed, mouse discarded. */
+void kbm_exit_manual(KbmEngine *e, const char *reason);
+/* Cancel weapon-wheel macro + queue (menu/overlay): never resumes later. */
+void kbm_cancel_weapon_macro(KbmEngine *e);
 void kbm_reset_motion(KbmEngine *e);
 void kbm_set_layer(KbmEngine *e, int layer);
 void kbm_set_layer_reason(KbmEngine *e, int layer, const char *reason);

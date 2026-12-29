@@ -61,7 +61,8 @@ try:
     assert api("/api/profile?id=gta6&preset=normal&mouse_dpi=1000")[1]["ok"]
     gp = prof("gta6")
     assert gp["sens"] == 16 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 1000
-    assert gp["anti_jitter"] == 1 and gp["y_stabilize"] == 35
+    assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0
+    assert gp["raw_cm360_x10"] == 71 and gp["shift_mode"] == 1 and gp["analog_sat_cps"] == 3000
     assert api("/api/profile?id=gta6&anti_jitter=2&y_stabilize=50")[1]["ok"]
     gp = prof("gta6")
     assert gp["anti_jitter"] == 2 and gp["y_stabilize"] == 50
@@ -140,7 +141,7 @@ try:
     r = api("/api/bind?profile=gta6&action=move_up&slot=1&key=MOUSE2")[1]
     assert r["ok"] and r.get("moved_from") == "aim", r
     assert api("/api/bind?profile=gta6&action=veh_holster&slot=1&key=")[1]["ok"]
-    assert api("/api/bind?profile=gta6&action=veh_aim&slot=0&key=")[1]["ok"]
+    assert "veh_aim" not in {a["id"] for a in api("/api/state?edit=gta6")[1]["config"]["edit"]["actions"]}  # v21: RMB vehicle sends no L1 pulse
     r = api("/api/bind?profile=gta6&action=veh_accel&slot=1&key=MOUSE2")[1]
     assert r["ok"] and "moved_from" not in r and r.get("shared_with") == "move_up", r
     k = {a["id"]: a["keys"] for a in api("/api/state?edit=gta6")[1]["config"]["edit"]["actions"]}

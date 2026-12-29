@@ -16,7 +16,7 @@ format=${format,,}
 host=${PS5_HOST:-}
 port=${FTP_PORT:-2121}
 user=${PS5_FTP_USER:-anonymous}
-password=${PS5_FTP_PASSWORD:-}
+password=${PS5_FTP_PASSWORD:-codex}
 
 [[ $# -le 1 && ($action == deploy || $action == undeploy) ]] || {
     echo "usage: tools/deploy.sh [undeploy]" >&2

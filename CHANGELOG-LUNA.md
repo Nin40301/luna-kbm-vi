@@ -1,5 +1,13 @@
 # Changelog — LUNA KBM VI
 
+## v21 — detecção sem F, END manual, diagnóstico bruto, cm/360 e Shift 3 modos (v14/v20 preservadas)
+
+- Detecção automática só leitura via DMAP (`inveh` + classe/vtable); dúvida = a pé; F só TRIANGLE; F rescue removido. END manual cicla a pé/carro/moto/avião sem detecção confiável e é a única exceção WASD→R2/L2, com aviso fixo em `/test` e saída automática para a pé em overlay/menu PS, desconexão, contexto/título e retorno da detecção. Diagnóstico em `/test` com `in_vehicle` bruto, classe RVA hex, camada, modo, idade da leitura e exportação de log; barco/heli/passageiro não provados pelo código.
+- WASD a pé/desconhecido/overlay nunca L1/L2/R1/R2; saída travada no toque ao mudar contexto. Menu PS/contexto/desconexão soltam tudo e descartam mouse acumulado; foco `fa==0`/inválido não trava overlay.
+- E TRIANGLE puro; T=L2 sem ADS; R/V=SQUARE; Ctrl=CIRCLE; scroll sem mirar troca arma por macro L1/D-pad sem L2/R2, menu cancela macro/fila, scroll mirando zoom; RMB veículo sem pulso L1, LMB veículo=R1, avião A/D guinada SQUARE/CIRCLE; perfil GTA6 121→102 ações.
+- DPI 100..32000, raw cm/360 x10 persistido com migração, ADS só RMB físico; raw sem filtros no caminho direto; HID int32/Boot correto; analógico de reserva sem saturação imediata e saturação configurável; Shift segurar/clique/duplo clique sem corte de 100 ms.
+- Mesmo SDK/compilador da v20; PKG Games 01.021.000, KBM 0.39.0. Nada escrito no PS5, nada publicado no GitHub, framegen fora, sem vídeo e sem glifos no jogo.
+
 ## v20 — estudo GTA V, gate 3 agentes, combate/E/scroll (v18 preservada; v19 interna)
 
 - Bugs Miguel: W atirava/RMB roda/LMB cover = layer veículo a pé; rifle L1 E não pegava/W travava. Correções: game_on_foot_rescue, E sequencial L1→△→✕ latch, touchpad só M, T Talk L2, Shift clique L3 sem Cross, RMB veículo pulso L1/drive-by, scroll contextual GTA V, setas D-pad, Mouse5/Y/I/U experimentais segurando 300 ms, migração v20.

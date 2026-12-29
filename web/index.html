@@ -53,6 +53,8 @@ button:disabled{opacity:.45;cursor:default}
 .slider{display:grid;grid-template-columns:150px 1fr 54px;gap:10px;align-items:center;margin:8px 0}
 .slider label{color:var(--dim);font-size:14px}
 .slider output{text-align:right;font-variant-numeric:tabular-nums}
+.slider .pair{display:flex;gap:8px;align-items:center;min-width:0}.slider .pair input[type=range]{flex:1;min-width:0}
+.slider input[type=number]{width:112px;flex:none;padding:6px 8px}.slider select{width:100%;padding:8px}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .check{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--text)}
 .check input{width:18px;height:18px;accent-color:var(--acc)}
@@ -295,7 +297,7 @@ es: {
   w_note:"Los juegos que no son GTA usan el giro de autos. Si al girar apenas el volante el auto ya dobla mucho, bajá la anti zona muerta; si hay que girar bastante antes de que doble, subila.",
   w_nomotor:"Este volante no tiene motor (o no aceptó los comandos): gira {deg}° y se centra con resortes. Los giros por vehículo más grandes que eso usan el volante entero.",
   w_angle:"Volante", w_gas:"Acelerador", w_brake:"Freno", w_clutch:"Embrague", w_gear:"Marcha", ref_note:"Para los botones que muestra el juego en pantalla, en el modo actual.",
-  raw_note:"GTA VI con puntería 1:1: Sensibilidad, Vertical y Apuntando se aplican directo a la cámara; Suavizado, Zona muerta y Curva solo cuentan en modo stick (F7) o si la versión del juego es otra.",
+  raw_note:"GTA VI con puntería 1:1: cm/360 (con el DPI correcto informado), Vertical y Apuntando se aplican directo a la cámara; Suavizado, Zona muerta y Curva solo cuentan en modo stick (F7) o si la versión del juego es otra.",
   psens:"Velocidad del cursor y del mouse en el menú",
   ptr_help:"Modo puntero: el mouse mueve el cursor del navegador de la PS5 (clic izq. = ✕, clic der. = ○, rueda = scroll). Se activa solo al abrir esta página desde el ícono o con <b>F11</b> (también en medio de un juego) y se desactiva con el botón PS, al abrir un juego o con F9.",
   opt_openpage:"Al abrir el ícono \"PS5 Control Hub\", mostrar esta página en la PS5",
@@ -318,8 +320,8 @@ es: {
   src_overlay_auto:"Menú de la PS5 encima del juego: perfil del menú. Vuelve solo al perfil del juego cuando el juego está otra vez en pantalla",
   conf3:"Teclas verificadas con fuentes", conf2:"Algunas teclas inferidas: revisalas en el juego", conf1:"Sin verificar", conf0:"Plantilla genérica",
   native_badge:"Teclado/mouse nativo en PS5", edit_other:"Editar otro perfil…", close_list:"Cerrar lista",
-  k_mode:"Modo", v_foot:"A pie", v_vehicle:"En vehículo", v_bike:"En bici", v_air:"En el aire", mode_help:"(F: a pie ↔ vehículo al subir/bajar; B cambia de modo; o estos botones)", lay_2:"Siempre", lay_0:"A pie", lay_1:"En vehículo", lay_3:"En bici", lay_4:"En el aire",
-  layers_help:"Este perfil tiene teclas distintas según el modo. F (subir/bajar) pasa de a pie a vehículo y vuelve; B cambia de modo (en GTA: a pie → auto → bici → aire).",
+  k_mode:"Modo", v_foot:"A pie", v_vehicle:"En vehículo", v_bike:"En bici", v_air:"En el aire", mode_help:"(F sube/baja △, no cambia la capa; END cambia la capa manual solo sin detección; o estos botones)", lay_2:"Siempre", lay_0:"A pie", lay_1:"En vehículo", lay_3:"En bici", lay_4:"En el aire",
+  layers_help:"Este perfil tiene teclas distintas según el modo. E = interactuar △ puro. F = subir/bajar △ y no cambia la capa. END cambia la capa manual (a pie → auto → moto → avión) solo cuando la detección no está disponible — aviso: END no actúa en el juego, solo cambia las teclas de la capa. Mantener T conversa; la rueda sin apuntar cambia el arma y apuntando hace zoom.",
   g_inuse:"En uso ahora", g_templates:"Plantillas", g_games:"Juegos (A–Z)", legend:"★ = perfil por defecto para juegos que no reconozco · • = modificado por vos · ✎ = importado (personalizado)",
   h_help:"¿Algo no anda?", help_text:"Probá primero <b>Reconectar teclado y mouse</b> (F8). Si sigue, exportá el diagnóstico y adjuntalo en un <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">reporte en GitHub</a>. No incluye las teclas que apretás; sí tus ajustes, los Title ID de tus juegos y el log de Control Hub.",
   btn_diag:"Exportar diagnóstico", btn_dl_txt:"Descargar .txt",
@@ -332,6 +334,7 @@ es: {
   src_custom:"Perfil importado para este juego (Title ID)",
   notes:"Notas de la investigación de teclas (en inglés)",
   s_sens:"Sensibilidad", s_yratio:"Vertical (% de X)", s_ads:"Sensibilidad al apuntar (ADS)", s_smooth:"Suavizado", s_dz:"Zona muerta del juego (Shift+F10 la mide)", s_curve:"Impulso a movimientos chicos",
+  s_dpi:"DPI del mouse", s_cm360:"Puntería 1:1 (cm/360)", cm360_note:"DPI actual: {dpi}. Informá el DPI correcto de tu mouse: el cm/360 solo vale con el DPI real (cambiar el DPI en el mouse cambia la puntería).", s_raw_legacy:"Raw 1:1 (legado)", s_shift_mode:"Shift (correr)", shift_mode_0:"Mantener: L3 mientras mantenés Shift", shift_mode_1:"Clic al apretar: apretar Shift = clic L3", shift_mode_2:"Doble clic: dos toques de Shift = sprint (L3)", s_analog_sat:"Saturación del analógico de reserva (counts/s)", analog_sat_note:"Reserva analógica: velocidad del mouse (counts/s) que ya satura el analógico. Estándar 3000.", gta_keys_help:"E = interactuar △ puro · F = subir/bajar △ (no cambia la capa) · END = cambiar capa manual (a pie → auto → moto → avión) solo cuando la detección no está disponible; END no actúa en el juego · mantener T = conversar · rueda sin apuntar cambia el arma, apuntando hace zoom.",
   feel_h:"¿Se siente pesado o con retraso?", feel_game:"Para este juego: ",
   feel_gen:"Casi siempre es el juego, no Control Hub: ignora los movimientos chicos del stick (zona muerta) y acelera la cámara de a poco. 1) En el juego bajá la zona muerta del stick derecho y subí la aceleración de cámara (o poné la curva en Lineal). 2) Adentro del juego apretá F10: la cámara gira despacio y hacés clic apenas se mueve; eso guarda la zona muerta en este perfil. 3) Si todavía cuesta apuntar fino, subí «Impulso a movimientos chicos».", invert:"Invertir eje vertical",
   capture:"Capturar", pick:"Elegir tecla", none:"(ninguna)",
@@ -377,7 +380,7 @@ pt: {
   w_note:"Jogos que não são GTA usam o giro de carros. Se girar um pouquinho já esterça muito, diminua a anti-zona-morta; se precisa girar bastante antes de esterçar, aumente.",
   w_nomotor:"Este volante não tem motor (ou não aceitou os comandos): gira {deg}° e centraliza com molas. Giros por veículo maiores que isso usam o volante inteiro.",
   w_angle:"Volante", w_gas:"Acelerador", w_brake:"Freio", w_clutch:"Embreagem", w_gear:"Marcha", ref_note:"Para os botões que o jogo mostra na tela, no modo atual.",
-  raw_note:"GTA VI com mira 1:1: Sensibilidade, Vertical e Mirando vão direto para a câmera; Suavização, Zona morta e Curva só contam no modo analógico (F7) ou se a versão do jogo for outra.",
+  raw_note:"GTA VI com mira 1:1: cm/360 (com o DPI certo informado), Vertical e Mirando vão direto para a câmera; Suavização, Zona morta e Curva só contam no modo analógico (F7) ou se a versão do jogo for outra.",
   psens:"Velocidade do cursor e do mouse no menu",
   ptr_help:"Modo ponteiro: o mouse move o cursor do navegador do PS5 (clique esquerdo = ✕, clique direito = ○, roda = rolar). Liga sozinho ao abrir esta página pelo ícone ou com <b>F11</b> (também no meio de um jogo) e desliga com o botão PS, ao abrir um jogo ou com F9.",
   opt_openpage:"Ao abrir o ícone \"LUNA KBM VI\", mostrar esta página no PS5",
@@ -400,8 +403,8 @@ pt: {
   src_overlay_auto:"Menu do PS5 sobre o jogo: perfil do menu. Volta sozinho ao perfil do jogo quando o jogo estiver na tela de novo",
   conf3:"Teclas verificadas com fontes", conf2:"Algumas teclas inferidas: confira no jogo", conf1:"Sem verificação", conf0:"Modelo genérico",
   native_badge:"Teclado/mouse nativo no PS5", edit_other:"Editar outro perfil…", close_list:"Fechar lista",
-  k_mode:"Modo", v_foot:"A pé", v_vehicle:"Em veículo", v_bike:"De bicicleta", v_air:"No ar", mode_help:"(F: a pé ↔ veículo ao entrar/sair; B troca de modo; ou estes botões)", lay_2:"Sempre", lay_0:"A pé", lay_1:"Em veículo", lay_3:"De bicicleta", lay_4:"No ar",
-  layers_help:"Este perfil tem teclas diferentes por modo. F (entrar/sair) vai de a pé para veículo e volta; B troca de modo (no GTA: a pé → carro → bicicleta → ar).",
+  k_mode:"Modo", v_foot:"A pé", v_vehicle:"Em veículo", v_bike:"De bicicleta", v_air:"No ar", mode_help:"(F entra/sai △, não troca a camada; END troca a camada manual só sem detecção; ou estes botões)", lay_2:"Sempre", lay_0:"A pé", lay_1:"Em veículo", lay_3:"De bicicleta", lay_4:"No ar",
+  layers_help:"Este perfil tem teclas diferentes por modo. E = interagir △ puro. F = entrar/sair △ e não troca a camada. END troca a camada manual (a pé → carro → moto → avião) só quando a detecção estiver indisponível — aviso: o END não age no jogo, só muda as teclas da camada. Segurar T conversa; scroll sem mirar troca a arma e mirando dá zoom.",
   g_inuse:"Em uso agora", g_templates:"Modelos", g_games:"Jogos (A–Z)", legend:"★ = perfil padrão para jogos que não reconheço · • = modificado por você · ✎ = importado (personalizado)",
   h_help:"Algo não funciona?", help_text:"Tente primeiro <b>Reconectar teclado e mouse</b> (F8). Se continuar, exporte o diagnóstico e anexe num <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">relato no GitHub</a>. Não inclui as teclas que você aperta; inclui seus ajustes, os Title IDs dos seus jogos e o log da LUNA.",
   btn_diag:"Exportar diagnóstico", btn_dl_txt:"Baixar .txt",
@@ -414,6 +417,7 @@ pt: {
   src_custom:"Perfil importado para este jogo (Title ID)",
   notes:"Notas da pesquisa de teclas (em inglês)",
   s_sens:"Sensibilidade", s_yratio:"Vertical (% de X)", s_ads:"Sensibilidade mirando (ADS)", s_smooth:"Suavização", s_dz:"Zona morta do jogo (Shift+F10 mede)", s_curve:"Impulso em movimentos pequenos",
+  s_dpi:"DPI do mouse", s_cm360:"Mira 1:1 (cm/360)", cm360_note:"DPI atual: {dpi}. Informe o DPI certo do seu mouse: o cm/360 só vale com o DPI real (mudar o DPI no mouse muda a mira).", s_raw_legacy:"Raw 1:1 (legado)", s_shift_mode:"Shift (correr)", shift_mode_0:"Segurar: L3 enquanto segura o Shift", shift_mode_1:"Clique ao apertar: apertar o Shift = clique L3", shift_mode_2:"Duplo clique: dois toques no Shift = sprint (L3)", s_analog_sat:"Saturação do analógico reserva (counts/s)", analog_sat_note:"Reserva analógica: velocidade do mouse (counts/s) que já satura o analógico. Padrão 3000.", gta_keys_help:"E = interagir △ puro · F = entrar/sair △ (não troca a camada) · END = trocar camada manual (a pé → carro → moto → avião) só quando a detecção estiver indisponível; o END não age no jogo · segurar T = conversar · scroll sem mirar troca a arma, mirando dá zoom.",
   feel_h:"Parece pesado ou com atraso?", feel_game:"Para este jogo: ",
   feel_gen:"Quase sempre é o jogo, não a LUNA: ele ignora movimentos pequenos do analógico (zona morta) e acelera a câmera aos poucos. 1) No jogo, diminua a zona morta do analógico direito e aumente a aceleração de câmera (ou ponha a curva em Linear). 2) Dentro do jogo aperte F10: a câmera gira devagar e você clica assim que ela se mexer; isso salva a zona morta neste perfil. 3) Se ainda estiver difícil mirar fino, aumente «Impulso em movimentos pequenos».", invert:"Inverter eixo vertical",
   capture:"Capturar", pick:"Escolher tecla", none:"(nenhuma)",
@@ -459,7 +463,7 @@ en: {
   w_note:"Games other than GTA use the car rotation. If a tiny turn of the wheel already steers a lot, lower the anti-deadzone; if you have to turn a fair bit before the car steers, raise it.",
   w_nomotor:"This wheel has no motor (or didn't take the commands): it turns {deg}° and centres with springs. Vehicle rotations larger than that use the whole wheel.",
   w_angle:"Wheel", w_gas:"Gas", w_brake:"Brake", w_clutch:"Clutch", w_gear:"Gear", ref_note:"For the buttons the game shows on screen, in the current mode.",
-  raw_note:"GTA VI with 1:1 aim: Sensitivity, Vertical and Aiming apply straight to the camera; Smoothing, Dead zone and Curve only count in stick mode (F7) or on another game version.",
+  raw_note:"GTA VI with 1:1 aim: cm/360 (with the correct DPI entered), Vertical and Aiming apply straight to the camera; Smoothing, Dead zone and Curve only count in stick mode (F7) or on another game version.",
   psens:"Cursor and menu mouse speed",
   ptr_help:"Pointer mode: the mouse moves the PS5 browser cursor (left click = ✕, right click = ○, wheel = scroll). It turns on when you open this page from the icon or with <b>F11</b> (also in the middle of a game) and turns off with the PS button, when a game opens, or with F9.",
   opt_openpage:"When opening the \"PS5 Control Hub\" icon, show this page on the PS5",
@@ -482,8 +486,8 @@ en: {
   src_overlay_auto:"PS5 menu over the game: menu profile. It goes back to the game's profile by itself when the game is on screen again",
   conf3:"Keys verified against sources", conf2:"Some keys inferred: check them in game", conf1:"Unverified", conf0:"Generic template",
   native_badge:"Native keyboard/mouse on PS5", edit_other:"Edit another profile…", close_list:"Close list",
-  k_mode:"Mode", v_foot:"On foot", v_vehicle:"In vehicle", v_bike:"On a bike", v_air:"In the air", mode_help:"(F: on foot ↔ vehicle when you get in/out; B changes mode; or these buttons)", lay_2:"Always", lay_0:"On foot", lay_1:"In vehicle", lay_3:"On a bike", lay_4:"In the air",
-  layers_help:"This profile has different keys per mode. F (enter/exit) goes from on foot to vehicle and back; B changes mode (GTA: foot → car → bike → air).",
+  k_mode:"Mode", v_foot:"On foot", v_vehicle:"In vehicle", v_bike:"On a bike", v_air:"In the air", mode_help:"(F enter/exit △, does not change layer; END changes the manual layer only without detection; or these buttons)", lay_2:"Always", lay_0:"On foot", lay_1:"In vehicle", lay_3:"On a bike", lay_4:"In the air",
+  layers_help:"This profile has different keys per mode. E = interact △ only. F = enter/exit △ and does not change the layer. END cycles the manual layer (on foot → car → bike → aircraft) only when detection is unavailable — warning: END does nothing in game, it only changes the layer keys. Hold T to talk; scroll switches weapon when not aiming and zooms when aiming.",
   g_inuse:"In use now", g_templates:"Templates", g_games:"Games (A–Z)", legend:"★ = default profile for games I don't recognise · • = changed by you · ✎ = imported (custom)",
   h_help:"Something not working?", help_text:"First try <b>Reconnect keyboard and mouse</b> (F8). If it persists, export the diagnostics and attach them to a <a href=\"https://github.com/coru182/PS5-Control-Hub/issues/new/choose\" target=\"_blank\" rel=\"noopener\">GitHub issue</a>. It doesn't include the keys you press; it does include your settings, your games' Title IDs and the Control Hub log.",
   btn_diag:"Export diagnostics", btn_dl_txt:"Download .txt",
@@ -496,6 +500,7 @@ en: {
   src_custom:"Imported profile for this game (Title ID)",
   notes:"Key research notes",
   s_sens:"Sensitivity", s_yratio:"Vertical (% of X)", s_ads:"Aiming sensitivity (ADS)", s_smooth:"Smoothing", s_dz:"Game dead zone (Shift+F10 measures it)", s_curve:"Small-movement boost",
+  s_dpi:"Mouse DPI", s_cm360:"1:1 aim (cm/360)", cm360_note:"Current DPI: {dpi}. Enter your mouse's correct DPI: cm/360 is only true at the real DPI (changing DPI on the mouse changes the aim).", s_raw_legacy:"Raw 1:1 (legacy)", s_shift_mode:"Shift (run)", shift_mode_0:"Hold: L3 while Shift is held", shift_mode_1:"Click on press: pressing Shift = L3 click", shift_mode_2:"Double click: two Shift taps = sprint (L3)", s_analog_sat:"Backup analog saturation (counts/s)", analog_sat_note:"Analog backup: mouse speed (counts/s) that already saturates the stick. Default 3000.", gta_keys_help:"E = interact △ only · F = enter/exit △ (does not change layer) · END = cycle manual layer (on foot → car → bike → aircraft) only when detection is unavailable; END does nothing in game · hold T = talk · scroll switches weapon when not aiming, zooms when aiming.",
   feel_h:"Feels heavy or laggy?", feel_game:"For this game: ",
   feel_gen:"It's almost always the game, not Control Hub: it ignores small stick movements (dead zone) and speeds the camera up gradually. 1) In the game, lower the right stick dead zone and raise camera acceleration (or set the curve to Linear). 2) In the game, press F10: the camera turns slowly and you click as soon as it moves; that saves the dead zone in this profile. 3) If fine aiming is still hard, raise \"Small-movement boost\".", invert:"Invert vertical axis",
   capture:"Capture", pick:"Pick key", none:"(none)",
@@ -711,6 +716,27 @@ function slider(id, label, min, max, step, val, unit){
     <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}">
     <output id="${id}_o">${val}${unit||""}</output></div>`;
 }
+const clampNum = (v, lo, hi, fb) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
+const fmtCm = v => { const x = clampNum(v, 5, 100, 28.5).toFixed(1); return L === "en" ? x : x.replace(".", ","); };
+/* range + editable number, kept in sync; save(v) runs on change with the clamped value */
+function numPair(id, label, min, max, step, val, outText){
+  return `<div class="slider"><label for="${id}_n">${esc(label)}</label>
+    <span class="pair"><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${esc(label)}">
+    <input type="number" id="${id}_n" min="${min}" max="${max}" step="${step}" value="${val}" inputmode="decimal"></span>
+    <output id="${id}_o">${esc(outText)}</output></div>`;
+}
+function bindNumPair(id, lo, hi, fmt, save, onShow){
+  const r = $(id), n = $(id + "_n"), o = $(id + "_o");
+  if (!r || !n || !o) return;
+  const show = v => { o.textContent = fmt(v); if (onShow) onShow(v); };
+  r.oninput = () => { busy = true; n.value = r.value; show(Number(r.value)); };
+  n.oninput = () => { busy = true; const v = Number(n.value); if (Number.isFinite(v) && n.value !== "") { r.value = clampNum(v, lo, hi, Number(r.value)); show(clampNum(v, lo, hi, v)); } };
+  r.onfocus = n.onfocus = () => { busy = true; };
+  const commit = src => { const v = clampNum(src.value, lo, hi, Number(r.value)); r.value = v; n.value = v; show(v); busy = false; save(v); };
+  r.onchange = () => commit(r);
+  n.onchange = () => commit(n);
+  n.onblur = () => { if (n.value === "" || !Number.isFinite(Number(n.value))) { n.value = r.value; show(Number(r.value)); } busy = false; };
+}
 function renderConfig(){
   const c = S.config;
   const p = profile();
@@ -737,11 +763,24 @@ function renderConfig(){
   const tips = L === "en" ? p.tips_en : p.tips;
   const feel = p.kind === "menu" ? "" : `<details class="note" style="margin:10px 0"${tips ? " open" : ""}><summary>${esc(t("feel_h"))}</summary>
       ${tips ? `<p><b>${esc(t("feel_game"))}</b>${esc(tips)}</p>` : ""}<p class="muted">${esc(t("feel_gen"))}</p></details>`;
-  const rawNote = p.id === "gta6" ? `<p class="muted">${esc(t("raw_note"))}</p>` : "";
+  const isGta = p.id === "gta6";
+  const rawNote = isGta ? `<p class="muted">${esc(t("raw_note"))}</p><p class="note">${esc(t("gta_keys_help"))}</p>` : "";
+  const dpiVal = Math.round(clampNum(p.mouse_dpi, 100, 32000, 800));
+  const cm360Val = clampNum(p.raw_cm360_x10 ? Number(p.raw_cm360_x10) / 10 : (p.cm360_x100 ? Number(p.cm360_x100) / 100 : 28.5), 1, 100, 28.5);
+  const shiftMode = [0, 1, 2].includes(Number(p.shift_mode)) ? Number(p.shift_mode) : 0;
+  const analogSat = Math.round(clampNum(p.analog_sat_cps, 500, 12000, 3000));
+  const hasRawSens = p.raw_sens !== undefined && p.raw_sens !== null && p.raw_sens !== "";
   $("params").innerHTML = feel + rawNote +
     slider("sens",t("s_sens")+" (analog)",1,50,1,p.sens) +
-    slider("raw_sens","Raw 1:1",1,50,1,p.raw_sens||8) +
-    slider("mouse_dpi","DPI",100,3200,100,p.mouse_dpi||800) +
+    numPair("mouse_dpi",t("s_dpi"),100,32000,1,dpiVal,String(dpiVal)) +
+    (isGta ? numPair("cm360",t("s_cm360"),1,100,0.1,cm360Val.toFixed(1),fmtCm(cm360Val)) +
+      `<p class="muted" id="cm360_note" style="margin:2px 0 8px">${esc(t("cm360_note", {dpi: dpiVal}))}</p>` : "") +
+    (hasRawSens ? slider("raw_sens",t("s_raw_legacy"),1,50,1,clampNum(p.raw_sens,1,50,8)) : "") +
+    (isGta ? `<div class="slider"><label for="shift_mode">${esc(t("s_shift_mode"))}</label>
+      <select id="shift_mode">${[0,1,2].map(v => `<option value="${v}"${v === shiftMode ? " selected" : ""}>${esc(t("shift_mode_" + v))}</option>`).join("")}</select>
+      <output>L3</output></div>` +
+      slider("analog_sat_cps",t("s_analog_sat"),500,12000,100,analogSat," c/s") +
+      `<p class="muted" style="margin:2px 0 8px">${esc(t("analog_sat_note"))}</p>` : "") +
     slider("anti_jitter","Anti-jitter 0/1/2",0,2,1,p.anti_jitter||0) +
     slider("y_stabilize","Y stabilize",0,100,5,p.y_stabilize||0,"%") +
     slider("yratio",t("s_yratio"),25,400,5,p.yratio,"%") +
@@ -750,11 +789,18 @@ function renderConfig(){
     slider("deadzone",t("s_dz"),0,90,1,p.deadzone) +
     slider("curve",t("s_curve"),0,100,5,p.curve||0,"%") +
     `<label class="check"><input type="checkbox" id="invert_y" ${p.invert_y?"checked":""}> ${esc(t("invert"))}</label>`;
-  ["sens","raw_sens","mouse_dpi","anti_jitter","y_stabilize","yratio","ads_pct","smooth_ms","deadzone","curve"].forEach(k => {
-    const el = $(k), o = $(k+"_o"), unit = o.textContent.replace(/^[0-9]+/,"");
+  ["sens","raw_sens","analog_sat_cps","anti_jitter","y_stabilize","yratio","ads_pct","smooth_ms","deadzone","curve"].forEach(k => {
+    const el = $(k); if (!el) return;
+    const o = $(k+"_o"), unit = o.textContent.replace(/^[0-9]+/,"");
     el.oninput = () => { o.textContent = el.value + unit; busy = true; };
     el.onchange = () => { busy = false; call("/api/profile", {id:p.id, [k]:el.value}); };
   });
+  bindNumPair("mouse_dpi", 100, 32000, v => String(Math.round(v)),
+    v => call("/api/profile", {id:p.id, mouse_dpi:Math.round(v)}),
+    v => { const el = $("cm360_note"); if (el) el.textContent = t("cm360_note", {dpi:Math.round(v)}); });
+  bindNumPair("cm360", 1, 100, fmtCm,
+    v => call("/api/profile", {id:p.id, raw_cm360_x10:Math.round(v * 10)}));
+  if ($("shift_mode")) $("shift_mode").onchange = e => call("/api/profile", {id:p.id, shift_mode:e.target.value});
   $("invert_y").onchange = e => call("/api/profile", {id:p.id, invert_y:e.target.checked?1:0});
 
   const cap = S.runtime.capture;

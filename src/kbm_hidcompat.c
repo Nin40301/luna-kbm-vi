@@ -645,12 +645,15 @@ static void clamp_carry_vector_i8(int32_t dx, int32_t dy, KbmHidMouseState *stat
     *out_y = (int8_t)oy;
 }
 
-int kbm_hid_decode_mouse_ex(const KbmHidReportMap *map, const uint8_t *report,
-                            size_t len, uint8_t out[4], int8_t *hwheel,
-                            KbmHidMouseState *state) {
-    if (!map || !report || !out || len == 0) return KBM_HID_ERR_ARG;
-    memset(out, 0, 4);
-    if (hwheel) *hwheel = 0;
+int kbm_hid_decode_mouse_i32(const KbmHidReportMap *map, const uint8_t *report,
+                             size_t len, uint8_t *buttons_out, int32_t *dx_out,
+                             int32_t *dy_out, int32_t *wheel_out, int32_t *hwheel_out) {
+    if (!map || !report || len == 0) return KBM_HID_ERR_ARG;
+    if (buttons_out) *buttons_out = 0;
+    if (dx_out) *dx_out = 0;
+    if (dy_out) *dy_out = 0;
+    if (wheel_out) *wheel_out = 0;
+    if (hwheel_out) *hwheel_out = 0;
     uint8_t buttons = 0;
     int32_t dx = 0, dy = 0, wheel = 0, hw = 0;
     int have_x = 0, have_y = 0, have_wheel = 0, have_hw = 0, found = 0;
@@ -716,6 +719,23 @@ int kbm_hid_decode_mouse_ex(const KbmHidReportMap *map, const uint8_t *report,
     /* Button/wheel-only and XY-only split reports are both real mouse
      * reports; the caller merges state across report IDs. */
     if (!found) return 0;
+    if (buttons_out) *buttons_out = buttons;
+    if (dx_out) *dx_out = dx;
+    if (dy_out) *dy_out = dy;
+    if (wheel_out) *wheel_out = wheel;
+    if (hwheel_out) *hwheel_out = hw;
+    return 1;
+}
+
+int kbm_hid_decode_mouse_ex(const KbmHidReportMap *map, const uint8_t *report,
+                            size_t len, uint8_t out[4], int8_t *hwheel,
+                            KbmHidMouseState *state) {
+    if (!out) return KBM_HID_ERR_ARG;
+    uint8_t buttons = 0; int32_t dx = 0, dy = 0, wheel = 0, hw = 0;
+    int r = kbm_hid_decode_mouse_i32(map, report, len, &buttons, &dx, &dy, &wheel, &hw);
+    memset(out, 0, 4);
+    if (hwheel) *hwheel = 0;
+    if (r != 1) return r;
     out[0] = buttons;
     {
         int8_t ox, oy;
@@ -740,6 +760,17 @@ int kbm_hid_decode_both(const KbmHidReportMap *map, const uint8_t *report,
     int kr = kbm_hid_decode_keyboard(map, report, len, kb_out);
     int mr = kbm_hid_decode_mouse_ex(map, report, len, mouse_out, hwheel, state);
     /* v13: one bad/short half never discards the other half. */
+    int mask = (kr == 1 ? 1 : 0) | (mr == 1 ? 2 : 0);
+    if (mask) return mask;
+    return kr < 0 ? kr : mr;
+}
+
+int kbm_hid_decode_both_i32(const KbmHidReportMap *map, const uint8_t *report,
+                            size_t len, uint8_t kb_out[8], uint8_t *buttons,
+                            int32_t *dx, int32_t *dy, int32_t *wheel,
+                            int32_t *hwheel) {
+    int kr = kbm_hid_decode_keyboard(map, report, len, kb_out);
+    int mr = kbm_hid_decode_mouse_i32(map, report, len, buttons, dx, dy, wheel, hwheel);
     int mask = (kr == 1 ? 1 : 0) | (mr == 1 ? 2 : 0);
     if (mask) return mask;
     return kr < 0 ? kr : mr;

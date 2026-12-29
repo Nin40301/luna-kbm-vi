@@ -35,6 +35,9 @@ void kbm_mouse_fmt_init(KbmMouseFmt *f, uint16_t vid, uint16_t pid);
  * converted; 0 to use the original report as it is. *switched is set to the new
  * mode when the mode changed on this report (for a log line), else 0. */
 int kbm_mouse_fix(KbmMouseFmt *f, const uint8_t *r, size_t n, uint8_t out[4], int *switched);
+/* v21: full int16 deltas, no per-axis int8 clamp/carry. */
+int kbm_mouse_fix_i32(KbmMouseFmt *f, const uint8_t *r, size_t n, uint8_t *buttons,
+                      int32_t *dx, int32_t *dy, int32_t *wheel, int *switched);
 
 /* 1 = drop this keyboard report (not a boot key report). */
 int kbm_keyboard_ignore(size_t n, int device_has_mouse);

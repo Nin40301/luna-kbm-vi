@@ -500,6 +500,30 @@ static void test_invalid(void) {
     CHECK(kbm_hid_parse_report_descriptor(huge, sizeof(huge), &map) < 0);
 }
 
+/* v21: int32 decode keeps a 400,200 flick whole, no carry ghost after. */
+static void test_mouse_i32_flick(void) {
+    KbmHidReportMap map;
+    CHECK(kbm_hid_parse_report_descriptor(DESC_MOUSE_16,
+                                          sizeof(DESC_MOUSE_16), &map) == 0);
+    CHECK(map.max_input_bytes > 4); /* rich descriptor */
+    uint8_t buttons = 0; int32_t dx = 0, dy = 0, wheel = 0, hw = 0;
+    /* buttons=0, pad, X=400 (0x0190), Y=200 (0x00c8), wheel=0 */
+    const uint8_t flick[6] = {0x00, 0x90, 0x01, 0xc8, 0x00, 0x00};
+    CHECK(kbm_hid_decode_mouse_i32(&map, flick, sizeof(flick),
+                                   &buttons, &dx, &dy, &wheel, &hw) == 1);
+    CHECK(dx == 400 && dy == 200 && wheel == 0);
+    const uint8_t still[6] = {0, 0, 0, 0, 0, 0};
+    CHECK(kbm_hid_decode_mouse_i32(&map, still, sizeof(still),
+                                   &buttons, &dx, &dy, &wheel, &hw) == 1);
+    CHECK(dx == 0 && dy == 0); /* no carry ghost */
+    /* Legacy wrapper still clamps+carries for old callers. */
+    KbmHidMouseState st = {0, 0, 0, 0};
+    uint8_t out[4]; int8_t hw8 = 0;
+    CHECK(kbm_hid_decode_mouse_ex(&map, flick, sizeof(flick), out, &hw8, &st) == 1);
+    CHECK((int8_t)out[1] == 127 && (int8_t)out[2] == 63); /* vector-scaled */
+    CHECK(st.carry_x != 0 || st.carry_y != 0);
+}
+
 int main(void) {
     test_boot_keyboard();
     test_boot_mouse();
@@ -511,6 +535,7 @@ int main(void) {
     test_nkro();
     test_alt_setting();
     test_invalid();
+    test_mouse_i32_flick();
     printf("%s: %d checks, %d failures\n",
            failures ? "FAIL" : "OK", checks, failures);
     return failures ? 1 : 0;

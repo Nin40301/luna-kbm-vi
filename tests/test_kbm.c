@@ -104,9 +104,9 @@ static void test_rate_independent_mouse(void) {
     double b = mean_rx_at(120, 16, &mn, &mx);
     double c = mean_rx_at(250, 16, &mn, &mx);
     printf("mouse 3 counts/8ms -> mean rx: 60Hz=%.1f 120Hz=%.1f 250Hz=%.1f (250Hz range %d..%d)\n", a, b, c, mn, mx);
-    assert(a > 40 && a < 56);           /* ~48: same feel as v0.6 at sens 8 */
+    assert(a > 6 && a < 11);            /* v21: sens 8, sat 3000 cps, convex curve */
     assert(abs((int)(a - c)) <= 4 && abs((int)(b - c)) <= 4);
-    assert(mx - mn <= 30);              /* no 0/96 flicker between frames */
+    assert(mx - mn <= 6);               /* no flicker between frames */
     /* stops promptly: after motion ends, stick returns to centre within window */
     KbmEngine e; kbm_init(&e); e.map.smooth_ms = 16;
     uint8_t r[4] = {0, 10, 0, 0}; kbm_mouse(&e, 0, r, 4, MS(10));
@@ -119,7 +119,7 @@ static void test_rate_independent_mouse(void) {
     kbm_frame(&d, MS(12), &f);
     int dx = f.rx - 128, dy = f.ry - 128;
     assert(dx > 100 && dy > 45 && dy < 75); /* ratio preserved, not per-axis clamp */
-    KbmEngine q; kbm_init(&q); q.map.sens = 1; q.map.smooth_ms = 60; q.map.deadzone = 0; q.map.curve = 0;
+    KbmEngine q; kbm_init(&q); q.map.sens = 4; q.map.smooth_ms = 60; q.map.deadzone = 0; q.map.curve = 0;
     uint8_t tiny[4] = {0, 1, 0, 0}; kbm_mouse(&q, 0, tiny, 4, MS(10));
     int moved = 0;
     for (int i = 0; i < 8; ++i) { kbm_frame(&q, MS(12 + i), &f); if (f.rx != 128) moved = 1; }
@@ -129,7 +129,8 @@ static void test_rate_independent_mouse(void) {
     KbmProfile *g = kbm_config_profile(&gc, "gta6");
     assert(g->sens == 16 && g->raw_sens == 8 && g->mouse_dpi == 800);
     assert(g->smooth_ms == 12 && g->deadzone == 14 && g->curve == 40);
-    assert(g->anti_jitter == 1 && g->y_stabilize == 35);
+    assert(g->anti_jitter == 0 && g->y_stabilize == 0);
+    assert(g->raw_cm360_x10 == 71 && g->shift_mode == 1 && g->analog_sat_cps == 3000);
     kbm_config_parse(&gc, "[profile.gta6]\nsens=8\n");
     assert(g->sens == 16 && g->raw_sens == 8 && gc.sens_migration_applied);
     KbmConfig gc2; kbm_config_defaults(&gc2);
@@ -485,17 +486,20 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 1, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* Space: jump */
         kb(&s, 0x02, 0, 0); kbm_frame(&s, 2, &f); assert(f.buttons == KBM_BTN_L3);               /* Shift: run */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);
+        kb(&s, 0, F, 0); kbm_frame(&s, 3, &f); assert(f.buttons == KBM_BTN_TRIANGLE && s.layer == KBM_LAYER_FOOT); /* F never switches */
+        kb(&s, 0, 0, 0); kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);       /* B never switches on foot */
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);                  /* END manual */
         kb(&s, 0, W, 0); kbm_frame(&s, 3, &f); assert(f.buttons == KBM_BTN_R2 && f.ly == 128);         /* accelerate */
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 4, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* handbrake */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BIKE);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BIKE);
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 5, &f); assert(f.buttons == KBM_BTN_CIRCLE);                 /* bunnyhop */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);
         kb(&s, 0, A, 0); kbm_frame(&s, 6, &f); assert(f.buttons == KBM_BTN_SQUARE && f.lx == 128);     /* rudder left */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);
+        kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);                              /* F out = Triangle only */
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);
         kb(&s, 0, 0x39, 0); kbm_frame(&s, 7, &f); assert(f.buttons == (KBM_BTN_L3 | KBM_BTN_R3));      /* Caps: focus mode */
         kb(&s, 0, 0x19, 0); kbm_frame(&s, 7, &f); assert(f.buttons == KBM_BTN_SQUARE);                  /* V: threaten/melee */
         kb(&s, 0, 0, 0);
@@ -513,10 +517,10 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);
         s.auto_layer = 0; s.in_vehicle = 0;
         assert(kbm_key_reserved(KBM_KEY_F7) && kbm_key_reserved(KBM_KEY_F6));
-        /* mod menu / VI-Patch combos: both buttons on the same frame */
-        kb(&s, 0, 0x3a, 0); kbm_frame(&s, 9, &f); assert(f.buttons == (KBM_BTN_R3 | KBM_BTN_RIGHT));    /* F1 */
+        /* v21: F1/F5 mod combos unbound (no L3/R3 without mods) */
+        kb(&s, 0, 0x3a, 0); kbm_frame(&s, 9, &f); assert(f.buttons == 0);                              /* F1 */
         kb(&s, 0, 0, 0);
-        kb(&s, 0, 0x3e, 0); kbm_frame(&s, 10, &f); assert(f.buttons == (KBM_BTN_L3 | KBM_BTN_SQUARE)); /* F5 */
+        kb(&s, 0, 0x3e, 0); kbm_frame(&s, 10, &f); assert(f.buttons == 0);                             /* F5 */
         kb(&s, 0, 0, 0);
         /* vehicle classes learned with B are saved and read back */
         const char *lp = "gta6_vehicles_test.txt";
@@ -639,7 +643,7 @@ static void test_stick_shaping(void) {
         assert(f.ry == 128);                               /* pure X stays pure X (radial) */
     }
     printf("slow mouse -> rx: linear=%d deadzone30=%d deadzone30+curve50=%d\n", out[0], out[1], out[2]);
-    assert(out[0] > 0 && out[1] >= 30 + out[0] * 97 / 127 - 1 && out[2] > out[1]);
+    assert(out[0] > 0 && out[1] >= 30 + out[0] * 97 / 127 - 1 && out[2] < out[1] && out[2] > 30); /* v21 convex curve calms centre */
     /* diagonal: radial saturation keeps the direction */
     {
         KbmEngine e; kbm_init(&e); load_profile(&e, &c, "requiem");
@@ -1189,9 +1193,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0x02, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L3);      /* Shift run */
     kb(&e, 0x01, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE);  /* Ctrl crouch */
     kb(&e, 0, 0x06, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R3);      /* C look behind (GTA V) */
-    kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE);  /* Alt dodge */
+    kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);               /* Alt is not dodge (v21) */
     kb(&e, 0, 0x2c, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CROSS);   /* Space jump */
-    kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L1);/* E pickup seq L1 */
+    kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_TRIANGLE);/* E pure Triangle */
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(300), &f); kb(&e, 0, 0x15, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE);  /* R reload */
     kb(&e, 0, 0x19, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE);  /* V threaten/melee */
     kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2);   /* T Talk L2, never map */
@@ -1202,7 +1206,7 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0x1b, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_LEFT);    /* X shoulder */
     kb(&e, 0, 0x52, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_UP && f.ly == 128);
     kb(&e, 0, 0x28, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CROSS);   /* Enter */
-    kb(&e, 0, 0x26, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_TRIANGLE);/* 9 swap hand */
+    kb(&e, 0, 0x26, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);               /* 9 unbound, never Triangle */
     kb(&e, 0, 0, 0);
     /* melee combos keep LS direction; S+V = Square + stick down, never L2 */
     kb(&e, 0, 0x16, 0x19); kbm_frame(&e, t += MS(10), &f);
@@ -1244,7 +1248,7 @@ static void test_gta6_v16_inputs(void) {
     kbm_frame(&e, t += MS(300), &f); assert(f.buttons == 0 && f.rx == 128);
     /* Y sub-options: hold D-pad down, never map */
     kb(&e, 0, 0x1c, 0);
-    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);   /* v21: no 300 ms gate */
     kbm_frame(&e, t += MS(310), &f); assert(f.buttons == KBM_BTN_DOWN);
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(400), &f); assert(f.buttons == 0);
     /* car layer: W R2, S L2 brake/reverse, A/D steer, Space handbrake */
@@ -1264,8 +1268,11 @@ static void test_gta6_v16_inputs(void) {
     kbm_mouse(&e, 0, wd, 4, t); kbm_frame(&e, t += MS(10), &f); kbm_frame(&e, t += MS(60), &f);
     assert(f.buttons == (KBM_BTN_L1 | KBM_BTN_LEFT));                                           /* scroll in car */
     kbm_frame(&e, t += MS(300), &f); assert(f.buttons == 0);
-    /* T trunk hold in car; / radio off hold */
-    kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_UP); kb(&e, 0, 0, 0); kb(&e, 0, 0x18, 0); kbm_frame(&e, t += MS(10), &f); kbm_frame(&e, t += MS(310), &f); assert(f.buttons == KBM_BTN_LEFT); kb(&e, 0, 0, 0);
+    /* T talk hold in car (delayed D-pad up); U trunk hold */
+    kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kbm_frame(&e, t += MS(360), &f); assert(f.buttons == KBM_BTN_UP); kb(&e, 0, 0, 0);
+    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kb(&e, 0, 0x18, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_LEFT); kb(&e, 0, 0, 0);
     kbm_frame(&e, t += MS(800), &f); assert(f.buttons == 0);
     kb(&e, 0, 0x38, 0); kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_LEFT);
     kbm_frame(&e, t += MS(800), &f); assert(f.buttons == 0);
@@ -1314,12 +1321,12 @@ static void test_gta6_v16_inputs(void) {
     KbmProfile *ep = kbm_config_profile(&ec, "gta6");
     assert(kbm_profile_action(ep, "interact")->key[0] || kbm_profile_action(ep, "interact")->key[1]);
     assert(kbm_profile_action(ep, "vehicle")->key[0] || kbm_profile_action(ep, "vehicle")->key[1]);
-    /* QA: T Talk on foot (touchpad while held); bike RMB aims */
+    /* QA: T Talk on foot = L2; bike RMB sends nothing (no PULSE_L1) */
     kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == KBM_BTN_L2);
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
     kbm_set_layer(&e, KBM_LAYER_BIKE);
-    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L1);
+    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
     kbm_mouse(&e, 0, m0, 4, t); kbm_set_layer(&e, KBM_LAYER_FOOT);
     e.menu_mode = 1;
     kbm_mouse(&e, 0, wd, 4, t); kbm_frame(&e, t += MS(10), &f);
@@ -1341,7 +1348,7 @@ static void test_gta6_v16_inputs(void) {
     kbm_frame(&e, t += MS(400), &f); assert(f.buttons == 0);
     /* hold macro follows the key beyond 650 ms */
     kb(&e, 0, 0x1c, 0);
-    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);
     kbm_frame(&e, t += MS(310), &f); assert(f.buttons == KBM_BTN_DOWN);
     kbm_frame(&e, t += MS(900), &f); assert(f.buttons == KBM_BTN_DOWN); /* Y still held */
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
@@ -1360,9 +1367,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0, 0); kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == 0 && f.l2 == 0);                                       /* released: L2 fully off */
     kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f);
-    assert(f.buttons == KBM_BTN_L1 && !(f.buttons & KBM_BTN_L2)); /* E pickup seq */
+    assert(f.buttons == KBM_BTN_TRIANGLE);                                  /* E pure Triangle */
     kbm_frame(&e, t += MS(700), &f);
-    assert(f.buttons == KBM_BTN_L2);                                        /* hold E = Talk L2 */
+    assert(f.buttons == KBM_BTN_TRIANGLE);                                  /* hold E: still only Triangle */
     kb(&e, 0, 0, 0);
     kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == KBM_BTN_L2);           /* T = Talk/greet */
@@ -1401,8 +1408,7 @@ static void test_gta6_v16_inputs(void) {
     assert(kbm_profile_action(vp, "talk")->key[0] == 0x17);         /* T Talk foot */
     assert(kbm_profile_action(vp, "veh_trunk")->key[0] == 0x18 &&
            kbm_profile_action(vp, "veh_trunk")->layer == KBM_LAYER_VEHICLE); /* T trunk car */
-    assert(kbm_profile_action(vp, "interact")->out ==
-           (KBM_BTN_TRIANGLE | KBM_OUT_HOLD_SOCIAL));               /* E triangle */
+    assert(kbm_profile_action(vp, "interact")->out == KBM_BTN_TRIANGLE); /* E pure Triangle */
     assert(vc.luna_v18_migrated == 1 && vc.input_repair_applied);
     static KbmConfig wc; kbm_config_defaults(&wc);
     kbm_config_parse(&wc, "[global]\nluna_v16_migrated=1\nluna_v18_migrated=1\n[profile.gta6]\n"
@@ -1435,10 +1441,10 @@ static void test_gta6_v16_inputs(void) {
     kbm_set_layer(&e, KBM_LAYER_VEHICLE);
     kbm_mouse(&e, 0, rmb, 4, t);
     kbm_mouse(&e, 0, (uint8_t[]){2,0,0,(uint8_t)-1}, 4, t); kbm_frame(&e, t += MS(10), &f);
-    kbm_frame(&e, t += MS(160), &f);
-    kbm_frame(&e, t += MS(120), &f);
+    assert(f.buttons == KBM_BTN_L1);                              /* car RMB+scroll: weapon, no zoom */
     kbm_frame(&e, t += MS(60), &f);
     assert((f.buttons & KBM_BTN_L1) && (f.buttons & KBM_BTN_LEFT)); /* car scroll weapon */
+    kbm_frame(&e, t += MS(300), &f); assert(f.buttons == 0);
     kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(400), &f);
     kb(&e, 0, 0x37, 0); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == KBM_BTN_RIGHT);                          /* radio next intact */
@@ -1452,9 +1458,9 @@ static void test_gta6_v16_inputs(void) {
      * layer + RMB+LMB rescues to foot instead of wheel/cover. */
     kbm_set_layer(&e, KBM_LAYER_VEHICLE);
     kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f);
-    assert(e.layer == KBM_LAYER_VEHICLE && (f.buttons & KBM_BTN_L1));
+    assert(e.layer == KBM_LAYER_VEHICLE && f.buttons == 0);        /* RMB vehicle: no L1 pulse */
     kbm_mouse(&e, 0, (uint8_t[]){3,0,0,0}, 4, t); kbm_frame(&e, t += MS(10), &f);
-    assert(e.layer == KBM_LAYER_VEHICLE && f.buttons == (KBM_BTN_L1|KBM_BTN_R1)); /* drive-by */
+    assert(e.layer == KBM_LAYER_VEHICLE && f.buttons == KBM_BTN_R1); /* LMB vehicle = R1 drive-by */
     kbm_mouse(&e, 0, m0, 4, t); kbm_set_layer(&e, KBM_LAYER_FOOT); /* game_on_foot_rescue */
     kbm_mouse(&e, 0, (uint8_t[]){3,0,0,0}, 4, t); kbm_frame(&e, t += MS(10), &f);
     assert(e.layer == KBM_LAYER_FOOT && f.buttons == (KBM_BTN_L2|KBM_BTN_R2));
@@ -1467,24 +1473,297 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0x2b, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L1);     /* Tab wheel */
     kb(&e, 0, 0x10, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_TOUCH);  /* M map */
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0 && e.layer == KBM_LAYER_FOOT);
-    /* v20 item approach: W keeps walking near interaction, E picks
-     * L1/Triangle/X prompt, W walks again, RMB/LMB aim/fire. */
+    /* item approach: W walks, E = Triangle only, W walks again. */
     kb(&e, 0, 0x1a, 0); kbm_frame(&e, t += MS(10), &f);
     assert(f.ly == 1 && f.buttons == 0 && e.layer == KBM_LAYER_FOOT);
     kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f);
-    assert(f.ly == 128 && f.buttons == KBM_BTN_L1);
+    assert(f.buttons == KBM_BTN_TRIANGLE);
     kb(&e, 0, 0x1a, 0); kbm_frame(&e, t += MS(300), &f);
     kbm_frame(&e, t += MS(10), &f);
     assert(f.ly == 1 && f.buttons == 0);
     kb(&e, 0, 0, 0); kbm_mouse(&e, 0, (uint8_t[]){3,0,0,0}, 4, t); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == (KBM_BTN_L2|KBM_BTN_R2));
     kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
-    /* experimental tap does nothing; E while aiming keeps sequence */
+    /* Y tap = D-pad down hold macro min duration; E while aiming = Triangle+L2 */
     kb(&e, 0, 0x1c, 0); kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f);
-    kbm_frame(&e, t += MS(400), &f); assert(f.buttons == 0);
+    assert(f.buttons == KBM_BTN_DOWN);
+    kbm_frame(&e, t += MS(700), &f); assert(f.buttons == 0);
     kbm_mouse(&e, 0, rmb, 4, t); kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f);
-    assert((f.buttons & KBM_BTN_L1) && (f.buttons & KBM_BTN_L2));
+    assert(f.buttons == (KBM_BTN_TRIANGLE | KBM_BTN_L2));
     kb(&e, 0, 0, 0); kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(300), &f);
+}
+
+/* v21 Miguel conditions: END manual/F Triangle, WASD invariant, latched
+ * output across context flips, Shift modes, E clean, vehicle RMB clean,
+ * scroll contexts, T/R/V/Ctrl/G, release-all, config migration. */
+static void test_v21_conditions(void) {
+    static KbmConfig c; kbm_config_defaults(&c);
+    KbmFrame f;
+    /* Shift: 2000 ms held in all three modes, never Cross. */
+    for (int mode = 0; mode < 3; ++mode) {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        e.map.shift_mode = mode;
+        kb(&e, 0x02, 0x1a, 0); /* Shift+W */
+        static const int at[] = {0, 60, 119, 121, 160, 199, 201, 319, 321, 1000, 2000};
+        for (size_t i = 0; i < sizeof(at)/sizeof(at[0]); ++i) {
+            kbm_frame(&e, MS(10000 + at[i]), &f);
+            int l3 = (f.buttons & KBM_BTN_L3) != 0;
+            int want = mode == 0 ? 1 : mode == 1 ? at[i] < 120
+                       : (at[i] < 120 || (at[i] >= 200 && at[i] < 320));
+            assert(l3 == want);
+            assert(!(f.buttons & KBM_BTN_CROSS));
+        }
+        kb(&e, 0, 0, 0);
+    }
+    /* E clean at 50/300/1000 ms: Triangle only, never L1/L2. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x08, 0);
+        static const int at[] = {50, 300, 1000};
+        for (size_t i = 0; i < 3; ++i) {
+            kbm_frame(&e, MS(20000 + at[i]), &f);
+            assert(f.buttons == KBM_BTN_TRIANGLE);
+        }
+        kb(&e, 0, 0, 0);
+    }
+    /* WASD invariant: foot, unknown detection, menu. No LMB => no R2. */
+    {
+        static const uint8_t keys[][2] = {{0x1a,0},{0x16,0},{0x04,0},{0x07,0},
+            {0x1a,0x04},{0x1a,0x07},{0x16,0x04},{0x16,0x07}};
+        for (int ctx = 0; ctx < 3; ++ctx) {
+            KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+            if (ctx == 1) { e.auto_layer = 1; e.in_vehicle = -1; }
+            if (ctx == 2) e.menu_mode = 1;
+            for (size_t i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i) {
+                kb(&e, 0, keys[i][0], keys[i][1]);
+                kbm_frame(&e, MS(30000 + (int)i * 10), &f);
+                assert(!(f.buttons & (KBM_BTN_L1|KBM_BTN_L2|KBM_BTN_R1|KBM_BTN_R2)));
+                assert(f.l2 == 0 && f.r2 == 0);
+            }
+            kb(&e, 0, 0, 0);
+        }
+    }
+    /* Latched output: held W across a wrong flip to vehicle never R2;
+     * held S across flip to foot never L2. Re-press gains new function. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(40000), &f);
+        assert(f.ly == 1 && f.buttons == 0);
+        kbm_set_layer(&e, KBM_LAYER_VEHICLE);
+        kbm_frame(&e, MS(40010), &f); assert(f.buttons == 0 && f.ly == 128 && f.r2 == 0);
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(40020), &f); assert(f.buttons == 0);
+        kb(&e, 0, 0, 0); kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(40030), &f);
+        assert(f.buttons == KBM_BTN_R2);
+        kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(40040), &f); assert(f.buttons == KBM_BTN_L2);
+        kbm_set_layer(&e, KBM_LAYER_FOOT);
+        kbm_frame(&e, MS(40050), &f); assert(f.buttons == 0 && f.ly == 128 && f.l2 == 0);
+        kb(&e, 0, 0, 0); kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(40060), &f);
+        assert(f.ly == 255 && f.buttons == 0);
+        kb(&e, 0, 0, 0);
+    }
+    /* F Triangle only; END manual cycle; END inert with live detection;
+     * B inert on foot, cycles only in-vehicle. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x09, 0); kbm_frame(&e, MS(50000), &f);
+        assert(f.buttons == KBM_BTN_TRIANGLE && e.layer == KBM_LAYER_FOOT);
+        kb(&e, 0, 0, 0); kb(&e, 0, 0x05, 0); kb(&e, 0, 0, 0);
+        assert(e.layer == KBM_LAYER_FOOT);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_VEHICLE);
+        assert(!strcmp(e.layer_reason, "manual_end"));
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BIKE);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_AIR);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
+        e.auto_layer = 1; e.in_vehicle = 0;
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
+        kbm_set_layer(&e, KBM_LAYER_VEHICLE); e.in_vehicle = 1;
+        kb(&e, 0, 0x05, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BIKE);
+    }
+    /* Vehicle/bike/air RMB 1000 ms: no L1, no weapon alternation. LMB=R1. */
+    for (int layer = 0; layer < 3; ++layer) {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kbm_set_layer(&e, layer == 0 ? KBM_LAYER_VEHICLE : layer == 1 ? KBM_LAYER_BIKE : KBM_LAYER_AIR);
+        uint8_t rmb[4] = {2,0,0,0}, both[4] = {3,0,0,0}, m0[4] = {0,0,0,0};
+        kbm_mouse(&e, 0, rmb, 4, MS(60000));
+        for (int at = 0; at <= 1000; at += 100) {
+            kbm_frame(&e, MS(60000 + at), &f);
+            assert(f.buttons == 0);
+        }
+        kbm_mouse(&e, 0, both, 4, MS(61100)); kbm_frame(&e, MS(61110), &f);
+        assert(f.buttons == KBM_BTN_R1);
+        kbm_mouse(&e, 0, m0, 4, MS(61120));
+    }
+    /* Scroll contexts + T/R/V/Ctrl/Alt/G. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        uint64_t t = MS(70000);
+        uint8_t wd[4] = {0,0,0,(uint8_t)-1}, wu[4] = {0,0,0,1};
+        uint8_t rmb[4] = {2,0,0,0}, m0[4] = {0,0,0,0};
+        kbm_mouse(&e, 0, wd, 4, t); kbm_frame(&e, t += MS(10), &f);
+        assert(f.buttons == KBM_BTN_L1 && !(f.buttons & (KBM_BTN_L2|KBM_BTN_R2)));
+        kbm_frame(&e, t += MS(60), &f);
+        assert(f.buttons == (KBM_BTN_L1|KBM_BTN_LEFT) && !(f.buttons & (KBM_BTN_L2|KBM_BTN_R2)));
+        kbm_frame(&e, t += MS(300), &f); assert(f.buttons == 0);
+        kbm_mouse(&e, 0, rmb, 4, t);
+        kbm_mouse(&e, 0, (uint8_t[]){2,0,0,1}, 4, t); kbm_frame(&e, t += MS(10), &f);
+        assert(f.buttons == (KBM_BTN_L2|KBM_BTN_UP));
+        kbm_frame(&e, t += MS(300), &f);
+        kbm_mouse(&e, 0, (uint8_t[]){2,0,0,(uint8_t)-1}, 4, t); kbm_frame(&e, t += MS(10), &f);
+        assert(f.buttons == (KBM_BTN_L2|KBM_BTN_DOWN));
+        kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(300), &f);
+        e.menu_mode = 1;
+        kbm_mouse(&e, 0, wu, 4, t); kbm_frame(&e, t += MS(10), &f);
+        assert(f.buttons == KBM_BTN_UP);
+        kbm_frame(&e, t += MS(300), &f); e.menu_mode = 0;
+        kb(&e, 0, 0x17, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2); /* T */
+        kb(&e, 0, 0x15, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE); /* R */
+        kb(&e, 0, 0x19, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE); /* V */
+        kb(&e, 0x01, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE); /* Ctrl */
+        kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);              /* Alt */
+        kb(&e, 0, 0, 0);
+        kb(&e, 0, 0x0a, 0); kbm_frame(&e, t += MS(100), &f); assert(f.buttons == 0);              /* G tap */
+        kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+        kb(&e, 0, 0x0a, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+        kbm_frame(&e, t += MS(360), &f); assert(f.buttons == KBM_BTN_RIGHT); /* G hold */
+        kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    }
+    /* Release-all / suppress-all / disconnect discard held + mouse. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x1a, 0);
+        kbm_mouse_i32(&e, 0, 3, 400, 200, 0, MS(80000));
+        kbm_frame(&e, MS(80010), &f);
+        assert((f.buttons & (KBM_BTN_L2|KBM_BTN_R2)) == (KBM_BTN_L2|KBM_BTN_R2));
+        kbm_suppress_all(&e);
+        kbm_frame(&e, MS(80020), &f);
+        assert(f.buttons == 0 && f.lx == 128 && f.ly == 128 && f.rx == 128 && f.ry == 128);
+        kb(&e, 0, 0, 0); kbm_mouse_i32(&e, 0, 0, 0, 0, 0, MS(80030));
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(80040), &f); assert(f.ly == 1);
+        kbm_disconnect(&e, 0); kbm_frame(&e, MS(80050), &f);
+        assert(f.buttons == 0 && f.ly == 128);
+    }
+    /* int32 mouse: flick 400,200 enters engine untruncated. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        e.map.anti_jitter = 0; e.map.y_stabilize = 0;
+        kbm_mouse_i32(&e, 0, 0, 400, 200, 0, MS(90000));
+        assert(e.jitter_last_x_milli == 400000 && e.jitter_last_y_milli == 200000);
+        kbm_frame(&e, MS(90010), &f);
+        assert(f.rx > 200 && f.ry > 160);
+    }
+    /* Config migration v20 -> v21 preserves DPI/sens/ADS/Y, derives cm/360,
+     * turns known filters off, unbinds 9/F1-F5, writes new fields. */
+    {
+        static KbmConfig mc; kbm_config_defaults(&mc);
+        kbm_config_parse(&mc, "[global]\nluna_v20_migrated=1\n[profile.gta6]\n"
+                              "sens=20\nraw_sens=8\nmouse_dpi=1600\nads_pct=65\nyratio=90\n"
+                              "anti_jitter=1\ny_stabilize=35\n"
+                              "key.weapon_hand=9\nkey.mod_menu=F1\nkey.vip_freecam=F2\n"
+                              "key.vip_radio_next=F3\nkey.vip_radio_prev=F4\nkey.mod_menu_alt=F5\n");
+        KbmProfile *g = kbm_config_profile(&mc, "gta6");
+        assert(mc.luna_v21_migrated == 1);
+        assert(g->sens == 20 && g->mouse_dpi == 1600 && g->ads_pct == 65 && g->yratio == 90);
+        assert(g->raw_cm360_x10 >= 30 && g->raw_cm360_x10 <= 40); /* raw8 @1600dpi = half the cm */
+        assert(g->shift_mode == 1 && g->analog_sat_cps == 3000);
+        assert(g->anti_jitter == 0 && g->y_stabilize == 0);
+        assert(!kbm_profile_action(g, "weapon_hand")->key[0]);
+        assert(!kbm_profile_action(g, "mod_menu")->key[0]);
+        assert(!kbm_profile_action(g, "mod_menu_alt")->key[0]);
+        static char ini[65536];
+        assert(kbm_config_write(&mc, ini, sizeof(ini)) > 0);
+        assert(strstr(ini, "luna_v21_migrated=1") && strstr(ini, "raw_cm360_x10=") &&
+               strstr(ini, "shift_mode=1") && strstr(ini, "analog_sat_cps=3000"));
+        /* Deliberate v21 values survive a reload (no re-migration). */
+        static KbmConfig mc2; kbm_config_defaults(&mc2);
+        kbm_config_parse(&mc2, "[global]\nluna_v21_migrated=1\n[profile.gta6]\n"
+                               "raw_cm360_x10=285\nshift_mode=2\nanalog_sat_cps=4500\nmouse_dpi=32000\n"
+                               "anti_jitter=2\ny_stabilize=10\n");
+        KbmProfile *g2 = kbm_config_profile(&mc2, "gta6");
+        assert(g2->raw_cm360_x10 == 285 && g2->shift_mode == 2 &&
+               g2->analog_sat_cps == 4500 && g2->mouse_dpi == 32000);
+        assert(g2->anti_jitter == 2 && g2->y_stabilize == 10);
+    }
+}
+
+/* Miguel 23:00 adjustments: manual is the only WASD-trigger exception;
+ * every manual exit returns on foot latched; scroll macro never L2/R2
+ * and menu cancels it for good. */
+static void test_v21_manual_scroll(void) {
+    static KbmConfig c; kbm_config_defaults(&c);
+    KbmFrame f;
+    /* Manual vehicle: W=R2, S=L2 normally. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0);
+        assert(e.manual_layer_active && e.layer == KBM_LAYER_VEHICLE);
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(100000), &f);
+        assert(f.buttons == KBM_BTN_R2 && f.r2 == 255);
+        kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(100010), &f);
+        assert(f.buttons == KBM_BTN_L2 && f.l2 == 255);
+        /* Exit via overlay proxy: foot, held S suppressed until re-press. */
+        kbm_exit_manual(&e, "overlay_manual_exit_foot");
+        assert(!e.manual_layer_active && e.layer == KBM_LAYER_FOOT);
+        kbm_frame(&e, MS(100020), &f); assert(f.buttons == 0 && f.ly == 128);
+        kb(&e, 0, 0, 0); kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(100030), &f);
+        assert(f.ly == 255 && f.buttons == 0);
+        kb(&e, 0, 0, 0);
+    }
+    /* Each exit event: disconnect, detection-return clear, title/context. */
+    for (int ev = 0; ev < 3; ++ev) {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0);
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(110000), &f);
+        assert(f.buttons == KBM_BTN_R2);
+        kbm_mouse_i32(&e, 0, 0, 300, 100, 0, MS(110005));
+        if (ev == 0) kbm_disconnect(&e, 0);
+        else if (ev == 1) { e.manual_layer_active = 0; kbm_suppress_all(&e);
+                            kbm_set_layer_reason(&e, KBM_LAYER_FOOT, "auto_foot"); }
+        else kbm_exit_manual(&e, "title_change_foot");
+        assert(!e.manual_layer_active && e.layer == KBM_LAYER_FOOT);
+        kbm_frame(&e, MS(110010), &f);
+        assert(f.buttons == 0 && f.r2 == 0 && f.rx == 128 && f.ry == 128);
+        kb(&e, 0, 0, 0); kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(110020), &f);
+        assert(f.ly == 1 && f.buttons == 0); /* re-press = walk, never R2 */
+        kb(&e, 0, 0, 0);
+    }
+    /* Scroll macro + queue with W held: L2/R2 always 0; menu cancels. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &c, "gta6");
+        uint64_t t = MS(120000);
+        kb(&e, 0, 0x1a, 0); /* W held whole time */
+        uint8_t wd[4] = {0,0,0,(uint8_t)-1};
+        kbm_mouse(&e, 0, wd, 4, t);
+        kbm_mouse(&e, 0, wd, 4, t); /* queued second step */
+        int saw_l1 = 0, saw_left = 0;
+        for (int at = 0; at <= 500; at += 10) {
+            kbm_frame(&e, t + MS(at), &f);
+            assert(!(f.buttons & (KBM_BTN_L2|KBM_BTN_R2)) && f.l2 == 0 && f.r2 == 0);
+            if (f.buttons & KBM_BTN_L1) saw_l1 = 1;
+            if (f.buttons & KBM_BTN_LEFT) saw_left = 1;
+        }
+        assert(saw_l1 && saw_left);
+        /* Start again, open menu mid-macro: cancel, never resume. */
+        kbm_mouse(&e, 0, wd, 4, t += MS(600));
+        kbm_mouse(&e, 0, wd, 4, t);
+        kbm_frame(&e, t += MS(10), &f); assert(f.buttons & KBM_BTN_L1);
+        e.menu_mode = 1;
+        kbm_frame(&e, t += MS(10), &f);
+        assert(!(f.buttons & (KBM_BTN_L1|KBM_BTN_LEFT|KBM_BTN_RIGHT)));
+        assert(e.macro_kind == 0 && e.macro_queue == 0 && e.pending_kind == 0);
+        e.menu_mode = 0;
+        for (int at = 0; at <= 500; at += 10) {
+            kbm_frame(&e, t + MS(at), &f);
+            assert(!(f.buttons & (KBM_BTN_L1|KBM_BTN_LEFT|KBM_BTN_RIGHT|KBM_BTN_L2|KBM_BTN_R2)));
+        }
+        kb(&e, 0, 0, 0);
+        /* Aiming scroll = zoom, no weapon macro. */
+        uint8_t rmb[4] = {2,0,0,0}, m0[4] = {0,0,0,0};
+        kbm_mouse(&e, 0, rmb, 4, t += MS(600));
+        kbm_mouse(&e, 0, (uint8_t[]){2,0,0,1}, 4, t);
+        kbm_frame(&e, t += MS(10), &f);
+        assert(f.buttons == (KBM_BTN_L2|KBM_BTN_UP) && e.macro_kind == 0);
+        kbm_mouse(&e, 0, m0, 4, t);
+    }
 }
 
 int main(void) {
@@ -1510,6 +1789,8 @@ int main(void) {
     test_ds_off();
     test_netin();
     test_gta6_v16_inputs();
+    test_v21_conditions();
+    test_v21_manual_scroll();
     puts("PASS: keys, RE2R/Requiem defaults, combos, wheel, rate-independent mouse, capture, config INI/JSON, title DB + auto profile, vehicle layers, PS5 menu profile, stick shaping + dead-zone finder, HID parser, custom profiles import/export, Xbox pads, two keyboard/mouse devices, Logitech wheel, settings folder move, non-boot mouse/keyboard reports, DualSense off tracker, LAN keyboard/mouse protocol");
     return 0;
 }

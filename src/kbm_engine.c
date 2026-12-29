@@ -4,11 +4,15 @@
 #include <string.h>
 
 static int clampi(int n, int lo, int hi) { return n < lo ? lo : (n > hi ? hi : n); }
+static void set_layer_reason_except(KbmEngine *e, int layer, const char *reason, uint8_t except_code);
 
 void kbm_mapping_defaults(KbmMapping *m) {
     memset(m, 0, sizeof(*m));
     m->sens = 8;
     m->raw_sens = 8;
+    m->raw_cm360_x10 = 71;  /* legacy raw_sens 8 at 800 DPI, preserved feel */
+    m->shift_mode = 1;      /* click L3 (v20 intent, without the 100 ms cut bug) */
+    m->analog_sat_cps = 3000;
     m->mouse_dpi = 800;
     m->yratio = 100;
     m->smooth_ms = 16;
@@ -89,18 +93,31 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
     }
     if (!was && e->map.has_layers && !e->pointer_mode && !e->menu_mode) {
         uint64_t m = layer_table(e)[code];
-        if (e->auto_layer) {
-            /* B is point/gesture on foot, mode-cycle in vehicles; when
-             * the game says in-vehicle but layer is foot (wheelchair),
-             * B must still cycle back to vehicle. */
+        if (e->map.end_manual_only) {
+            if (code == 0x4d /* END */ && !e->auto_layer) {
+                /* v21 GTA VI manual layer key: END has no game action.
+                 * Only when vehicle detection is unavailable; with live
+                 * detection the game decides. F never switches layer
+                 * (Triangle only), B never switches on foot. */
+                set_layer_reason_except(e, next_mode(e), "manual_end", code);
+                e->manual_layer_active = e->layer != KBM_LAYER_FOOT;
+            } else if (e->auto_layer && e->in_vehicle &&
+                       ((m & KBM_OUT_MODE_CYCLE) ||
+                        (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE))) {
+                set_layer_reason_except(e, next_mode(e), "manual_b_in_vehicle", code);
+            }
+            /* No detection: layer stays where END put it; doubt = foot
+             * is enforced by the bridge when detection is lost. */
+        } else if (e->auto_layer) {
             if (((m & KBM_OUT_MODE_CYCLE) ||
-                 (e->map.has_layers && (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE))) && e->in_vehicle)
-                kbm_set_layer_reason(e, next_mode(e), "manual_b_in_vehicle");
-        } else if (m & KBM_OUT_MODE_TOGGLE)
-            kbm_set_layer_reason(e, e->layer == KBM_LAYER_FOOT ? KBM_LAYER_VEHICLE : KBM_LAYER_FOOT,
-                                 "manual_f_no_detection");
-        else if (m & KBM_OUT_MODE_CYCLE)
-            kbm_set_layer_reason(e, next_mode(e), "manual_b_no_detection");
+                 (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE)) && e->in_vehicle)
+                set_layer_reason_except(e, next_mode(e), "manual_b_in_vehicle", code);
+        } else if (m & KBM_OUT_MODE_TOGGLE) {
+            set_layer_reason_except(e, e->layer == KBM_LAYER_FOOT ? KBM_LAYER_VEHICLE : KBM_LAYER_FOOT,
+                                    "mode_toggle", code);
+        } else if (m & KBM_OUT_MODE_CYCLE) {
+            set_layer_reason_except(e, next_mode(e), "mode_cycle", code);
+        }
     }
     if (!was && !e->pointer_mode && !e->map.mouse_dpad) {
         uint64_t m = layer_table(e)[code];
@@ -108,13 +125,16 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         if (m & KBM_OUT_WEAPON_NEXT) macro_trigger(e, 2, 0, 0, code);
         for (int i = 0; i < 8; ++i)
             if (m & (KBM_OUT_SLOT_1 << i)) macro_trigger(e, 3, i + 1, 0, code);
-        if (m & KBM_OUT_HOLD_SOCIAL) macro_trigger(e, 5, 0, KBM_BTN_L2, code);
+        /* v21: HOLD_SOCIAL (old E macro L1->Triangle->Cross->L2) and
+         * PULSE_L1 (old vehicle RMB, guarded/sheathed weapon) are legacy
+         * bits and deliberately trigger nothing. */
+        if (m & KBM_OUT_HOLD_DPAD_RIGHT) macro_trigger(e, 8, 0, KBM_BTN_RIGHT, code);
+        else if (m & KBM_OUT_HOLD_DPAD_UP) macro_trigger(e, 8, 0, KBM_BTN_UP, code);
         else if (m & KBM_OUT_HOLD_TOUCHPAD) macro_trigger(e, 4, 0, KBM_BTN_TOUCH, code);
         else if (m & KBM_OUT_HOLD_DPAD_LEFT) macro_trigger(e, 4, 0, KBM_BTN_LEFT, code);
         else if (m & KBM_OUT_HOLD_DPAD_DOWN) macro_trigger(e, 4, 0, KBM_BTN_DOWN, code);
         else if (m & KBM_OUT_HOLD_L1_R1) macro_trigger(e, 4, 0, KBM_BTN_L1|KBM_BTN_R1, code);
         else if (m & KBM_OUT_CAMERA_MACRO) macro_trigger(e, 7, 0, KBM_BTN_DOWN|KBM_BTN_SQUARE, code);
-        else if (m & KBM_OUT_PULSE_L1) macro_trigger(e, 6, 0, KBM_BTN_L1, code);
     }
     if (code == KBM_KEY_MOUSE2 && e->map.ads_scroll_zoom && (!was || !now_down)) { e->wheel_steps_up = e->wheel_steps_down = 0; e->zoom_queue = 0; e->zoom_next_ns = 0; }
     if (!was && code == KBM_KEY_MOUSE2 && e->map.ads_scroll_zoom) {
@@ -130,13 +150,29 @@ void kbm_calib_start(KbmEngine *e, uint64_t t_ns) {
     e->calib_start = t_ns;
 }
 
-void kbm_set_layer_reason(KbmEngine *e, int layer, const char *reason) {
+static void set_layer_reason_except(KbmEngine *e, int layer, const char *reason, uint8_t except_code) {
     int ok = e->map.has_layers && layer != KBM_LAYER_FOOT && layer != KBM_LAYER_BOTH &&
              layer >= 0 && layer <= KBM_LAYER_AIR && (e->map.layers & KBM_LAYER_BIT(layer));
     int want = ok ? layer : KBM_LAYER_FOOT;
-    if (want != e->layer) { ++e->layer_seq; e->macro_kind = 0; e->macro_queue = 0; e->pending_kind = 0; }
+    if (want != e->layer) {
+        ++e->layer_seq;
+        /* v21 output latched at press: anything held across a context
+         * change is suppressed until released and pressed again, so a
+         * held W can never become R2 if detection flips wrongly, and
+         * accumulated mouse motion is discarded. The key that caused a
+         * deliberate mode switch is excepted so its own button (F =
+         * Triangle in generic profiles) still reaches the game. */
+        kbm_suppress_all(e);
+        if (except_code) e->suppress[except_code] = 0;
+    }
+    if (!(reason && !strcmp(reason, "manual_end")) &&
+        !(want == e->layer && reason && !strcmp(reason, "set_layer")))
+        e->manual_layer_active = 0;
     e->layer = want;
     e->layer_reason = reason ? reason : "unknown";
+}
+void kbm_set_layer_reason(KbmEngine *e, int layer, const char *reason) {
+    set_layer_reason_except(e, layer, reason, 0);
 }
 void kbm_set_layer(KbmEngine *e, int layer) { kbm_set_layer_reason(e, layer, "set_layer"); }
 
@@ -172,18 +208,17 @@ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
     return 1;
 }
 
-int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns) {
-    if (!r || n < 3 || owner < 0) return 0;
+int kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns) {
+    if (owner < 0) return 0;
     if (e->mouse_owner >= 0 && e->mouse_owner != owner) {
-        int any = (r[0] & 0x1f) || r[1] || r[2] || (n >= 4 && r[3]);
-        if (!any || !mouse_idle(e)) return 0;             /* idle report, or a button held on the other mouse */
+        int any = (buttons & 0x1f) || dx || dy || wheel;
+        if (!any || !mouse_idle(e)) return 0;
     }
     e->mouse_owner = owner;
     for (int b = 0; b < 5; ++b) {
-        int d = (r[0] >> b) & 1;
+        int d = (buttons >> b) & 1;
         if (d != e->down[KBM_KEY_MOUSE1 + b]) press_edge(e, (uint8_t)(KBM_KEY_MOUSE1 + b), d);
     }
-    int dx = (int8_t)r[1], dy = (int8_t)r[2];
     if ((dx || dy) && e->map.mouse_dpad && !e->pointer_mode) {
         e->dpad_ax += dx; e->dpad_ay += dy;
         e->dpad_last_move = t_ns;
@@ -191,7 +226,7 @@ int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns
     {
         int fx_milli, fy_milli;
         if (e->pointer_mode || e->map.mouse_dpad) {
-            fx_milli = dx * 1000; fy_milli = dy * 1000; /* cursor/menu: raw */
+            fx_milli = dx * 1000; fy_milli = dy * 1000;
             e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
             e->jitter.stab_held_y_milli = 0;
             e->jitter.prev_x_milli = e->jitter.prev_y_milli = 0;
@@ -216,12 +251,12 @@ int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns
             if (e->ring_n < KBM_MOUSE_RING) ++e->ring_n;
         }
     }
-    if (n >= 4 && r[3]) {
+    if (wheel) {
         uint64_t until = t_ns + (uint64_t)e->map.wheel_ms * 1000000ull;
-        int8_t w = (int8_t)r[3];
+        int32_t w = wheel > 8 ? 8 : wheel < -8 ? -8 : wheel;
         if (w > 0) { e->wheel_down_until = 0; e->wheel_up_until = until; e->wheel_steps_up += w; if (e->wheel_steps_up > 8) e->wheel_steps_up = 8; }
         else { e->wheel_up_until = 0; e->wheel_down_until = until; e->wheel_steps_down += -w; if (e->wheel_steps_down > 8) e->wheel_steps_down = 8; }
-        if (e->capture_armed) {   /* wheel can be captured too */
+        if (e->capture_armed) {
             e->capture_armed = 0;
             e->captured = w > 0 ? KBM_KEY_WHEEL_UP : KBM_KEY_WHEEL_DOWN;
             if (w > 0) { e->wheel_up_until = 0; e->wheel_steps_up = 0; }
@@ -231,16 +266,28 @@ int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns
     return 1;
 }
 
+int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns) {
+    if (!r || n < 3) return 0;
+    return kbm_mouse_i32(e, owner, r[0], (int8_t)r[1], (int8_t)r[2],
+                         n >= 4 ? (int8_t)r[3] : 0, t_ns);
+}
+
 void kbm_disconnect(KbmEngine *e, int owner) {
+    int touched = 0;
     if (e->keyboard_owner == owner) {
-        e->keyboard_owner = -1;
+        e->keyboard_owner = -1; touched = 1;
         for (int c = 0x04; c <= 0xE7; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
     }
     if (e->mouse_owner == owner) {
-        e->mouse_owner = -1;
+        e->mouse_owner = -1; touched = 1;
         for (int c = KBM_KEY_MOUSE1; c <= KBM_KEY_MOUSE5; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
-        e->ring_n = 0;
-        e->wheel_up_until = e->wheel_down_until = 0; e->wheel_steps_up = e->wheel_steps_down = 0; e->zoom_queue = 0;
+    }
+    /* v21: disconnect discards every accumulated motion/macro/queue
+     * and exits manual vehicle layer back on foot. */
+    if (touched) {
+        e->manual_layer_active = 0;
+        if (e->layer != KBM_LAYER_FOOT) kbm_set_layer_reason(e, KBM_LAYER_FOOT, "disconnect_foot");
+        kbm_reset_motion(e);
     }
 }
 
@@ -252,7 +299,36 @@ void kbm_release_all(KbmEngine *e) {
     memset(e->suppress, 0, sizeof(e->suppress));
     e->capture_armed = 0;
     e->calib_active = 0;
+    e->manual_layer_active = 0;
     kbm_reset_motion(e);
+}
+
+void kbm_suppress_all(KbmEngine *e) {
+    if (!e) return;
+    for (int c = 0; c < 256; ++c) if (e->down[c]) e->suppress[c] = 1;
+    kbm_reset_motion(e);
+}
+
+void kbm_cancel_weapon_macro(KbmEngine *e) {
+    if (!e) return;
+    if (e->macro_kind >= 1 && e->macro_kind <= 3) {
+        e->macro_kind = 0; e->macro_start_ns = 0; e->macro_button = 0; e->macro_code = 0;
+    }
+    if (e->pending_kind >= 1 && e->pending_kind <= 3) {
+        e->pending_kind = 0; e->pending_button = 0; e->pending_code = 0;
+    }
+    e->macro_queue = 0;
+    e->wheel_steps_up = e->wheel_steps_down = 0;
+    e->zoom_queue = 0; e->zoom_next_ns = 0;
+}
+
+void kbm_exit_manual(KbmEngine *e, const char *reason) {
+    if (!e) return;
+    int was = e->manual_layer_active;
+    e->manual_layer_active = 0;
+    if (was || e->layer != KBM_LAYER_FOOT)
+        kbm_set_layer_reason(e, KBM_LAYER_FOOT, reason ? reason : "manual_exit_foot");
+    kbm_suppress_all(e);
 }
 
 void kbm_reset_motion(KbmEngine *e) {
@@ -267,8 +343,12 @@ void kbm_reset_motion(KbmEngine *e) {
     e->jitter.prev_sign_x = e->jitter.prev_sign_y = 0;
     e->jitter.last_move_ns = e->jitter.last_y_ns = 0;
     e->wheel_up_until = e->wheel_down_until = 0;
-    e->macro_kind = 0; e->macro_start_ns = 0; e->macro_queue = 0;
-    e->pending_kind = 0; e->wheel_steps_up = e->wheel_steps_down = 0;
+    e->macro_kind = 0; e->macro_start_ns = 0; e->macro_queue = 0; e->macro_button = 0; e->macro_code = 0;
+    e->pending_kind = 0; e->pending_button = 0; e->pending_code = 0;
+    e->wheel_steps_up = e->wheel_steps_down = 0;
+    e->zoom_queue = 0; e->zoom_next_ns = 0;
+    e->run_active = 0; e->run_start_ns = 0;
+    e->jitter_last_x_milli = e->jitter_last_y_milli = 0;
     e->wheel_seen_up_until = e->wheel_seen_down_until = 0;
 }
 
@@ -276,17 +356,6 @@ int kbm_is_down(const KbmEngine *e, uint8_t code) { return e->down[code] && !e->
 void kbm_capture_arm(KbmEngine *e) { e->capture_armed = 1; e->captured = -1; }
 void kbm_capture_cancel(KbmEngine *e) { e->capture_armed = 0; }
 
-/* stick units (-127..127) from a velocity in counts/ms.
- * sens_pct = sensitivity * 100 (so ADS multipliers keep precision). */
-static long isqrt(long v) {
-    long r = 0, b = 1L << 30;
-    while (b > v) b >>= 2;
-    while (b) {
-        if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1;
-        b >>= 2;
-    }
-    return r;
-}
 
 /* Right stick from raw (unclamped) stick units. Radial, like a real stick:
  * the direction is kept, the length is saturated at 127, optionally boosted
@@ -306,7 +375,9 @@ static void shape_stick_milli(long sx_milli, long sy_milli, int dz, int curve, i
     if (mag < 1) mag = 1;
     long m = mag > 127000 ? 127000 : mag;
     long xn = m * 1024 / 127000;
-    if (curve) xn += (isqrt(xn * 1024) - xn) * curve / 100;
+    /* v21 convex curve (was concave sqrt boost that made the centre
+     * nervous and crushed the rest): blend toward xn^2/1024. */
+    if (curve) xn += (xn * xn / 1024 - xn) * curve / 100;
     long out_milli = (long)dz * 1000 + xn * (127 - dz) * 1000 / 1024;
     if (out_milli > 127000) out_milli = 127000;
     *ox = (int)(sx_milli * out_milli / mag);
@@ -382,19 +453,24 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         if (ptr && is_mouse_code(c)) continue;   /* pointer mode owns the mouse */
         mask |= tab[c];
     }
-    /* v18 run: GTA run/sprint may need Cross held or mashed, and L3
-     * alone did not run for Miguel.  Holding Shift (RUN_PULSE) while a
-     * movement direction is held pulses Cross 90 ms on / 90 ms off on
-     * top of L3; stationary Shift never jumps, releasing Shift or the
-     * direction stops the pulses immediately.  Stamina stays the
-     * game's business. */
-    /* v20: Shift = L3 click hypothesis, no Cross jump/vault. */
+    /* v21 Shift, three modes switchable without recompiling
+     * (profile shift_mode): 0 = hold L3 while Shift is held;
+     * 1 = one 120 ms L3 click on press; 2 = two L3 clicks on press
+     * (120 on / 80 off / 120 on) for sprint. No Cross, so stationary
+     * Shift never jumps. The v20 bug cut L3 at 100 ms in every mode. */
     if (!ptr && (mask & KBM_OUT_RUN_PULSE)) {
-        if (!e->run_pulse_until) e->run_pulse_until = t_ns + 100000000ull;
-        if (t_ns > e->run_pulse_until) mask &= ~KBM_BTN_L3;
-    } else e->run_pulse_until = 0;
-    if (!ptr && e->layer != KBM_LAYER_FOOT && e->down[KBM_KEY_MOUSE1] && e->down[KBM_KEY_MOUSE2])
-        mask |= KBM_BTN_L1; /* drive-by hold */
+        if (!e->run_active) { e->run_active = 1; e->run_start_ns = t_ns; }
+        uint64_t age_ms = t_ns >= e->run_start_ns ? (t_ns - e->run_start_ns) / 1000000ull : 0;
+        int mode = e->map.shift_mode;
+        if (mode == 1) { if (age_ms >= 120) mask &= ~KBM_BTN_L3; }
+        else if (mode == 2) {
+            if (!((age_ms < 120) || (age_ms >= 200 && age_ms < 320))) mask &= ~KBM_BTN_L3;
+        }
+        /* mode 0 and any unknown value: hold (safe, documented) */
+    } else { e->run_active = 0; e->run_start_ns = 0; }
+    /* v21: LMB+RMB in a vehicle no longer holds L1 (that opened the
+     * loadout, guarded/sheathed the weapon and disabled raw aim).
+     * LMB alone is R1 drive-by fire in the profile. */
     if (ptr) {
         if (e->down[KBM_KEY_MOUSE1] && !e->suppress[KBM_KEY_MOUSE1]) mask |= KBM_BTN_CROSS;   /* click */
         if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2]) mask |= KBM_BTN_CIRCLE;  /* back  */
@@ -412,8 +488,13 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
              * never weapon macros. */
             if (e->wheel_up_until > t_ns) mask |= KBM_BTN_UP;
             if (e->wheel_down_until > t_ns) mask |= KBM_BTN_DOWN;
-            e->wheel_steps_up = e->wheel_steps_down = 0;
-            e->macro_kind = 0; e->macro_queue = 0; e->pending_kind = 0;
+            /* v21: opening map/menu CANCELS weapon macro+queue for
+             * good (never pauses/resumes), releasing L1/D-pad. */
+            kbm_cancel_weapon_macro(e);
+            if (e->macro_kind == 4 || e->macro_kind == 7 || e->macro_kind == 8) {
+                e->macro_kind = 0; e->macro_start_ns = 0; e->macro_button = 0; e->macro_code = 0;
+            }
+            if (e->pending_kind) { e->pending_kind = 0; e->pending_button = 0; e->pending_code = 0; }
         } else if (aiming) {
             if (e->macro_kind >= 1 && e->macro_kind <= 3) e->macro_kind = 0;
             e->macro_queue = 0;
@@ -508,47 +589,30 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
             else e->macro_kind = 0;
             if (e->macro_kind) macro_active = 1;
         } else if (e->macro_kind == 4) {
-            int experimental = e->macro_code == 0x0c || e->macro_code == 0x1c || e->macro_code == 0x18;
-            if (experimental && age_ms < 300) {
-                if (e->macro_code && e->down[e->macro_code]) macro_active = 1;
-                else e->macro_kind = 0;
-            }
-            else if (age_ms < 650 || (e->macro_code && e->down[e->macro_code])) {
+            /* v21: no secret 300 ms gate by scancode (I/Y/U/Mouse5 taps
+             * did nothing). Hold-menus send immediately and stay for at
+             * least 650 ms or while the key is held. */
+            if (age_ms < 650 || (e->macro_code && e->down[e->macro_code])) {
                 mask |= e->macro_button; macro_active = 1;
             } else e->macro_kind = 0;
-        } else if (e->macro_kind == 5) {
-            /* v20 E pickup invariant (Miguel: rifle prompt was L1 and
-             * E did nothing; other prompts are Triangle/X): tap E
-             * pulses L1+Cross with Triangle for 160 ms so one logical
-             * interact key covers L1/Triangle/X prompts.  WASD stays
-             * left-stick throughout.  Holding E past 650 ms becomes
-             * touchpad Talk only, primaries dropped. */
-            if (age_ms < 70 || (age_ms >= 140 && age_ms < 650)) mask &= ~KBM_BTN_TRIANGLE;
-            if (age_ms < 70) mask |= KBM_BTN_L1;
-            else if (age_ms < 140) mask |= KBM_BTN_TRIANGLE;
-            else if (age_ms < 210) mask |= KBM_BTN_CROSS;
-            if (e->macro_code && e->down[e->macro_code]) {
-                if (age_ms >= 650) {
-                    uint64_t primary = tab[e->macro_code] &
-                        (KBM_BTN_TRIANGLE | KBM_BTN_CROSS | KBM_BTN_L1);
-                    for (int c = 0; c < 256; ++c)
-                        if (c != e->macro_code && e->down[c] && !e->suppress[c])
-                            primary &= ~tab[c];
-                    mask &= ~primary;
-                    mask |= e->macro_button;
-                }
-                macro_active = 1;
-            } else if (age_ms >= 210) e->macro_kind = 0;
-            else macro_active = 1;
-        } else if (e->macro_kind == 6) {
-            if (age_ms < 80) { mask |= e->macro_button; macro_active = 1; } else e->macro_kind = 0;
-        } else if (e->macro_kind == 7) {
-            if (age_ms < 300) {
-                if (e->macro_code && e->down[e->macro_code]) macro_active = 1;
+        } else if (e->macro_kind == 8) {
+            /* Delayed hold (G partner/detonate, vehicle T talk): a tap
+             * sends nothing; only a real hold >=350 ms sends the button,
+             * and it follows the key after that. */
+            if (age_ms < 350) {
+                if (e->macro_code && e->down[e->macro_code] && !e->suppress[e->macro_code]) macro_active = 1;
                 else e->macro_kind = 0;
-            } else if (age_ms < 650) { mask |= KBM_BTN_DOWN; if (age_ms >= 380 && age_ms < 460) mask |= KBM_BTN_SQUARE; macro_active = 1; }
-            else e->macro_kind = 0;
-        } else e->macro_kind = 0;
+            } else if (e->macro_code && e->down[e->macro_code] && !e->suppress[e->macro_code]) {
+                mask |= e->macro_button; macro_active = 1;
+            } else e->macro_kind = 0;
+        } else if (e->macro_kind == 7) {
+            /* Camera macro, no 300 ms gate: D-pad down + Square tap. */
+            if (age_ms < 240) {
+                mask |= KBM_BTN_DOWN;
+                if (age_ms >= 80 && age_ms < 160) mask |= KBM_BTN_SQUARE;
+                macro_active = 1;
+            } else e->macro_kind = 0;
+        } else e->macro_kind = 0; /* legacy kinds 5/6 never trigger in v21 */
     }
     (void)macro_active;
 
@@ -573,16 +637,24 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
      * constant-rate velocity (and feel) unchanged; raw aim bypasses
      * this path entirely. */
     int win = clampi(e->map.smooth_ms, 4, 60);
-    int W = win * 2 < 24 ? 24 : win * 2 > 48 ? 48 : win * 2;
+    int W = win * 2 < 16 ? 16 : win * 2 > 48 ? 48 : win * 2;
     uint64_t win_ns = (uint64_t)W * 1000000ull;
+    /* v21 triangular weighting: recent reports weigh more, so stopping
+     * the hand decays instead of leaving a 24-48 ms boxcar tail, and
+     * 125 Hz reports do not ripple in/out of a hard window edge.
+     * Constant-rate velocity is unchanged (weights integrate to W/2). */
     long sx = 0, sy = 0;
     for (unsigned k = 0; k < e->ring_n; ++k) {
         unsigned i = (e->ring_head + KBM_MOUSE_RING - 1 - k) % KBM_MOUSE_RING;
-        if (e->ring[i].t + win_ns <= t_ns) break;      /* older than window */
+        if (e->ring[i].t + win_ns <= t_ns) break;
         if (e->ring[i].t > t_ns) continue;
-        sx += e->ring[i].dx_milli; sy += e->ring[i].dy_milli;
+        long age_ms = (long)((t_ns - e->ring[i].t) / 1000000ull);
+        long wgt = 1000 - age_ms * 1000 / W;   /* 1000..0 */
+        if (wgt < 0) wgt = 0;
+        sx += (long)e->ring[i].dx_milli * wgt / 1000;
+        sy += (long)e->ring[i].dy_milli * wgt / 1000;
     }
-    long vx = sx / W, vy = sy / W;   /* milli-counts in window -> counts/ms * 1000 */
+    long vx = sx * 2 / W, vy = sy * 2 / W;   /* counts/s (milli-counts per ms) */
 
     if (ptr) {
         /* PS5 browser: left stick moves the cursor, right stick scrolls.
@@ -619,14 +691,23 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     }
 
     long sens_pct = (long)clampi(e->map.sens, 1, 50) * 100;
-    if (o->buttons & KBM_BTN_L2)                       /* aiming (ADS) */
+    /* v21 ADS only from the physical RMB in an aim context, never from
+     * any L2 (T talk, S brake in a car, macros). */
+    if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
+        (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2))
         sens_pct = sens_pct * clampi(e->map.ads_pct, 25, 400) / 100;
     int dz = clampi(e->map.deadzone, 0, 90);
     /* Keep milli-stick precision through Y scaling and radial shaping.
      * Truncating X/Y to whole stick units first made slow diagonal mouse
      * movement stair-step and lose the smaller axis. */
-    long stx = vx * sens_pct * 16 / 100;
-    long sty = vy * sens_pct * 16 / 100 * clampi(e->map.yratio, 25, 400) / 100;
+    /* v21 analog fallback saturation is explicit and configurable:
+     * at sens 16 the stick reaches full deflection at analog_sat_cps
+     * counts/s (default 3000, ~9.5 cm/s at 800 DPI) instead of the old
+     * ~500 counts/s wall. Higher sens saturates proportionally sooner.
+     * This is still velocity-based analog, never 1:1. */
+    long sat_cps = clampi(e->map.analog_sat_cps ? e->map.analog_sat_cps : 3000, 500, 12000);
+    long stx = vx * 127000 / sat_cps * sens_pct / 1600;
+    long sty = vy * 127000 / sat_cps * sens_pct / 1600 * clampi(e->map.yratio, 25, 400) / 100;
     int rx_milli, ry_milli;
     shape_stick_milli(stx, sty, dz, clampi(e->map.curve, 0, 100), &rx_milli, &ry_milli);
     if (e->map.invert_y) ry_milli = -ry_milli;

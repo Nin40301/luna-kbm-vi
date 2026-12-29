@@ -564,19 +564,20 @@ void gta6_info(Gta6Info *o) {
     pthread_mutex_unlock(&g_lock6);
 }
 
-void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_pct, int invert_y, int l2_held) {
-    if (!dx_milli && !dy_milli) return;
-    pthread_mutex_lock(&g_lock6);
-    if (!g_hooked || !g_enabled_val) { pthread_mutex_unlock(&g_lock6); return; }
-    g_last_mouse_ns = mono();
-    if (sens < 1) sens = 1; else if (sens > 50) sens = 50;
+static void feed_rad_locked(int dx_milli, int dy_milli, double rad_per_count,
+                            int yratio, int ads_pct, int invert_y, int ads_active) {
     if (yratio < 25) yratio = 25; else if (yratio > 400) yratio = 400;
     if (ads_pct < 25) ads_pct = 25; else if (ads_pct > 400) ads_pct = 400;
-    double rx = SENS_SCALE * sens * (l2_held ? ads_pct / 100.0 : 1.0);
+    double rx = rad_per_count * (ads_active ? ads_pct / 100.0 : 1.0);
     double ry = rx * yratio / 100.0;
     g_acc_yaw -= dx_milli / 1000.0 * rx;
     g_acc_pitch += (invert_y ? dy_milli : -dy_milli) / 1000.0 * ry;
-    if (fabs(g_acc_yaw) > 1000.0 || fabs(g_acc_pitch) > 1000.0) {   /* keep float precision: resync at 0 */
+    if (fabs(g_acc_yaw) > 1000.0 || fabs(g_acc_pitch) > 1000.0) {
+        /* v21 reset order: bump reset_req FIRST. The cave then syncs
+         * prev=current and applies no delta; only then zero the
+         * accumulator. The old order (zero, then reset) let a game
+         * frame between the writes apply ~1000 rad of spin. */
+        bump_reset_locked();
         float z[2] = {0.0f, 0.0f};
         g_acc_yaw = g_acc_pitch = 0.0;
         state_rw(0x08, z, sizeof(z), 1);
@@ -585,6 +586,32 @@ void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_p
         float pair[2] = {(float)g_acc_yaw, (float)g_acc_pitch};
         state_rw(0x08, pair, sizeof(pair), 1);
     }
+}
+
+void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_pct, int invert_y, int l2_held) {
+    if (!dx_milli && !dy_milli) return;
+    pthread_mutex_lock(&g_lock6);
+    if (!g_hooked || !g_enabled_val) { pthread_mutex_unlock(&g_lock6); return; }
+    g_last_mouse_ns = mono();
+    if (sens < 1) sens = 1; else if (sens > 50) sens = 50;
+    feed_rad_locked(dx_milli, dy_milli, SENS_SCALE * sens, yratio, ads_pct, invert_y, l2_held);
+    pthread_mutex_unlock(&g_lock6);
+}
+
+void gta6_feed_cm360(int dx_milli, int dy_milli, int cm360_x10, int dpi,
+                     int yratio, int ads_pct, int invert_y, int ads_active) {
+    if (!dx_milli && !dy_milli) return;
+    pthread_mutex_lock(&g_lock6);
+    if (!g_hooked || !g_enabled_val) { pthread_mutex_unlock(&g_lock6); return; }
+    g_last_mouse_ns = mono();
+    double rad;
+    if (cm360_x10 >= 10 && cm360_x10 <= 1000 && dpi >= 100 && dpi <= 32000) {
+        /* rad/count = 2pi / counts-per-360; counts = cm/2.54 * dpi */
+        rad = 6.283185307179586 / ((cm360_x10 / 10.0 / 2.54) * dpi);
+    } else {
+        rad = SENS_SCALE * 8;   /* legacy fallback, documented */
+    }
+    feed_rad_locked(dx_milli, dy_milli, rad, yratio, ads_pct, invert_y, ads_active);
     pthread_mutex_unlock(&g_lock6);
 }
 
@@ -610,6 +637,7 @@ int  gta6_set_wanted(int want) { (void)want; return 0; }
 void gta6_info(Gta6Info *o) { o->state = g_fake_state; o->in_vehicle = -1; o->in_menu = -1; o->vehicle_class = 0; o->learned_layer = -1; }
 void gta6_feed(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
 void gta6_feed_milli(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
+void gta6_feed_cm360(int dx, int dy, int c, int d, int y, int a, int i, int l) { (void)dx; (void)dy; (void)c; (void)d; (void)y; (void)a; (void)i; (void)l; }
 void gta6_shutdown(void) {}
 void gta6_note_input(int r2, int l2, int lx, int g) { (void)r2; (void)l2; (void)lx; (void)g; }
 static int g_fake_scan;

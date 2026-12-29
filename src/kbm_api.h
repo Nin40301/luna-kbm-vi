@@ -85,6 +85,11 @@ typedef struct {
     char layer_reason[40];  /* why layer last changed */
     unsigned layer_seq;
     int auto_layer;         /* vehicle detection driving the layer */
+    int manual_layer;       /* v21: END/web manual vehicle layer explicitly on */
+    char detection_mode[16];/* automatic|manual|unknown */
+    int gta6_in_menu;       /* -1 unknown, 0 gameplay, 1 menu/map */
+    int gta6_learned_layer; /* learned layer for class, -1 none */
+    int gta6_read_age_ms;   /* age of last detection sample, -1 unknown */
     int move_x, move_y;     /* left stick -127..127 (W = move_y<0, S = >0) */
     int lx, ly, rx, ry;     /* raw stick bytes 0..255 */
     unsigned buttons;       /* DualSense button mask */

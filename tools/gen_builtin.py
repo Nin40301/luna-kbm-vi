@@ -28,7 +28,7 @@ BTN = {"L3": 0x2, "R3": 0x4, "OPTIONS": 0x8, "DPAD_UP": 0x10, "DPAD_RIGHT": 0x20
        "WEAPON_PREV": 1 << 38, "WEAPON_NEXT": 1 << 39,
        "SLOT_1": 1 << 40, "SLOT_2": 1 << 41, "SLOT_3": 1 << 42, "SLOT_4": 1 << 43,
        "SLOT_5": 1 << 44, "SLOT_6": 1 << 45, "SLOT_7": 1 << 46, "SLOT_8": 1 << 47,
-       "HOLD_TOUCHPAD": 1 << 48, "HOLD_DPAD_LEFT": 1 << 49, "HOLD_SOCIAL": 1 << 50, "HOLD_DPAD_DOWN": 1 << 52, "HOLD_L1_R1": 1 << 53, "CAMERA_MACRO": 1 << 54, "PULSE_L1": 1 << 55,
+       "HOLD_TOUCHPAD": 1 << 48, "HOLD_DPAD_LEFT": 1 << 49, "HOLD_SOCIAL": 1 << 50, "HOLD_DPAD_DOWN": 1 << 52, "HOLD_L1_R1": 1 << 53, "CAMERA_MACRO": 1 << 54, "PULSE_L1": 1 << 55, "HOLD_DPAD_RIGHT": 1 << 56, "HOLD_DPAD_UP": 1 << 57,
        "RUN_PULSE": 1 << 51, "NONE": 0}
 RESERVED = {"F8", "F9", "F10", "F11", "F12"}
 
@@ -168,7 +168,7 @@ def load_profile(path, kind):
     if mouse is None:
         die(f"{path}: mouse must be camera or dpad")
     return {"id": pid, "name": name, "kind": kind, "mouse": mouse, "template": d.get("template", "generic"), "conf": conf,
-            "ads": max(25, min(400, ads)), "sens": opt("sens",1,50), "raw_sens": opt("raw_sens",1,50),
+            "ads": max(25, min(400, ads)), "sens": opt("sens",1,50), "raw_sens": opt("raw_sens",1,50), "raw_cm360_x10": opt("raw_cm360_x10",50,1000), "shift_mode": opt("shift_mode",0,2), "analog_sat_cps": opt("analog_sat_cps",500,12000),
             "mouse_dpi": opt("mouse_dpi",100,32000), "smooth_ms": opt("smooth_ms",4,60),
             "deadzone": opt("deadzone",0,90), "curve": opt("curve",0,100), "anti_jitter": opt("anti_jitter",0,2), "y_stabilize": opt("y_stabilize",0,100), "native": bool(d.get("native_kbm_ps5") is True), "actions": out,
             "notes": (d.get("notes") or "")[:700], "sources": d.get("sources") or [],
@@ -277,7 +277,7 @@ typedef struct {{
     uint8_t confidence;  /* 3 high, 2 medium, 1 low, 0 n/a */
     uint8_t native;      /* PS5 version supports KB+M natively */
     int16_t ads_pct, sens, raw_sens, smooth_ms, deadzone, curve, anti_jitter, y_stabilize;
-    int32_t mouse_dpi;
+    int32_t mouse_dpi, raw_cm360_x10, shift_mode, analog_sat_cps;
     int n;
     const KbmBuiltinAction *a;
 }} KbmBuiltinProfile;
@@ -302,7 +302,7 @@ extern const char KBM_CONCEPT_NAMES[];
     out.append("const KbmBuiltinProfile KBM_BUILTIN[KBM_BUILTIN_COUNT] = {")
     for i, p in enumerate(allp):
         out.append(f"  {{{c_str(p['id'])}, {c_str(p['name'])}, {c_str(I18N['names'].get(p['name'], p['name']))}, {c_str(p['template'])}, {c_str(p['notes'])}, {c_str(p['tips'])}, {c_str(p['tips_en'])}, "
-                   f"{p['kind']}, {p['mouse']}, {p['conf']}, {int(p['native'])}, {p['ads']}, {p['sens']}, {p['raw_sens']}, {p['smooth_ms']}, {p['deadzone']}, {p['curve']}, {p['anti_jitter']}, {p['y_stabilize']}, {p['mouse_dpi']}, {len(p['actions'])}, A{i}}},")
+                   f"{p['kind']}, {p['mouse']}, {p['conf']}, {int(p['native'])}, {p['ads']}, {p['sens']}, {p['raw_sens']}, {p['smooth_ms']}, {p['deadzone']}, {p['curve']}, {p['anti_jitter']}, {p['y_stabilize']}, {p['mouse_dpi']}, {p['raw_cm360_x10']}, {p['shift_mode']}, {p['analog_sat_cps']}, {len(p['actions'])}, A{i}}},")
     out.append("};")
     blob, offs = bytearray(), []
     for disp, _, _ in concepts:
