@@ -812,7 +812,10 @@
   "Radio propia anterior (sin tecla)": "Custom radio previous (unbound)",
   "Radio propia siguiente (sin tecla)": "Custom radio next (unbound)",
   "Subir/bajar vehículo △ (F)": "Enter/exit vehicle △ (F)",
-  "Explosivos/compañero (mantener G)": "Explosives/partner (hold G)"
+  "Explosivos/compañero (mantener G)": "Explosives/partner (hold G)",
+  "Bocina (E)": "Horn (E)",
+  "Luces (H; mantener: agacharse)": "Lights (H; hold: duck)",
+  "Timbre (E)": "Bell (E)"
  },
  "Arma anterior (scroll ↑ sem mirar)": "Previous weapon (scroll up, not aiming)",
  "Arma seguinte (scroll ↓ sem mirar)": "Next weapon (scroll down, not aiming)",

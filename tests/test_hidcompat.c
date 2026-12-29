@@ -524,6 +524,68 @@ static void test_mouse_i32_flick(void) {
     CHECK(st.carry_x != 0 || st.carry_y != 0);
 }
 
+
+/* v22: mouse protocol choice. Report protocol is preferred whenever the
+ * descriptor decodes X/Y (16/12/8-bit), so deltas are not clipped at
+ * +-127 and extra buttons survive; boot is the fallback for a missing or
+ * undecodable descriptor, and a shared kb+mouse interface only switches
+ * when both halves decode. */
+static void test_protocol_choice(void) {
+    KbmHidReportMap map;
+    KbmHidCandidate cand;
+    memset(&cand, 0, sizeof(cand));
+    int bx = 0, by = 0;
+
+    CHECK(kbm_hid_parse_report_descriptor(DESC_MOUSE_16,
+                                          sizeof(DESC_MOUSE_16), &map) == 0);
+    CHECK(kbm_hid_mouse_xy_bits(&map, &bx, &by) == 1 && bx == 16 && by == 16);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 0) == 1);
+    /* 16-bit delta survives whole in report protocol (no +-127 clip). */
+    uint8_t buttons = 0; int32_t dx = 0, dy = 0, wheel = 0, hw = 0;
+    const uint8_t flick[6] = {0x10, 0xF4, 0x01, 0x0C, 0xFE, 0x01}; /* dx=500 dy=-500 */
+    CHECK(kbm_hid_decode_mouse_i32(&map, flick, sizeof(flick),
+                                   &buttons, &dx, &dy, &wheel, &hw) == 1);
+    CHECK(dx == 500 && dy == -500 && buttons == 0x10);
+
+    CHECK(kbm_hid_parse_report_descriptor(DESC_MOUSE_12,
+                                          sizeof(DESC_MOUSE_12), &map) == 0);
+    CHECK(kbm_hid_mouse_xy_bits(&map, &bx, &by) == 1 && bx == 12 && by == 12);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 0) == 1);
+
+    /* Valid 8-bit boot descriptor: report still preferred (buttons). */
+    CHECK(kbm_hid_parse_report_descriptor(DESC_BOOT_MOUSE,
+                                          sizeof(DESC_BOOT_MOUSE), &map) == 0);
+    CHECK(kbm_hid_mouse_xy_bits(&map, &bx, &by) == 1 && bx == 8 && by == 8);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 0) == 1);
+
+    /* No descriptor / invalid map: boot fallback. */
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, NULL, 0, 0) == 0);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 0, 0) == 0);
+    CHECK(kbm_hid_choose_mouse_protocol(NULL, NULL, 0, 0) == 0);
+    CHECK(kbm_hid_mouse_xy_bits(NULL, &bx, &by) == 0);
+
+    /* Keyboard-only descriptor is not a mouse: boot. */
+    CHECK(kbm_hid_parse_report_descriptor(DESC_BOOT_KB,
+                                          sizeof(DESC_BOOT_KB), &map) == 0);
+    CHECK(kbm_hid_mouse_xy_bits(&map, &bx, &by) == 0);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 0) == 0);
+
+    /* Report-only candidate always uses report protocol. */
+    cand.flags |= KBM_HID_CAND_REPORT_ONLY;
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, NULL, 0, 0) == 1);
+    cand.flags = 0;
+
+    /* Shared interface: mouse-only descriptor stays boot (keyboard half
+     * would break); kb+mouse descriptor switches to report. */
+    CHECK(kbm_hid_parse_report_descriptor(DESC_MOUSE_16,
+                                          sizeof(DESC_MOUSE_16), &map) == 0);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 1) == 0);
+    CHECK(kbm_hid_parse_report_descriptor(DESC_RECEIVER,
+                                          sizeof(DESC_RECEIVER), &map) == 0);
+    CHECK(map.has_keyboard && map.has_mouse);
+    CHECK(kbm_hid_choose_mouse_protocol(&cand, &map, 1, 1) == 1);
+}
+
 int main(void) {
     test_boot_keyboard();
     test_boot_mouse();
@@ -536,6 +598,7 @@ int main(void) {
     test_alt_setting();
     test_invalid();
     test_mouse_i32_flick();
+    test_protocol_choice();
     printf("%s: %d checks, %d failures\n",
            failures ? "FAIL" : "OK", checks, failures);
     return failures ? 1 : 0;

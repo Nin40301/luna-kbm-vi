@@ -12,10 +12,10 @@
   "https://outputlag.com/guides/gta-6-controls/"
  ],
  "tips": {
-  "es": "En el juego: Ajustes → Controles → Esquema de control: Predeterminado (no Clásico). Con GTA VI PPSA38500 01.002.001 el mouse gira la cámara 1:1 y la capa cambia sola al subir/bajar de un vehículo; sin detección, END cambia la capa a mano. v21: E = △ puro (sin social al mantener), F = △ sin cambiar capa, T mantenido = conversar, G mantenido (~350 ms) = compañero/explosivos (toque corto no detona), Ctrl = ○ agacharse, R/V = □, Alt no esquiva. Scroll = arma; con RMB mantenido, scroll = zoom. RMB en vehículo/moto/avión no pulsa L1; LMB en vehículo = R1. Shift tiene 3 modos en la UI (v21: clic). Moto y avión incluidos; en avión A/D = □/○ timón. Bicicleta: W = R2 y Shift = ✕+stick↑ pedalear fuerte, a confirmar en consola. Minijuegos: F7 = modo stick (mouse = stick derecho, WASD = izquierdo; L1 = Tab, R1 = Q, L2 = clic derecho, R2 = clic izquierdo), F7 para volver. Pesca: Controles de pesca en Opción 2. En otra versión del juego el mouse mueve el stick: zona muerta al mínimo y Shift+F10 para medirla. Acciones de mods (menú Leonida/VI-Patch) quedan sin tecla: remapealas solo si usás mods. F6 apaga el mando virtual para un DualSense real.",
-  "en": "In the game: Settings → Controls → Control Scheme: Default (not Classic). With GTA VI PPSA38500 01.002.001 the mouse turns the camera 1:1 and the layer switches by itself when you get in/out of a vehicle; with no detection, END switches the layer manually. v21: E = plain △ (no hold-social), F = △ without switching layer, hold T = talk, hold G (~350 ms) = partner/explosives (a short tap does not detonate), Ctrl = ○ crouch, R/V = □, Alt does not dodge. Scroll = weapon; with RMB held, scroll = zoom. RMB in car/bike/aircraft does not pulse L1; LMB in vehicle = R1. Shift has 3 modes in the UI (v21: click). Motorbike and aircraft included; in aircraft A/D = □/○ yaw. Bicycle: W = R2 and Shift = ✕+LS↑ pedal hard, to be confirmed on console. Minigames: F7 = stick mode (mouse = right stick, WASD = left; L1 = Tab, R1 = Q, L2 = right click, R2 = left click), F7 to go back. Fishing: set Fishing controls to Option 2. On another game version the mouse drives the stick: dead zone at minimum and Shift+F10 to measure it. Mod actions (Leonida menu/VI-Patch) are unbound: remap them only if you use mods. F6 turns the virtual controller off for a real DualSense."
+  "es": "En el juego: Ajustes → Controles → Predeterminado; Combate: mira libre, asistencias 0/Off; curva lineal, aceleración 0, zona muerta mínima. v22: mira forzada al abrir (25 cm/360 @DPI informado, sin filtros; tus teclas se conservan). E/F = △ puro, F no cambia capa; sin detección END cambia a mano. G mantenido (~350 ms) = compañero/explosivos; → = D-pad derecha (toque). Scroll = arma; RMB+scroll = zoom. B en vehículo: auto → moto → pasajero → bicicleta → avión. W = Acelerar, S = Frenar (rampa suave). Pasajero: W/S nunca disparan; LMB = R1, RMB nada, Ctrl agacharse, F salir. Bicicleta separada de moto: W pedalea, Shift pedal fuerte, Space salto. F7 = modo stick (minijuegos). F6 apaga el mando virtual.",
+  "en": "In game: Settings → Controls → Default; Combat: Free Aim, assists 0/Off; Linear curve, acceleration 0, deadzone minimum. v22: aim forced on every opening (25 cm/360 @DPI informado, no filters; your keys are kept). E/F = plain Triangle, F never switches layer; with no detection END switches manually. Hold G (~350 ms) = partner/explosives; Right arrow = D-pad right tap. Scroll = weapon; RMB+scroll = zoom. B in a vehicle: car → motorbike → passenger → bicycle → aircraft. W = Accelerate, S = Brake (smooth ramp). Passenger: W/S never fire; LMB = R1, RMB nothing, Ctrl duck, F exit. Bicycle is separate from motorbike: W pedal, Shift pedal hard, Space hop. F7 = stick mode (minigames). F6 turns the virtual controller off."
  },
- "notes": "v21 LUNA KBM VI. GTA PPSA38500 01.002.001 working (raw aim proven only there; no promise for other versions). E = plain TRIANGLE (no HOLD_SOCIAL), F = TRIANGLE only (no MODE_TOGGLE; END = manual layer switch when detection is absent), hold T = L2 talk on foot / HOLD_DPAD_UP in vehicle, phone Up tap stays DPAD_UP, R = SQUARE reload, V = SQUARE threaten/melee, Ctrl = CIRCLE crouch, Alt is not dodge. Vehicle/bike/air RMB sends no PULSE_L1 (veh_aim/bike_aim/air_aim removed); vehicle LMB = R1. Scroll = weapon_prev/next, scroll+RMB = zoom (foot [ ] zoom removed). Hold G = HOLD_DPAD_RIGHT partner/explosives (~350 ms gate so a tap does not detonate; RIGHT alt removed). Vehicle Q = SQUARE weapon switch (veh_indicate_l id kept), X = DPAD_LEFT shoulder, comma/period = D-pad left/right (radio ids kept), hold slash = HOLD_DPAD_LEFT radio off. Removed: point, heavy_melee, dodge, veh_aim, bike_aim, air_aim, veh_crouch, bike_lights, bike_cover, air_cover, air_melee, air_melee2, air_crouch, air_lights, air_radio_prev/next/off, zoom_in, zoom_out. Unbound but kept for remapping: weapon_hand (was 9 = TRIANGLE, would enter cars), mod_menu/vip_*/mod_menu_alt (was F1-F5; no L3/R3 sent without mods). Motorbike and aircraft layers included; aircraft A/D = SQUARE/CIRCLE yaw. Bicycle: W = R2 pedal, Shift = CROSS+LS_UP pedal hard/sprint (bike_sprint kept) - only the console can confirm pedalling. Params: anti_jitter=0, y_stabilize=0, raw_cm360_x10=71 (equals legacy raw_sens=8 at 800 dpi, preserving feel; adjust DPI/cm in UI), shift_mode=1 (click; 3 modes in UI), analog_sat_cps=3000; legacy sens/raw_sens/mouse_dpi kept.",
+ "notes": "v22 LUNA KBM VI, GTA PPSA38500 01.002.001 only for raw aim. Aim forced every load: raw_cm360_x10=250, mouse_dpi informado persistido, sens=16, analog_sat_cps=3000, ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8, bias/noise=0, yratio=100; key remaps, shift_mode, invert_y preserved. RIGHT=dpad_right tap on foot, G hold-only partner. Layers: car, moto (vehicle base + Shift/Ctrl lean), passenger (WASD NONE, LMB=R1, RMB inert, R/Q Square, Ctrl Circle duck, Tab L1, G hold, F Triangle), bicycle, air. Pedal ramp W 75->255/160ms, S 90->255/110ms, configurable to 0. E/F plain Triangle, END manual only. Gate1/2: aim_reason unico + toast sustentado; boxcar/dt real; passageiro nunca persistido por classe; RMB veiculo/passageiro sem funcao; E buzina/H farois; mapa menu_mode setas/WASD = D-pad real (D/indice); END ciclo completo; F10/F11 tabela unica, Shift+F10 deadzone, ajustes preservam camada manual.",
  "actions": [
   {
    "id": "run",
@@ -357,7 +357,7 @@
   },
   {
    "id": "veh_horn",
-   "label": "Bocina / nitro / sirena",
+   "label": "Bocina (E)",
    "ps5": "L3",
    "pc": [
     "E",
@@ -367,7 +367,7 @@
   },
   {
    "id": "veh_lights",
-   "label": "Luces (mantener: agacharse)",
+   "label": "Luces (H; mantener: agacharse)",
    "ps5": "CIRCLE",
    "pc": [
     "H",
@@ -397,7 +397,7 @@
   },
   {
    "id": "bike_pedal",
-   "label": "Pedalear (W = R2; a confirmar en consola)",
+   "label": "Pedalear",
    "ps5": "R2",
    "pc": [
     "W",
@@ -437,7 +437,7 @@
   },
   {
    "id": "bike_bell",
-   "label": "Timbre",
+   "label": "Timbre (E)",
    "ps5": "L3",
    "pc": [
     "E",
@@ -1034,17 +1034,210 @@
     ""
    ],
    "layer": "foot"
+  },
+  {
+   "id": "dpad_right",
+   "label": "Cruceta →",
+   "ps5": "DPAD_RIGHT",
+   "pc": [
+    "RIGHT",
+    ""
+   ],
+   "layer": "foot"
+  },
+  {
+   "id": "moto_accel",
+   "label": "Acelerar",
+   "ps5": "R2",
+   "pc": [
+    "W",
+    ""
+   ],
+   "layer": "moto"
+  },
+  {
+   "id": "moto_brake",
+   "label": "Frenar / Reversa",
+   "ps5": "L2",
+   "pc": [
+    "S",
+    ""
+   ],
+   "layer": "moto"
+  },
+  {
+   "id": "moto_lean_fwd",
+   "label": "Moto: inclinarse adelante",
+   "ps5": "LS_UP",
+   "pc": [
+    "LSHIFT",
+    "RSHIFT"
+   ],
+   "layer": "moto"
+  },
+  {
+   "id": "moto_lean_back",
+   "label": "Moto: inclinarse atrás",
+   "ps5": "LS_DOWN",
+   "pc": [
+    "LCTRL",
+    ""
+   ],
+   "layer": "moto"
+  },
+  {
+   "id": "mode_moto",
+   "label": "Cambiar modo vehículo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "moto"
+  },
+  {
+   "id": "pass_move_up",
+   "label": "Avanzar",
+   "ps5": "NONE",
+   "pc": [
+    "W",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_move_down",
+   "label": "Retroceder",
+   "ps5": "NONE",
+   "pc": [
+    "S",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_move_left",
+   "label": "Izquierda",
+   "ps5": "NONE",
+   "pc": [
+    "A",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_move_right",
+   "label": "Derecha",
+   "ps5": "NONE",
+   "pc": [
+    "D",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_fire",
+   "label": "Disparar desde el vehículo (LMB)",
+   "ps5": "R1",
+   "pc": [
+    "MOUSE1",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_reload",
+   "label": "Recargar (R)",
+   "ps5": "SQUARE",
+   "pc": [
+    "R",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_weapon",
+   "label": "Cambiar arma en vehículo (Q)",
+   "ps5": "SQUARE",
+   "pc": [
+    "Q",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_duck",
+   "label": "Agacharse (Ctrl)",
+   "ps5": "CIRCLE",
+   "pc": [
+    "LCTRL",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_holster",
+   "label": "Rueda de armas (mantener Tab)",
+   "ps5": "L1",
+   "pc": [
+    "TAB",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_partner",
+   "label": "Explosivos/compañero (mantener G)",
+   "ps5": "HOLD_DPAD_RIGHT",
+   "pc": [
+    "G",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_phone",
+   "label": "Teléfono / celular (↑)",
+   "ps5": "DPAD_UP",
+   "pc": [
+    "UP",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "pass_focus",
+   "label": "Modo foco / habilidad especial (Caps)",
+   "ps5": "L3+R3",
+   "pc": [
+    "CAPSLOCK",
+    ""
+   ],
+   "layer": "passenger"
+  },
+  {
+   "id": "mode_passenger",
+   "label": "Cambiar modo vehículo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "passenger"
   }
  ],
- "sens": 20,
+ "sens": 16,
  "raw_sens": 8,
  "mouse_dpi": 800,
  "smooth_ms": 8,
- "deadzone": 8,
+ "deadzone": 0,
  "curve": 0,
  "anti_jitter": 0,
  "y_stabilize": 0,
- "raw_cm360_x10": 71,
+ "raw_cm360_x10": 250,
  "shift_mode": 1,
- "analog_sat_cps": 3000
+ "analog_sat_cps": 3000,
+ "yratio": 100,
+ "pedal_accel_ms": 160,
+ "pedal_brake_ms": 110
 }

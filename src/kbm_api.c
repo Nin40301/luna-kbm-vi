@@ -4,6 +4,12 @@
 #include "kbm_builtin_gen.h"
 #include "kbm_profiles_io.h"
 #include "kbm_luna.h"
+#ifndef KBM_LAYER_MOTO
+#define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
+#endif
+#ifndef KBM_LAYER_PASSENGER
+#define KBM_LAYER_PASSENGER 6 /* v22 */
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,6 +140,8 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
                  r->gta6_read_age_ms, r->manual_layer);
     kbm_json_raw(j, ",\"detection_mode\":"); kbm_json_str(j, r->detection_mode[0] ? r->detection_mode : "unknown");
     kbm_json_raw(j, ",\"aim_mode\":"); kbm_json_str(j, r->aim_mode[0] ? r->aim_mode : "analog_raw_not_active");
+    kbm_json_raw(j, ",\"aim_reason\":"); kbm_json_str(j, r->aim_reason[0] ? r->aim_reason : "aguardando");
+    kbm_json_raw(j, ",\"aim_label\":"); kbm_json_str(j, r->aim_label[0] ? r->aim_label : "Mira 1:1 INATIVA");
     kbm_json_fmt(j, ",\"raw_active\":%d,\"settings_open\":%d,\"focus_app\":%d,\"game_app\":%d",
                  r->raw_active, r->settings_open, r->focus_app, r->game_app);
     kbm_json_raw(j, ",\"mouse_jitter_state\":"); kbm_json_str(j, r->mouse_jitter_state[0] ? r->mouse_jitter_state : "stable");
@@ -144,7 +152,8 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
     kbm_json_fmt(j, ",\"auto_layer\":%d,\"move_x\":%d,\"move_y\":%d,\"lx\":%d,\"ly\":%d,\"rx\":%d,\"ry\":%d,\"buttons\":%u",
                  r->auto_layer, r->move_x, r->move_y, r->lx, r->ly, r->rx, r->ry, r->buttons);
     kbm_json_raw(j, ",\"layer_reason\":"); kbm_json_str(j, r->layer_reason[0] ? r->layer_reason : "unknown");
-    kbm_json_fmt(j, ",\"layer_seq\":%u", r->layer_seq);
+    kbm_json_fmt(j, ",\"layer_seq\":%u,\"ads_active\":%d,\"menu_mode\":%d,\"weapon_wheel\":%d",
+                 r->layer_seq, r->ads_active, r->menu_mode, r->weapon_wheel);
     kbm_json_raw(j, ",\"input_repair\":"); kbm_json_str(j, r->input_repair);
     kbm_json_fmt(j, ",\"wheel_ffb\":%d,\"wheel_max\":%d", r->wheel_ffb, r->wheel_max);
     kbm_json_fmt(j, ",\"wheel\":%d,\"wheel_lock\":%d,\"wheel_hw\":%d,\"wheel_angle\":%d,\"wheel_gas\":%d,\"wheel_brake\":%d,\"wheel_clutch\":%d,\"wheel_gear\":%d",
@@ -358,6 +367,12 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
                      prof ? prof->raw_cm360_x10 * 10 : 0,
                      prof ? prof->ads_pct : 0, prof ? prof->yratio : 0);
         kbm_json_str(&j, api->rt && api->rt->aim_mode[0] ? api->rt->aim_mode : "analog_raw_not_active");
+        kbm_json_raw(&j, ",\"aim_reason\":");
+        kbm_json_str(&j, api->rt && api->rt->aim_reason[0] ? api->rt->aim_reason : "aguardando");
+        kbm_json_raw(&j, ",\"aim_label\":");
+        kbm_json_str(&j, api->rt && api->rt->aim_label[0] ? api->rt->aim_label : "Mira 1:1 INATIVA");
+        kbm_json_fmt(&j, ",\"paused\":%d,\"dpi_informed\":%d", api->rt ? api->rt->paused : 0,
+                     prof ? prof->mouse_dpi : 0);
         kbm_json_fmt(&j, ",\"raw_active\":%d,\"settings_open\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"mouse_jitter_state\":",
                      api->rt ? api->rt->raw_active : 0,
                      api->rt ? api->rt->settings_open : 0,
@@ -397,8 +412,50 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     kbm_json_str(&j, api->rt ? api->rt->input_repair : "");
     kbm_json_raw(&j, ",\"layer_reason\":");
     kbm_json_str(&j, api->rt && api->rt->layer_reason[0] ? api->rt->layer_reason : "unknown");
-    kbm_json_fmt(&j, ",\"layer_seq\":%u", api->rt ? api->rt->layer_seq : 0);
-    kbm_json_raw(&j, "}");
+    kbm_json_fmt(&j, ",\"layer_seq\":%u,\"ads_active\":%d,\"aiming\":%d,\"menu_mode\":%d,"
+                     "\"weapon_wheel\":%d,\"stick_mode\":%d}",
+                 api->rt ? api->rt->layer_seq : 0,
+                 api->rt ? api->rt->ads_active : 0, api->rt ? api->rt->ads_active : 0,
+                 api->rt ? api->rt->menu_mode : 0, api->rt ? api->rt->weapon_wheel : 0,
+                 api->rt ? api->rt->stick_mode : 0);
+    /* v22 HID mouse diagnostics + cave telemetry: stable field names for
+     * the /test page. Values come from the bridge snapshot; when no mouse
+     * worker published yet, present=0 and the numbers are zero/unknown,
+     * never invented. */
+    kbm_json_fmt(&j, ",\"hid\":{\"present\":%d,\"vid\":\"%04x\",\"pid\":\"%04x\",\"vid_pid\":\"%04x:%04x\","
+                     "\"protocol\":%d,\"protocol_name\":",
+                 s.hid.present, s.hid.vid, s.hid.pid, s.hid.vid, s.hid.pid, s.hid.protocol);
+    kbm_json_str(&j, s.hid.protocol_name[0] ? s.hid.protocol_name :
+                     s.hid.protocol == 1 ? "report" : s.hid.protocol == 0 ? "boot" : "unknown");
+    kbm_json_fmt(&j, ",\"bits_x\":%d,\"bits_y\":%d,\"xy_bits\":%d,\"hid_xy_bits\":%d,"
+                     "\"b_interval\":%d,\"b_interval_ms\":%d,\"bInterval_ms\":%d,"
+                     "\"max_packet\":%d,\"req_len\":%d,\"max_abs_dx\":%d,\"max_abs_dy\":%d,"
+                     "\"max_dx\":%d,\"max_dy\":%d,\"clip_127_hits\":%u,\"boot_clip_127_hits\":%u,"
+                     "\"polling_hz\":%d,\"poll_hz_est\":%d,\"gap_us_p50\":%u,\"gap_us_p95\":%u,"
+                     "\"gap_us_max\":%u,\"max_batch\":%u,\"reports\":%u,\"fallback_reason\":",
+                 s.hid.bits_x, s.hid.bits_y, s.hid.xy_bits, s.hid.xy_bits,
+                 s.hid.b_interval, s.hid.b_interval_ms, s.hid.b_interval_ms,
+                 s.hid.max_packet, s.hid.req_len, s.hid.max_abs_dx, s.hid.max_abs_dy,
+                 s.hid.max_abs_dx, s.hid.max_abs_dy, s.hid.clip_127_hits,
+                 s.hid.clip_127_hits, s.hid.polling_hz, s.hid.polling_hz,
+                 s.hid.gap_us_p50, s.hid.gap_us_p95, s.hid.gap_us_max,
+                 s.hid.max_batch, s.hid.reports);
+    kbm_json_str(&j, s.hid.fallback_reason);
+    {   /* Gate1 B4: Boot protocol clips deltas at +-127: flicks lose
+         * counts. Warn loudly instead of a silent counter. */
+        int boot = s.hid.protocol == 0 || !strcmp(s.hid.protocol_name, "boot");
+        int warn = boot && s.hid.clip_127_hits > 0;
+        kbm_json_fmt(&j, ",\"boot_clip_warning\":%d,\"boot_clip_warning_pt\":", warn);
+        kbm_json_str(&j, warn
+            ? "AVISO: mouse em protocolo Boot cortando em +-127 (clip_127): flick perde movimento. Use Report Protocol se o mouse tiver, ou reduza o DPI."
+            : "");
+    }
+    kbm_json_fmt(&j, "},\"cave\":{\"frame_hits\":%u,\"frame_hits_rate_hz_x10\":%d,"
+                     "\"camtime_ms\":%u,\"camtime_valid\":%d,\"cave_last_time_ms\":%u,"
+                     "\"hook_live\":%d}",
+                 s.cave.frame_hits, s.cave.frame_hits_rate_hz_x10,
+                 s.cave.camtime_ms, s.cave.camtime_valid,
+                 s.cave.cave_last_time_ms, s.cave.hook_live);
     kbm_json_raw(&j, ",\"devices\":[");
     int first = 1;
     for (int i = 0; i < KBM_TEST_MAX_DEVICES; ++i) {
@@ -436,6 +493,260 @@ static int get_int(const KbmQuery *q, const char *k, int *v) {
     return 1;
 }
 
+/* ---- v22 /api/hud_state --------------------------------------------------
+ * Context legend for the /hud second screen. "layer" carries the context
+ * name the page switches on (foot/car/moto/bike/air/passenger/ps_menu/
+ * menu/f7); "layer_name" is the underlying vehicle layer and "layer_id"
+ * its numeric id. Actions/remaps reflect the live profile binds, so a
+ * remap in the settings page shows up here without a restart. */
+static const char *hud_layer_name(int layer) {
+    switch (layer) {
+    case KBM_LAYER_VEHICLE:   return "car";
+    case KBM_LAYER_BIKE:      return "bike";
+    case KBM_LAYER_AIR:       return "air";
+    case KBM_LAYER_MOTO:      return "moto";
+    case KBM_LAYER_PASSENGER: return "passenger";
+    default:                  return "foot";
+    }
+}
+static int hud_layer_id(const char *name, int fallback) {
+    if (!name || !name[0]) return fallback;
+    if (!strcmp(name, "car") || !strcmp(name, "vehicle")) return KBM_LAYER_VEHICLE;
+    if (!strcmp(name, "bike") || !strcmp(name, "bicycle")) return KBM_LAYER_BIKE;
+    if (!strcmp(name, "air") || !strcmp(name, "aircraft")) return KBM_LAYER_AIR;
+    if (!strcmp(name, "moto") || !strcmp(name, "motorcycle")) return KBM_LAYER_MOTO;
+    if (!strcmp(name, "passenger")) return KBM_LAYER_PASSENGER;
+    if (!strcmp(name, "foot")) return KBM_LAYER_FOOT;
+    return fallback;
+}
+static int hud_ctx_match(const KbmAction *a, int ctx_layer) {
+    /* Gate2: moto inherits the vehicle table (horn/lights/radio/...),
+     * passenger inherits only both+passenger (never driver W/S).
+     * No cross-context fallback: a foot-only RMB aim must never be
+     * advertised in a car/passenger HUD where it is dead. */
+    return a->layer == ctx_layer || a->layer == KBM_LAYER_BOTH ||
+           (ctx_layer == KBM_LAYER_MOTO && a->layer == KBM_LAYER_VEHICLE);
+}
+static const KbmAction *hud_find_action(const KbmProfile *p, int ctx_layer,
+                                        const char *const *ids, int n_ids) {
+    if (!p) return NULL;
+    for (int k = 0; k < n_ids; ++k)
+        for (int i = 0; i < p->n; ++i) {
+            const KbmAction *a = &p->a[i];
+            if (strcmp(a->id, ids[k])) continue;
+            if (!hud_ctx_match(a, ctx_layer)) continue;
+            if (a->key[0] || a->key[1]) return a;
+        }
+    return NULL;
+}
+static const char *hud_first_key(const KbmAction *a) {
+    if (!a) return NULL;
+    uint8_t code = a->key[0] ? a->key[0] : a->key[1];
+    return code ? kbm_key_name(code) : NULL;
+}
+
+int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
+    KbmJson j; kbm_json_init(&j, buf, n);
+    if (!api || !api->rt || !api->cfg) {
+        kbm_json_raw(&j, "{\"ok\":false,\"error\":\"hud state not available\"}");
+        return j.overflow ? -1 : (int)j.len;
+    }
+    if (api->lock) api->lock(api->user);
+    const KbmRuntime *r = api->rt;
+    int layer_id = hud_layer_id(r->layer_name, r->layer);
+    if (r->overlay) layer_id = hud_layer_id(r->layer_name, r->layer);
+    const char *layer_name = r->overlay ? "ps_menu" : hud_layer_name(layer_id);
+    int menu = r->menu_mode || r->gta6_in_menu == 1;
+    const char *context = r->overlay ? "ps_menu" :
+                          r->stick_mode ? "f7" :
+                          r->pointer_mode ? "ps_menu" :
+                          menu ? "menu" : layer_name;
+    int ctx_layer = !strcmp(context, "ps_menu") || !strcmp(context, "menu") ||
+                    !strcmp(context, "f7") ? KBM_LAYER_FOOT : layer_id;
+    const KbmProfile *prof = kbm_config_profile_c(api->cfg,
+        !strcmp(r->profile, "ps_menu") && strcmp(context, "ps_menu") ? "gta6" : r->profile);
+    if (!prof) prof = kbm_config_profile_c(api->cfg, "gta6");
+    if (!prof && api->cfg->n_profiles > 0) prof = &api->cfg->p[0];
+
+    kbm_json_raw(&j, "{\"ok\":true,\"version\":");
+    kbm_json_str(&j, r->version ? r->version : "?");
+    kbm_json_raw(&j, ",\"layer\":"); kbm_json_str(&j, context);
+    kbm_json_raw(&j, ",\"context\":"); kbm_json_str(&j, context);
+    kbm_json_raw(&j, ",\"layer_name\":"); kbm_json_str(&j, layer_name);
+    kbm_json_fmt(&j, ",\"layer_id\":%d,\"manual_layer\":%d,\"manual\":%d,\"auto_layer\":%d,"
+                     "\"in_vehicle\":%d,\"vehicle_class\":\"%08x\",\"aiming\":%d,\"ads_active\":%d,"
+                     "\"in_vehicle_known\":%d,\"menu\":%d,\"menu_mode\":%d,\"gta6_in_menu\":%d,\"stick_mode\":%d,"
+                     "\"pointer_mode\":%d,\"overlay\":%d,\"weapon_wheel\":%d,\"raw_active\":%d,",
+                 layer_id, r->manual_layer, r->manual_layer, r->auto_layer,
+                 r->gta6_vehicle == 1 ? 1 : 0, r->gta6_class, r->ads_active, r->ads_active,
+                 r->gta6_vehicle >= 0 ? 1 : 0,
+                 menu, r->menu_mode, r->gta6_in_menu, r->stick_mode,
+                 r->pointer_mode, r->overlay, r->weapon_wheel, r->raw_active);
+    kbm_json_raw(&j, "\"aim_mode\":");
+    kbm_json_str(&j, r->aim_mode[0] ? r->aim_mode : "analog_raw_not_active");
+    kbm_json_raw(&j, ",\"aim_reason\":");
+    kbm_json_str(&j, r->aim_reason[0] ? r->aim_reason : "aguardando");
+    kbm_json_raw(&j, ",\"aim_label\":");
+    kbm_json_str(&j, r->aim_label[0] ? r->aim_label : "Mira 1:1 INATIVA");
+    kbm_json_fmt(&j, ",\"paused\":%d,\"mouse_dpi\":%d,\"dpi_informed\":%d,"
+                     "\"raw_cm360_x10\":%d,\"sens\":%d,\"analog_sat_cps\":%d",
+                 r->paused, prof ? prof->mouse_dpi : 0, prof ? prof->mouse_dpi : 0,
+                 prof ? prof->raw_cm360_x10 : 250, prof ? prof->sens : 16,
+                 prof ? prof->analog_sat_cps : 3000);
+    kbm_json_raw(&j, ",\"profile\":"); kbm_json_str(&j, prof ? prof->id : r->profile);
+    kbm_json_raw(&j, ",\"title\":"); kbm_json_str(&j, r->title);
+    kbm_json_raw(&j, ",\"detection_mode\":");
+    kbm_json_str(&j, r->detection_mode[0] ? r->detection_mode : "unknown");
+    kbm_json_raw(&j, ",\"layer_reason\":");
+    kbm_json_str(&j, r->layer_reason[0] ? r->layer_reason : "unknown");
+
+    /* Context actions with live keys (remaps included). */
+    kbm_json_raw(&j, ",\"actions\":[");
+    int first = 1, emitted = 0;
+    if (prof) {
+        for (int i = 0; i < prof->n && emitted < 64; ++i) {
+            const KbmAction *a = &prof->a[i];
+            if (!hud_ctx_match(a, ctx_layer)) continue;
+            if (ctx_layer == KBM_LAYER_MOTO && a->layer == KBM_LAYER_VEHICLE) {
+                int overridden = 0;
+                for (int m = 0; m < prof->n && !overridden; ++m) {
+                    const KbmAction *ma = &prof->a[m];
+                    if (ma->layer != KBM_LAYER_MOTO) continue;
+                    for (int s3 = 0; s3 < 2; ++s3)
+                        if (ma->key[s3] && (ma->key[s3] == a->key[0] || ma->key[s3] == a->key[1]))
+                            overridden = 1;
+                }
+                if (overridden) continue;
+            }
+            if (!a->key[0] && !a->key[1]) continue;
+            if (!first) kbm_json_raw(&j, ",");
+            first = 0; ++emitted;
+            kbm_json_raw(&j, "{\"id\":"); kbm_json_str(&j, a->id);
+            kbm_json_raw(&j, ",\"action\":"); kbm_json_str(&j, a->id);
+            kbm_json_raw(&j, ",\"label\":"); kbm_json_str(&j, a->label ? a->label : a->id);
+            kbm_json_raw(&j, ",\"label_en\":"); kbm_json_str(&j, a->label_en ? a->label_en : a->id);
+            kbm_json_fmt(&j, ",\"layer\":%d,\"inherited\":%d,\"layer_name\":", a->layer,
+                         a->layer != ctx_layer && a->layer != KBM_LAYER_BOTH ? 1 : 0);
+            kbm_json_str(&j, a->layer == KBM_LAYER_BOTH ? "both" : hud_layer_name(a->layer));
+            kbm_json_raw(&j, ",\"key\":");
+            const char *fk = hud_first_key(a);
+            kbm_json_str(&j, fk ? fk : "");
+            kbm_json_raw(&j, ",\"keys\":[");
+            for (int s2 = 0; s2 < 2; ++s2) {
+                if (s2) kbm_json_raw(&j, ",");
+                const char *kn = a->key[s2] ? kbm_key_name(a->key[s2]) : NULL;
+                kbm_json_str(&j, kn ? kn : "");
+            }
+            kbm_json_raw(&j, "]}");
+        }
+    }
+    kbm_json_raw(&j, "]");
+
+    /* Alias map the /hud page consumes (action -> key), resolved from the
+     * same live binds; aliases with no bound action are omitted so the
+     * page keeps its documented default instead of showing a wrong key. */
+    static const struct { const char *alias; const char *ids[5]; } ALIASES[] = {
+        {"sprint", {"run", "bike_sprint", "moto_sprint", NULL, NULL}},
+        {"jump", {"jump", "bike_hop", "bike_jump", NULL, NULL}},
+        {"interact", {"interact", "air_interact", NULL, NULL, NULL}},
+        {"vehicle", {"vehicle", NULL, NULL, NULL, NULL}},
+        {"fire", {"fire", "veh_fire", "bike_fire", "air_fire", "pass_fire"}},
+        {"aim", {"aim", "pass_aim", "veh_aim", NULL, NULL}},
+        {"wheel", {"holster", "veh_holster", "bike_holster", "air_holster", "moto_holster"}},
+        {"scroll", {"weapon_next", NULL, NULL, NULL, NULL}},
+        {"reload", {"reload", "pass_reload", NULL, NULL, NULL}},
+        {"melee", {"melee", "veh_melee", "bike_melee", NULL, NULL}},
+        {"crouch", {"crouch", "duck", "pass_duck", NULL, NULL}},
+        {"duck", {"duck", "pass_duck", "crouch", NULL, NULL}},
+        {"talk", {"talk", "veh_talk", NULL, NULL, NULL}},
+        {"map", {"map", NULL, NULL, NULL, NULL}},
+        {"dpad_right", {"dpad_right", NULL, NULL, NULL, NULL}},
+        {"veh_accel", {"veh_accel", "moto_accel", "bike_pedal", "air_throttle", NULL}},
+        {"veh_brake", {"veh_brake", "moto_brake", "bike_brake", "air_brake", NULL}},
+        {"handbrake", {"veh_handbrake", "moto_handbrake", NULL, NULL, NULL}},
+        {"veh_fire", {"veh_fire", "moto_fire", "bike_fire", "air_fire", "fire"}},
+        {"veh_weapon", {"veh_weapon", "pass_weapon", "veh_melee", "reload", NULL}},
+        {"horn", {"veh_horn", "moto_horn", "bike_bell", NULL, NULL}},
+        {"lights", {"veh_lights", "moto_lights", NULL, NULL, NULL}},
+        {"moto_lean_fwd", {"moto_lean_fwd", "moto_tuck", "moto_lean", NULL, NULL}},
+        {"moto_lean_back", {"moto_lean_back", "bike_lean_back", NULL, NULL, NULL}},
+        {"bike_pedal", {"bike_pedal", NULL, NULL, NULL, NULL}},
+        {"bike_brake", {"bike_brake", NULL, NULL, NULL, NULL}},
+        {"bike_sprint", {"bike_sprint", NULL, NULL, NULL, NULL}},
+        {"bike_jump", {"bike_hop", "bike_jump", NULL, NULL, NULL}},
+        {"air_throttle", {"air_throttle", NULL, NULL, NULL, NULL}},
+        {"air_brake", {"air_brake", NULL, NULL, NULL, NULL}},
+        {"air_fire", {"air_fire", "veh_fire", NULL, NULL, NULL}},
+        {"confirm", {"accept", NULL, NULL, NULL, NULL}},
+        {"back", {"back", NULL, NULL, NULL, NULL}},
+        {"cover", {"cover", NULL, NULL, NULL, NULL}},
+    };
+    kbm_json_raw(&j, ",\"remaps\":{");
+    first = 1;
+    for (size_t k = 0; k < sizeof(ALIASES) / sizeof(ALIASES[0]); ++k) {
+        int n_ids = 0;
+        while (n_ids < 5 && ALIASES[k].ids[n_ids]) ++n_ids;
+        const KbmAction *a = hud_find_action(prof, ctx_layer, ALIASES[k].ids, n_ids);
+        const char *key = hud_first_key(a);
+        if (!key) continue;
+        if (!first) kbm_json_raw(&j, ",");
+        first = 0;
+        kbm_json_str(&j, ALIASES[k].alias);
+        kbm_json_raw(&j, ":");
+        kbm_json_str(&j, key);
+    }
+    /* Paired aliases: steering / radio / air yaw as "A / D" style values. */
+    {
+        static const struct { const char *alias, *l, *r; } PAIRS[] = {
+            {"steer", "move_left", "move_right"},
+            {"radio", "veh_radio_prev", "veh_radio_next"},
+            {"air_yaw", "air_yaw_left", "air_yaw_right"},
+            {"air_pitch", "air_pitch_down", "air_pitch_up"},
+        };
+        for (size_t k = 0; k < sizeof(PAIRS) / sizeof(PAIRS[0]); ++k) {
+            const char *lids[1] = {PAIRS[k].l}, *rids[1] = {PAIRS[k].r};
+            const char *lk = hud_first_key(hud_find_action(prof, ctx_layer, lids, 1));
+            const char *rk = hud_first_key(hud_find_action(prof, ctx_layer, rids, 1));
+            if (!lk && !rk) continue;
+            char pair[64];
+            snprintf(pair, sizeof(pair), "%s / %s", lk ? lk : "?", rk ? rk : "?");
+            if (!first) kbm_json_raw(&j, ",");
+            first = 0;
+            kbm_json_str(&j, PAIRS[k].alias);
+            kbm_json_raw(&j, ":");
+            kbm_json_str(&j, pair);
+        }
+    }
+    kbm_json_raw(&j, "}");
+
+    /* In-game settings checklist (once, in the game's own menu; the save
+     * is never edited). Mirrors the /hud page list. */
+    /* Gate1 checklist split by aim state (video evidence: sens 14,
+     * acceleration 0, Aggressive curve 4/4 = fallback nearly stops at
+     * partial deflection and spins at the edge). Raw ignores game
+     * sens/accel/curve; the analog fallback needs the opposite accel. */
+    kbm_json_raw(&j, ",\"checklist\":["
+        "{\"id\":\"control_scheme\",\"label\":\"Control Scheme\",\"value\":\"Default\"},"
+        "{\"id\":\"targeting_mode\",\"label\":\"Targeting Mode\",\"value\":\"Free Aim\"},"
+        "{\"id\":\"aim_assist\",\"label\":\"Aim Assist Strength\",\"value\":\"0\"},"
+        "{\"id\":\"shooting_assist\",\"label\":\"Shooting Assist\",\"value\":\"Off\"},"
+        "{\"id\":\"driveby_assist\",\"label\":\"Drive-By Assist\",\"value\":\"Off\"},"
+        "{\"id\":\"aim_curve\",\"label\":\"Aim Response Curve\",\"value\":\"Linear (nunca Agressiva)\",\"raw_value\":\"Linear\",\"fallback_value\":\"Linear (nunca Agressiva)\"},"
+        "{\"id\":\"look_accel\",\"label\":\"Look/Aim Acceleration\",\"value\":\"raw 0 / fallback maximo\",\"raw_value\":\"0\",\"fallback_value\":\"maximo\"},"
+        "{\"id\":\"look_sens\",\"label\":\"Sensibilidade visao/mira H/V\",\"value\":\"raw nao usa / fallback maxima\",\"raw_value\":\"nao usa (25 cm/360)\",\"fallback_value\":\"maxima\"},"
+        "{\"id\":\"deadzone\",\"label\":\"Right Stick Deadzone\",\"value\":\"minimo (sem drift)\"},"
+        "{\"id\":\"motion_blur\",\"label\":\"Motion Blur\",\"value\":\"0\"},"
+        "{\"id\":\"camera_shake\",\"label\":\"Camera Shake\",\"value\":\"Off\"}]");
+    /* Exp1 toast icon (iconUri): no proven notification-icon API exists in
+     * this codebase, so this stays fail-closed diagnostic only. Context
+     * toasts use the existing text notify path. */
+    kbm_json_raw(&j, ",\"toast_icon\":{\"supported\":0,\"icon_uri\":null,"
+                     "\"reason\":\"iconUri nao provado no FW 14.23; toast de contexto usa notify de texto existente\"}");
+    kbm_json_raw(&j, "}");
+    if (api->lock) api->unlock(api->user);
+    return j.overflow ? -1 : (int)j.len;
+}
+
 int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out, size_t n) {
     KbmConfig *c = api->cfg;
     int code = 0;
@@ -445,6 +756,11 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
             return reply(out, n, 0, "token de sessão inválido; abra o teste pelo app ou F10/F11", NULL, NULL);
         int n2 = kbm_api_test_state_json(api, out, n);
+        return n2 < 0 ? 500 : 200;
+    }
+    if (!strcmp(path, "/api/hud_state")) {
+        /* Read-only context legend: no live keystrokes, not token-gated. */
+        int n2 = kbm_api_hud_state_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
     if (!strcmp(path, "/api/test_command")) {
@@ -619,7 +935,10 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         get_int(q, "mouse_bias_x_milli", &p->mouse_bias_x_milli);
         get_int(q, "mouse_bias_y_milli", &p->mouse_bias_y_milli);
         get_int(q, "mouse_noise_milli", &p->mouse_noise_milli);
+        get_int(q, "pedal_accel_ms", &p->pedal_accel_ms);
+        get_int(q, "pedal_brake_ms", &p->pedal_brake_ms);
         kbm_profile_clamp(p);
+        kbm_profile_force_gta6_aim_ex(p, 0); /* gate1: cm360/filtros forcados; sens/sat/DPI da sessao valem */
         api->config_changed(api->user);
         code = reply(out, n, 1, NULL, NULL, NULL);
     } else if (!strcmp(path, "/api/bind")) {

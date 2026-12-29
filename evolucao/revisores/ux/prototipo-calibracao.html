@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUNA KBM VI — protótipo de calibração (revisor UX)</title>
+<style>
+:root{--bg:#070b12;--panel:#111c2e;--panel2:#0d1626;--text:#f4f7fb;--muted:#b8c6dc;
+--line:#3b5878;--blue:#60a5fa;--green:#22c55e;--amber:#f59e0b;--red:#f87171;--fs:22px}
+body.hc{--bg:#000;--panel:#000;--panel2:#111;--text:#fff;--muted:#e8e8e8;--line:#fff;--blue:#7dd3fc}
+body.big{--fs:28px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:var(--fs)/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+ padding:5vh 5vw} /* área segura de overscan ~5% (Android TV) */
+h1{font-size:2.2em;margin:0 0 .1em} h2{font-size:1.35em;margin:0 0 .5em}
+.sub{color:var(--muted);margin:0 0 1em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:22px}
+label{display:block;font-weight:700;margin:.7em 0 .25em}
+input,select,textarea{width:100%;font:inherit;color:var(--text);background:var(--panel2);
+ border:2px solid var(--line);border-radius:12px;padding:12px;min-height:56px}
+button{font:inherit;font-weight:800;color:#fff;background:#1d4ed8;border:0;border-radius:14px;
+ padding:14px 22px;min-height:60px;min-width:60px;cursor:pointer;margin:.35em .35em 0 0}
+button.secondary{background:#334155} button.good{background:#15803d} button.danger{background:#b91c1c}
+:focus-visible{outline:5px solid var(--blue);outline-offset:3px}
+.out{margin-top:.8em;padding:14px;border-radius:12px;background:var(--panel2);border-left:8px solid var(--blue)}
+.out.ok{border-left-color:var(--green)} .out.warn{border-left-color:var(--amber)} .out.bad{border-left-color:var(--red)}
+.kbd{font-family:ui-monospace,monospace;background:#1e293b;border:1px solid var(--line);
+ border-bottom-width:4px;border-radius:8px;padding:2px 10px}
+.keys{display:flex;gap:10px;flex-wrap:wrap;margin:.6em 0}
+.key{min-width:72px;height:72px;display:grid;place-items:center;border:2px solid var(--line);
+ border-radius:14px;background:#1e293b;font-weight:800}
+.key.down{background:#facc15;color:#111} .key.valid{background:#14532d;border-color:var(--green)}
+.step{color:var(--blue);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:.8em}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+body.rm *{transition:none!important;animation:none!important}
+</style>
+</head>
+<body>
+<h1>LUNA KBM VI — Calibração</h1>
+<p class="sub">Protótipo isolado do revisor UX (não ligado ao PS5). Um passo por vez, texto grande para TV.
+Estado nunca é só cor: sempre há ✓, ⚠ ou texto.</p>
+
+<div class="card" style="margin-bottom:20px">
+  <h2>Acessibilidade da TV</h2>
+  <button class="secondary" id="btnBig" aria-pressed="false">Texto maior</button>
+  <button class="secondary" id="btnHC" aria-pressed="false">Contraste alto</button>
+  <button class="secondary" id="btnRM" aria-pressed="false">Reduzir movimento</button>
+  <label for="lang">Idioma / Language / Idioma</label>
+  <select id="lang"><option value="pt">Português (Brasil)</option><option value="en">English</option><option value="es">Español</option></select>
+  <p class="sub" id="langNote">Hoje: /test é PT-BR, mas Ajustes só tem ES/EN — unificar é item P0 da matriz.</p>
+</div>
+
+<div class="grid">
+<section class="card" aria-labelledby="hSens">
+  <div class="step">Passo 1 · Mouse</div><h2 id="hSens">Sensibilidade em cm/360</h2>
+  <label for="dpi">DPI do mouse (o número do botão de DPI dele)</label>
+  <input id="dpi" type="number" value="800" min="100" max="32000" step="50">
+  <label for="cm">Quantos cm você quer arrastar para girar 360°?</label>
+  <input id="cm" type="number" value="35" min="5" max="120" step="1">
+  <label for="baseSens">Sens atual da LUNA que você já conhece</label>
+  <input id="baseSens" type="number" value="12" min="1" max="100">
+  <label for="refCm">…e com quantos cm/360 ele gira hoje?</label>
+  <input id="refCm" type="number" value="25" min="5" max="120">
+  <label for="ads">Mira (ADS): % da sensibilidade</label>
+  <input id="ads" type="number" value="70" min="10" max="200" step="5">
+  <div class="out" id="sensOut" aria-live="polite"></div>
+  <p class="sub">Sem DPI declarado, trocar de mouse muda a mira sem avisar. Com cm/360,
+  a sensação sobrevive à troca de mouse e de jogo.</p>
+</section>
+
+<section class="card" aria-labelledby="hDz">
+  <div class="step">Passo 2 · Repouso</div><h2 id="hDz">Deadzone medida, não chutada</h2>
+  <p>Deixe o mouse/stick parado e aperte o botão algumas vezes (simulação local).
+  No app real, as amostras vêm dos reports em repouso.</p>
+  <button id="btnSample">Capturar amostra em repouso</button>
+  <button class="secondary" id="btnDzReset">Limpar</button>
+  <div class="out" id="dzOut" aria-live="polite">Nenhuma amostra ainda.</div>
+</section>
+
+<section class="card" aria-labelledby="hRemap">
+  <div class="step">Passo 3 · Teclas</div><h2 id="hRemap">Remapeamento com conflito visível</h2>
+  <div class="keys" id="keys" aria-label="Teclado de demonstração"></div>
+  <label for="actFoot">Ação a pé (foot) usa a tecla</label>
+  <select id="actFoot"><option>F</option><option>E</option><option>SPACE</option></select>
+  <label for="actBoth">Ação em todos os modos (both) usa a tecla</label>
+  <select id="actBoth"><option>E</option><option>F</option><option>SPACE</option></select>
+  <div class="out" id="remapOut" aria-live="polite"></div>
+  <p class="sub">Mesma tecla em <b>foot</b> e <b>vehicle</b> é ok. Em <b>both</b> ela conta em
+  todos os modos — o conflito precisa aparecer antes de salvar, nomeando as duas ações.</p>
+</section>
+
+<section class="card" aria-labelledby="hStuck">
+  <div class="step">Segurança</div><h2 id="hStuck">Anti-stuck (tecla presa)</h2>
+  <p>Segure <span class="kbd">W</span> no teclado de verdade. Depois simule a queda do USB:
+  a tecla só libera com evidência (dispositivo sumiu / report parou / pânico),
+  nunca só porque ficou segurada muito tempo.</p>
+  <button class="danger" id="btnPanic">Pânico: soltar tudo (F9)</button>
+  <button class="secondary" id="btnUsbDrop">Simular queda do USB</button>
+  <div class="out" id="stuckOut" aria-live="polite">Nenhuma tecla segurada.</div>
+</section>
+
+<section class="card" aria-labelledby="hLat">
+  <div class="step">Latência</div><h2 id="hLat">Orçamento honesto</h2>
+  <label for="inject">Taxa de injeção</label>
+  <select id="inject"><option>60</option><option>120</option><option selected>250</option><option>500</option></select>
+  <label for="smooth">Suavização (smooth_ms)</label>
+  <input id="smooth" type="number" value="16" min="0" max="100">
+  <div class="out" id="latOut" aria-live="polite"></div>
+</section>
+
+<section class="card" aria-labelledby="hBackup">
+  <div class="step">Backup</div><h2 id="hBackup">Exportar / importar com validação</h2>
+  <button class="good" id="btnExport">Gerar backup</button>
+  <button class="secondary" id="btnImport">Validar o texto abaixo</button>
+  <label for="backupTxt">Backup (JSON versionado + checksum)</label>
+  <textarea id="backupTxt" rows="7" spellcheck="false"></textarea>
+  <div class="out" id="backupOut" aria-live="polite">Importar nunca apaga o perfil bom antes de validar.</div>
+</section>
+</div>
+
+<p class="sub" style="margin-top:24px">Protótipo: <span class="kbd">prototipo-calibracao.html</span> +
+<span class="kbd">calibracao.js</span> · teste: <span class="kbd">node test_calibracao.js</span> (18 testes).
+Nada aqui escreve no PS5 nem altera a v3.</p>
+
+<script src="calibracao.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), C=window.LunaCalib;
+const num=id=>parseFloat($(id).value);
+
+/* acessibilidade */
+const toggle=(btn,cls)=>{const on=document.body.classList.toggle(cls);$(btn).setAttribute("aria-pressed",on)};
+$("btnBig").onclick=()=>toggle("btnBig","big");
+$("btnHC").onclick=()=>toggle("btnHC","hc");
+$("btnRM").onclick=()=>toggle("btnRM","rm");
+const notes={pt:"Hoje: /test é PT-BR, mas Ajustes só tem ES/EN — unificar é item P0 da matriz.",
+ en:"Today: /test is PT-BR but Settings is ES/EN only — unifying is a P0 item.",
+ es:"Hoy: /test es PT-BR pero Ajustes solo tiene ES/EN — unificar es un ítem P0."};
+$("lang").onchange=e=>{$("langNote").textContent=notes[e.target.value];
+ document.documentElement.lang={pt:"pt-BR",en:"en",es:"es"}[e.target.value]};
+
+/* sensibilidade */
+function updSens(){
+  const dpi=num("dpi"),cm=num("cm"),base=num("baseSens"),ref=num("refCm"),ads=num("ads");
+  const counts=C.countsPer360(dpi,cm), sens=C.suggestedSens(base,ref,cm,1,100);
+  const el=$("sensOut");
+  if(counts===null||sens===null){el.className="out bad";el.textContent="⚠ Confira os números: DPI e cm/360 precisam ser maiores que zero.";return}
+  el.className="out ok";
+  el.innerHTML="✓ Giro completo = <b>"+Math.round(counts).toLocaleString("pt-BR")+" counts</b> do mouse.<br>"+
+   "Sens sugerido na LUNA: <b>"+sens+"</b> · mirando (ADS "+ads+"%): <b>"+C.adsSens(sens,ads)+"</b>.<br>"+
+   "Trocou de mouse? Informe o DPI novo e a sensação se mantém.";
+}
+["dpi","cm","baseSens","refCm","ads"].forEach(id=>$(id).addEventListener("input",updSens)); updSens();
+
+/* deadzone simulada */
+let samples=[];
+$("btnSample").onclick=()=>{samples.push(Math.round(Math.random()*5));
+  const r=C.suggestDeadzone(samples),el=$("dzOut");
+  if(!r.ok){el.className="out warn";el.textContent="⚠ "+samples.length+"/5 amostras — continue capturando com tudo parado.";return}
+  el.className="out ok";el.innerHTML="✓ "+r.n+" amostras · p95="+r.p95+" · deadzone sugerida: <b>"+r.value+"</b>"+
+   (r.warn?"<br>⚠ Jitter alto: verifique o hardware antes de aumentar a zona morta.":"")};
+$("btnDzReset").onclick=()=>{samples=[];$("dzOut").className="out";$("dzOut").textContent="Nenhuma amostra ainda."};
+
+/* remapeamento */
+const keyNames=["W","A","S","D","E","F","SPACE","SHIFT"];
+$("keys").innerHTML=keyNames.map(k=>'<div class="key" data-k="'+k+'">'+k+"</div>").join("");
+function updRemap(){
+  const actions=[{id:"interagir (foot)",layer:"foot",pc:[$("actFoot").value]},
+                 {id:"entrar/sair (both)",layer:"both",pc:[$("actBoth").value]}];
+  const conf=C.findRemapConflicts(actions),el=$("remapOut");
+  document.querySelectorAll(".key").forEach(k=>{
+    const used=actions.some(a=>a.pc.includes(k.dataset.k));
+    const bad=conf.some(c=>c.key===k.dataset.k);
+    k.className="key"+(bad?" down":used?" valid":"");
+    k.textContent=k.dataset.k+(bad?" ⚠":used?" ✓":"")});
+  if(conf.length){el.className="out bad";
+    el.textContent="⚠ Conflito: "+conf.map(c=>c.key+" em "+c.layer+" é de “"+c.a+"” e de “"+c.b+"”").join("; ")+
+    ". Troque uma das teclas — nada foi salvo."}
+  else{el.className="out ok";el.textContent="✓ Sem conflito. Pode salvar."}
+}
+["actFoot","actBoth"].forEach(id=>$(id).addEventListener("change",updRemap)); updRemap();
+
+/* anti-stuck */
+const down=new Set(); let lastReport=Date.now(), devicePresent=true;
+function updStuck(msg){
+  const rel=C.stuckKeysToRelease({down:[...down],lastReportMs:lastReport,devicePresent},Date.now(),1500);
+  rel.forEach(k=>down.delete(k));
+  const el=$("stuckOut");
+  el.className="out "+(rel.length?"warn":down.size?"":"ok");
+  el.textContent=(msg?msg+" ":"")+(rel.length?"⚠ Liberadas por segurança: "+rel.join(", ")+".":
+    down.size?"Segurando: "+[...down].join(", ")+" (report fresco — não libera).":"✓ Nenhuma tecla presa.");
+}
+addEventListener("keydown",e=>{if(e.key==="F9"){$("btnPanic").click();return}
+  down.add(e.key.toUpperCase());lastReport=Date.now();devicePresent=true;updStuck()});
+addEventListener("keyup",e=>{down.delete(e.key.toUpperCase());lastReport=Date.now();updStuck()});
+$("btnPanic").onclick=()=>{const had=[...down];down.clear();
+  $("stuckOut").className="out warn";
+  $("stuckOut").textContent="⚠ Pânico: soltou tudo"+(had.length?" ("+had.join(", ")+")":"")+". O jogo recebe tecla solta, não travada."};
+$("btnUsbDrop").onclick=()=>{devicePresent=false;lastReport=Date.now()-5000;updStuck("USB caiu.")};
+setInterval(()=>{if(down.size)updStuck()},500);
+
+/* latência */
+function updLat(){
+  const b=C.latencyBudgetMs({pollHz:1000,injectHz:num("inject"),smoothMs:num("smooth")});
+  const el=$("latOut");el.className="out "+(b.worstCaseMs>25?"warn":"ok");
+  el.innerHTML=(b.worstCaseMs>25?"⚠ ":"✓ ")+"Pior caso dos intervalos configuráveis: <b>"+b.worstCaseMs+" ms</b> "+
+   "(poll "+b.parts.poll+" + injeção "+b.parts.inject+" + suavização "+b.parts.smooth+").<br>"+b.note+".";
+}
+["inject","smooth"].forEach(id=>$(id).addEventListener("input",updLat)); updLat();
+
+/* backup */
+$("btnExport").onclick=()=>{
+  const payload={profile:"gta6",dpi:num("dpi"),cm360:num("cm"),
+    sens:C.suggestedSens(num("baseSens"),num("refCm"),num("cm"),1,100),ads_pct:num("ads")};
+  $("backupTxt").value=JSON.stringify(C.makeBackup(payload,{fromVersion:"prototipo-ux",created:new Date().toISOString()}),null,1);
+  $("backupOut").className="out ok";$("backupOut").textContent="✓ Backup gerado. Guarde fora do PS5 (celular/PC)."};
+$("btnImport").onclick=()=>{
+  let obj;try{obj=JSON.parse($("backupTxt").value)}catch(e){
+    $("backupOut").className="out bad";$("backupOut").textContent="⚠ Isso não é JSON válido — nada foi alterado.";return}
+  const r=C.validateBackup(obj),el=$("backupOut");
+  el.className="out "+(r.ok?"ok":"bad");
+  el.textContent=r.ok?"✓ Backup válido (schema "+obj.schema+", de "+(obj.fromVersion||"?")+"). No app real: mostrar diff e só então aplicar, guardando o anterior p/ rollback."
+                     :"⚠ Recusado: "+r.errors.join("; ")+". Perfil atual intacto."};
+</script>
+</body>
+</html>

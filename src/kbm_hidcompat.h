@@ -215,3 +215,12 @@ int kbm_hid_decode_both_i32(const KbmHidReportMap *map, const uint8_t *report,
                             size_t len, uint8_t kb_out[8], uint8_t *buttons,
                             int32_t *dx, int32_t *dy, int32_t *wheel,
                             int32_t *hwheel);
+
+/* v22: widest declared X/Y axis widths; 1 when both axes are decodable. */
+int kbm_hid_mouse_xy_bits(const KbmHidReportMap *map, int *bits_x, int *bits_y);
+/* v22: 1 = prefer Report Protocol for this mouse interface (descriptor
+ * valid with X/Y axes), 0 = safe Boot fallback. shared_iface = the same
+ * interface also carries the keyboard (then the map must carry it too). */
+int kbm_hid_choose_mouse_protocol(const KbmHidCandidate *cand,
+                                  const KbmHidReportMap *map, int map_ok,
+                                  int shared_iface);

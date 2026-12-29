@@ -71,7 +71,9 @@ typedef struct {
     char launched_by[32];   /* launcher that asked for this session's mode ("" = none) */
     int firmware_major;     /* decoded PS5 firmware, 0 = unknown */
     int firmware_minor;
-    char aim_mode[40];      /* raw_1_1 or analog_* reason */
+    char aim_mode[40];      /* raw_1_1 or analog_* reason (legacy) */
+    char aim_reason[32];    /* gate1 B1 single reason code */
+    char aim_label[96];     /* gate1 PT-BR "Mira 1:1 ATIVA/INATIVA - motivo" */
     int raw_active;
     int settings_open;
     int focus_app, game_app;
@@ -81,7 +83,7 @@ typedef struct {
     unsigned mouse_oscillations;
     char mouse_calib_state[24];  /* idle|running|ok|moved|cancelled */
     /* v16 effective input (what the virtual DualSense last got) */
-    char layer_name[16];    /* foot|car|bike|air|ps_menu */
+    char layer_name[16];    /* foot|car|moto|bike|air|passenger|ps_menu */
     char layer_reason[40];  /* why layer last changed */
     unsigned layer_seq;
     int auto_layer;         /* vehicle detection driving the layer */
@@ -90,6 +92,9 @@ typedef struct {
     int gta6_in_menu;       /* -1 unknown, 0 gameplay, 1 menu/map */
     int gta6_learned_layer; /* learned layer for class, -1 none */
     int gta6_read_age_ms;   /* age of last detection sample, -1 unknown */
+    int ads_active;         /* v22: RMB aim context live (immediate edge) */
+    int menu_mode;          /* v22: game map/pause menu (engine menu_mode) */
+    int weapon_wheel;       /* v22: physical Tab / slot macro holds the wheel */
     int move_x, move_y;     /* left stick -127..127 (W = move_y<0, S = >0) */
     int lx, ly, rx, ry;     /* raw stick bytes 0..255 */
     unsigned buttons;       /* DualSense button mask */
@@ -133,6 +138,12 @@ typedef struct {
 int kbm_api_state_json(KbmApi *api, const char *edit, char *buf, size_t n);
 /* GET /api/test_state JSON. Read-only; never includes the session token. */
 int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n);
+/* GET /api/hud_state JSON (v22): current context (foot/car/moto/bike/air/
+ * passenger/ps_menu/menu/f7), manual/in-vehicle/aiming/menu/stick/pointer
+ * flags, the context's actions with live remapped keys, a remaps alias map
+ * for the /hud page and the in-game settings checklist. Read-only, no live
+ * keystrokes, so it is not session-token gated (second screen / PiP). */
+int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n);
 /* Fill title/name/source/native_suggested/profile from the resolver. Lock held. */
 void kbm_runtime_set_title(KbmRuntime *rt, const KbmConfig *c, const char *tid);
 /* path like "/api/bind". Writes a JSON reply into out. Returns HTTP status. */

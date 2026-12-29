@@ -775,3 +775,40 @@ int kbm_hid_decode_both_i32(const KbmHidReportMap *map, const uint8_t *report,
     if (mask) return mask;
     return kr < 0 ? kr : mr;
 }
+
+/* ---- v22 mouse-maximum protocol choice (pure, host-tested) -------------- */
+
+/* Widest X / Y field the descriptor declares (page 0x01, usages 0x30/0x31).
+ * Returns 1 when both axes exist with a sane width, else 0. */
+int kbm_hid_mouse_xy_bits(const KbmHidReportMap *map, int *bits_x, int *bits_y) {
+    int bx = 0, by = 0;
+    if (bits_x) *bits_x = 0;
+    if (bits_y) *bits_y = 0;
+    if (!map) return 0;
+    for (int i = 0; i < map->field_count; ++i) {
+        const KbmHidField *f = &map->fields[i];
+        if (f->usage_page != 0x01 || f->bit_size == 0 || f->bit_size > 32) continue;
+        if (f->usage == 0x30 && f->bit_size > bx) bx = f->bit_size;
+        else if (f->usage == 0x31 && f->bit_size > by) by = f->bit_size;
+    }
+    if (bits_x) *bits_x = bx;
+    if (bits_y) *bits_y = by;
+    return bx >= 8 && by >= 8;
+}
+
+/* Which HID protocol the mouse interface should run: 1 = Report, 0 = Boot.
+ * v22 prefers Report whenever the report descriptor parsed and declares
+ * decodable X/Y axes: that is what unlocks 12/16-bit deltas (no +-127 boot
+ * clip) and Mouse4/Mouse5 on boot-capable mice. Boot stays the safe
+ * fallback when there is no usable descriptor; the bridge also falls back
+ * at runtime if SET_PROTOCOL(1) fails or no report decodes. A combined
+ * keyboard+mouse interface (shared_iface) only switches when the map also
+ * carries the keyboard half, so the keyboard can never be stranded. */
+int kbm_hid_choose_mouse_protocol(const KbmHidCandidate *cand,
+                                  const KbmHidReportMap *map, int map_ok,
+                                  int shared_iface) {
+    if (cand && (cand->flags & KBM_HID_CAND_REPORT_ONLY)) return 1;
+    if (!map_ok || !map || !map->has_mouse) return 0;
+    if (shared_iface && !map->has_keyboard) return 0;
+    return kbm_hid_mouse_xy_bits(map, NULL, NULL) ? 1 : 0;
+}

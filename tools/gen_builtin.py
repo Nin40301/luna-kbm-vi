@@ -97,7 +97,7 @@ def key_code(name, where):
     return KEYS[name]
 
 
-LAYERS = {"foot": 0, "vehicle": 1, "car": 1, "both": 2, "bike": 3, "air": 4}
+LAYERS = {"foot": 0, "vehicle": 1, "car": 1, "both": 2, "bike": 3, "bicycle": 3, "bicicleta": 3, "air": 4, "moto": 5, "motorbike": 5, "passenger": 6, "passageiro": 6}
 
 
 def load_profile(path, kind):
@@ -133,18 +133,27 @@ def load_profile(path, kind):
             aid = slug(lab, used)
         layer = LAYERS.get(a.get("layer", "foot"))
         if layer is None:
-            die(f"{where}: layer must be foot, vehicle or both")
+            die(f"{where}: layer must be foot, vehicle, both, bike, air, moto or passenger")
         out.append((aid, lab, out_mask(a.get("ps5", ""), where), key_code(pc[0], where), key_code(pc[1], where), layer))
-    # one key -> one action per layer ('both' counts for each layer)
-    for L in (0, 1, 3, 4):
+    # one key -> one action per effective layer.  Priority (later wins,
+    # intentional override): both < vehicle < moto; both < passenger;
+    # both < foot/vehicle/bike/air.  A clash inside one priority level
+    # is an error; NONE blockers (out=0, e.g. passenger WASD) and the
+    # automatic move_* actions never clash.
+    for L, prio in ((0, (2, 0)), (1, (2, 1)), (3, (2, 3)), (4, (2, 4)),
+                    (5, (2, 1, 5)), (6, (2, 6))):
         seen = {}
-        for aid, _, _, k1, k2, lay in out:
-            if lay not in (L, 2) or aid.startswith("move_"):
-                continue
-            for k in (k1, k2):
-                if k and seen.setdefault(k, aid) != aid:
-                    die(f"{path}: key 0x{k:02x} used by '{seen[k]}' and '{aid}' in the same layer")
+        for level in prio:
+            level_seen = {}
+            for aid, _, m, k1, k2, lay in out:
+                if lay != level or aid.startswith("move_") or not m:
+                    continue
+                for k in (k1, k2):
+                    if k and level_seen.setdefault(k, aid) != aid:
+                        die(f"{path}: key 0x{k:02x} used by '{level_seen[k]}' and '{aid}' in the same layer")
+            seen.update(level_seen)
     # arrows are a secondary movement key, unless the PC version uses them on foot for something else
+    # (v22 GTA: RIGHT is dpad_right on foot, so move_right must not keep it)
     taken = {k for (aid, _, _, k1, k2, lay) in out if not aid.startswith("move_") and lay in (0, 2) for k in (k1, k2) if k}
     out = [(aid, lab, m, k1, 0 if (aid.startswith("move_") and k2 in taken) else k2, lay) for (aid, lab, m, k1, k2, lay) in out]
     if any(k in taken for k in ((KEYS["LGUI"], KEYS["RGUI"]) + (() if d.get("no_auto_move") else (KEYS["W"], KEYS["A"], KEYS["S"], KEYS["D"])))):
@@ -170,7 +179,9 @@ def load_profile(path, kind):
     return {"id": pid, "name": name, "kind": kind, "mouse": mouse, "template": d.get("template", "generic"), "conf": conf,
             "ads": max(25, min(400, ads)), "sens": opt("sens",1,50), "raw_sens": opt("raw_sens",1,50), "raw_cm360_x10": opt("raw_cm360_x10",50,1000), "shift_mode": opt("shift_mode",0,2), "analog_sat_cps": opt("analog_sat_cps",500,12000),
             "mouse_dpi": opt("mouse_dpi",100,32000), "smooth_ms": opt("smooth_ms",4,60),
-            "deadzone": opt("deadzone",0,90), "curve": opt("curve",0,100), "anti_jitter": opt("anti_jitter",0,2), "y_stabilize": opt("y_stabilize",0,100), "native": bool(d.get("native_kbm_ps5") is True), "actions": out,
+            "deadzone": opt("deadzone",0,90), "curve": opt("curve",0,100), "anti_jitter": opt("anti_jitter",0,2), "y_stabilize": opt("y_stabilize",0,100),
+            "pedal_accel_ms": max(0, min(400, int(d.get("pedal_accel_ms", 0) or 0))),
+            "pedal_brake_ms": max(0, min(400, int(d.get("pedal_brake_ms", 0) or 0))), "native": bool(d.get("native_kbm_ps5") is True), "actions": out,
             "notes": (d.get("notes") or "")[:700], "sources": d.get("sources") or [],
             "manual": bool(d.get("manual")), "tips": (d.get("tips") or {}).get("es", ""), "tips_en": (d.get("tips") or {}).get("en", "")}
 
@@ -278,6 +289,7 @@ typedef struct {{
     uint8_t native;      /* PS5 version supports KB+M natively */
     int16_t ads_pct, sens, raw_sens, smooth_ms, deadzone, curve, anti_jitter, y_stabilize;
     int32_t mouse_dpi, raw_cm360_x10, shift_mode, analog_sat_cps;
+    int16_t pedal_accel_ms, pedal_brake_ms;
     int n;
     const KbmBuiltinAction *a;
 }} KbmBuiltinProfile;
@@ -302,7 +314,7 @@ extern const char KBM_CONCEPT_NAMES[];
     out.append("const KbmBuiltinProfile KBM_BUILTIN[KBM_BUILTIN_COUNT] = {")
     for i, p in enumerate(allp):
         out.append(f"  {{{c_str(p['id'])}, {c_str(p['name'])}, {c_str(I18N['names'].get(p['name'], p['name']))}, {c_str(p['template'])}, {c_str(p['notes'])}, {c_str(p['tips'])}, {c_str(p['tips_en'])}, "
-                   f"{p['kind']}, {p['mouse']}, {p['conf']}, {int(p['native'])}, {p['ads']}, {p['sens']}, {p['raw_sens']}, {p['smooth_ms']}, {p['deadzone']}, {p['curve']}, {p['anti_jitter']}, {p['y_stabilize']}, {p['mouse_dpi']}, {p['raw_cm360_x10']}, {p['shift_mode']}, {p['analog_sat_cps']}, {len(p['actions'])}, A{i}}},")
+                   f"{p['kind']}, {p['mouse']}, {p['conf']}, {int(p['native'])}, {p['ads']}, {p['sens']}, {p['raw_sens']}, {p['smooth_ms']}, {p['deadzone']}, {p['curve']}, {p['anti_jitter']}, {p['y_stabilize']}, {p['mouse_dpi']}, {p['raw_cm360_x10']}, {p['shift_mode']}, {p['analog_sat_cps']}, {p['pedal_accel_ms']}, {p['pedal_brake_ms']}, {len(p['actions'])}, A{i}}},")
     out.append("};")
     blob, offs = bytearray(), []
     for disp, _, _ in concepts:

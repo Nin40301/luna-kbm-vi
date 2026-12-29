@@ -1,0 +1,1 @@
+fuzz OK: 200000 iterations, 3685 descriptors parsed, no invariant/ASan failure

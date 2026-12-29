@@ -1,0 +1,149 @@
+--- a/src/kbm_usbfs.c
++++ b/src/kbm_usbfs.c
+@@ -89,6 +89,7 @@
+ }
+ 
+ int kbm_usbfs_arm(KbmUsbFs *u, int idx) {
++    if (!u || idx < 0 || idx >= KBM_MAX_EP) { errno = EINVAL; return -1; }
+     KbmEp *e = &u->ep[idx];
+     struct usb_fs_endpoint *f = &u->fs[idx];
+     struct usb_fs_start st;
+@@ -197,9 +198,15 @@
+             continue;
+         }
+         handle_completion(u, c.ep_index, now_ns);
++        /* Rearm this endpoint immediately: do not make it wait while the
++         * remaining queued completions are handled (device NAK/coalesce). */
++        if (rearm && u->ep[c.ep_index].open && !u->ep[c.ep_index].in_flight) {
++            if (kbm_usbfs_arm(u, c.ep_index) < 0) return -1;
++        }
+     }
+     if ((uint32_t)handled > u->max_batch) u->max_batch = (uint32_t)handled;
+     if (rearm) {
++        /* Safety net for endpoints that were idle before this drain. */
+         for (int i = 0; i < u->n_ep; ++i) {
+             if (u->ep[i].open && !u->ep[i].in_flight) {
+                 if (kbm_usbfs_arm(u, i) < 0) return -1;
+--- a/src/kbm_engine.c
++++ b/src/kbm_engine.c
+@@ -105,8 +105,9 @@
+ 
+ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
+     if (!r || n < 8 || owner < 0) return 0;
+-    /* 0x01..0x03 = ErrorRollOver/POSTFail/Undefined: keep previous state. */
+-    for (int i = 2; i < 8; ++i) if (r[i] >= 1 && r[i] <= 3) return 0;
++    /* 0x01 = ErrorRollOver: keep previous state. 0x02/0x03 slots are
++     * ignored below instead of poisoning the whole report. */
++    for (int i = 2; i < 8; ++i) if (r[i] == 1) return 0;
+     if (e->keyboard_owner >= 0 && e->keyboard_owner != owner) {
+         int any = r[0] != 0;
+         for (int i = 2; i < 8; ++i) any |= r[i] >= 4;
+@@ -171,6 +172,8 @@
+ 
+ void kbm_release_all(KbmEngine *e) {
+     if (!e) return;
++    e->keyboard_owner = -1;
++    e->mouse_owner = -1;
+     memset(e->down, 0, sizeof(e->down));
+     memset(e->suppress, 0, sizeof(e->suppress));
+     e->capture_armed = 0;
+--- a/src/kbm_luna.c
++++ b/src/kbm_luna.c
+@@ -219,3 +219,13 @@
+     if (n < 0 || (size_t)n >= out_n) return -1;
+     return n;
+ }
++
++KbmLunaStuckAction kbm_luna_stuck_decision2(int any_down, uint64_t down_since_ns,
++                                            uint64_t last_report_ns, uint64_t now_ns,
++                                            int stream_healthy) {
++    KbmLunaStuckAction a = kbm_luna_stuck_decision(any_down, down_since_ns,
++                                                   last_report_ns, now_ns);
++    if (a == KBM_LUNA_STUCK_RELEASE && stream_healthy)
++        return KBM_LUNA_STUCK_WARN;
++    return a;
++}
+--- a/src/kbm_luna.h
++++ b/src/kbm_luna.h
+@@ -84,3 +84,10 @@
+ int kbm_luna_backup_manifest(const char *version, const char *name,
+                              const void *data, size_t len,
+                              char *out, size_t out_n);
++
++/* stream_healthy != 0 means the USB worker/endpoint is alive with no
++ * start/complete errors: silence then means "key legitimately held"
++ * (change-only HID), never a reason to release. */
++KbmLunaStuckAction kbm_luna_stuck_decision2(int any_down, uint64_t down_since_ns,
++                                            uint64_t last_report_ns, uint64_t now_ns,
++                                            int stream_healthy);
+--- a/src/kbm_bridge.c
++++ b/src/kbm_bridge.c
+@@ -1121,7 +1121,7 @@
+     return -1;
+ }
+ static int fetch_report_map(int fd, const KbmHidCandidate *cand, KbmHidReportMap *map) {
+-    static uint8_t raw[KBM_HID_MAX_DESC_BYTES];
++    static __thread uint8_t raw[KBM_HID_MAX_DESC_BYTES]; /* was shared across workers */
+     if (!cand || !map || cand->report_desc_len == 0) return -1;
+     uint16_t want = cand->report_desc_len;
+     if (want > sizeof(raw)) want = sizeof(raw);
+@@ -1207,7 +1207,11 @@
+         const KbmHidReportMap *map = &c->maps[ep_idx];
+         int want_decode = meta->protocol == 1 || map->has_report_id ||
+                           (kind == KBM_KIND_KEYBOARD && len != 8) ||
+-                          (kind == KBM_KIND_MOUSE && len > 8) || kind == KBM_KIND_BOTH;
++                          (kind == KBM_KIND_MOUSE && len > 8) || kind == KBM_KIND_BOTH ||
++                          /* report layout differs from boot shape (16-bit
++                           * mouse len 6, NKRO map, ...): trust the map */
++                          (map->max_input_bytes != 0 && map->max_input_bytes != len) ||
++                          (kind == KBM_KIND_MOUSE && map->max_input_bytes > 4);
+         if (want_decode) {
+             int r = 0;
+             if (kind == KBM_KIND_KEYBOARD || kind == KBM_KIND_BOTH)
+@@ -1229,7 +1233,7 @@
+     if (ep_idx >= 0 && ep_idx < KBM_MAX_EP && len >= 3) {
+         int report_active = kind == KBM_KIND_KEYBOARD
+             ? (buf[0] != 0 || (len >= 8 && (buf[2] || buf[3] || buf[4] || buf[5] || buf[6] || buf[7])))
+-            : (buf[0] != 0 || buf[1] != 0 || buf[2] != 0);
++            : (buf[0] != 0 || buf[1] != 0 || buf[2] != 0 || (len >= 4 && buf[3] != 0));
+         int *owner_ep = kind == KBM_KIND_KEYBOARD ? &c->kb_ep_owner : &c->mouse_ep_owner;
+         if (*owner_ep >= 0 && *owner_ep != ep_idx) {
+             if (!report_active) return 0; /* idle chatter from another endpoint */
+@@ -1571,7 +1575,15 @@
+                         continue;
+                     }
+                     ctx.ep_kind[idx] = kind;
+-                    if (map_ok) { ctx.maps[idx] = map; ctx.map_valid[idx] = 1; }
++                    if (map_ok) {
++                        ctx.maps[idx] = map; ctx.map_valid[idx] = 1;
++                        /* Request exactly one report, not one packet:
++                         * a 16-byte NKRO report on an 8-byte MPS endpoint
++                         * must collect both packets. */
++                        if (map.max_input_bytes > 0)
++                            u->ep[idx].req_len = map.max_input_bytes > KBM_MAX_REPORT
++                                ? KBM_MAX_REPORT : map.max_input_bytes;
++                    }
+                     ++idx;
+                 }
+             }
+@@ -2166,12 +2178,16 @@
+                 int release = 0;
+                 pthread_mutex_lock(&g_lock);
+                 g_test.now_ns = now;
+-                KbmLunaStuckAction kb = kbm_luna_stuck_decision(
++                /* Silence alone is a legit hold on change-only HID.
++                 * Only release when the stream is unhealthy (no receiver
++                 * captured); otherwise resync via GET_REPORT instead. */
++                int stream_healthy = g_rt.receiver;
++                KbmLunaStuckAction kb = kbm_luna_stuck_decision2(
+                     g_test.keys_down_since_ns != 0, g_test.keys_down_since_ns,
+-                    g_test.kb_last_ns, now);
+-                KbmLunaStuckAction ms = kbm_luna_stuck_decision(
++                    g_test.kb_last_ns, now, stream_healthy);
++                KbmLunaStuckAction ms = kbm_luna_stuck_decision2(
+                     g_test.mouse_buttons_since_ns != 0, g_test.mouse_buttons_since_ns,
+-                    g_test.mouse_last_ns, now);
++                    g_test.mouse_last_ns, now, stream_healthy);
+                 if (kb == KBM_LUNA_STUCK_RELEASE || ms == KBM_LUNA_STUCK_RELEASE) {
+                     kbm_release_all(&g_engine);
+                     memset(g_test.keys_down, 0, sizeof(g_test.keys_down));

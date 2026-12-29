@@ -16,6 +16,12 @@
  */
 #include "kbm_gta6.h"
 #include "kbm_engine.h"
+#ifndef KBM_LAYER_MOTO
+#define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
+#endif
+#ifndef KBM_LAYER_PASSENGER
+#define KBM_LAYER_PASSENGER 6 /* v22 */
+#endif
 
 #include <math.h>
 #include <pthread.h>
@@ -38,7 +44,11 @@ static int learned_locked(uint32_t vt) {
 }
 
 void gta6_learn_layer(uint32_t vt, int layer) {
-    if (!vt || layer < KBM_LAYER_FOOT || layer > KBM_LAYER_AIR || layer == KBM_LAYER_BOTH) return;
+    /* Gate2: passenger is a seat, not a vehicle class. Persisting it by
+     * class would make the DRIVER of that same car model inherit the
+     * passenger layer next time (W/S dead). Never learn it. */
+    if (!vt || layer < KBM_LAYER_FOOT || layer > KBM_LAYER_PASSENGER ||
+        layer == KBM_LAYER_BOTH || layer == KBM_LAYER_PASSENGER) return;
     pthread_mutex_lock(&g_lock6);
     int i = 0;
     while (i < g_n_classes && g_classes[i].vt != vt) ++i;
@@ -53,7 +63,9 @@ void gta6_learn_layer(uint32_t vt, int layer) {
 }
 
 static const char *layer_word(int l) {
-    return l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" : l == KBM_LAYER_FOOT ? "foot" : "car";
+    return l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" :
+           l == KBM_LAYER_MOTO ? "moto" : l == KBM_LAYER_PASSENGER ? "passenger" :
+           l == KBM_LAYER_FOOT ? "foot" : "car";
 }
 
 void gta6_load_learned(const char *path) {
@@ -66,8 +78,9 @@ void gta6_load_learned(const char *path) {
         unsigned vt = 0; char w[16] = {0};
         if (line[0] == '#' || sscanf(line, "%x %15s", &vt, w) != 2 || !vt) continue;
         int l = !strcmp(w, "bike") ? KBM_LAYER_BIKE : !strcmp(w, "air") ? KBM_LAYER_AIR :
+                !strcmp(w, "moto") ? KBM_LAYER_MOTO : !strcmp(w, "passenger") ? KBM_LAYER_PASSENGER :
                 !strcmp(w, "car") ? KBM_LAYER_VEHICLE : !strcmp(w, "foot") ? KBM_LAYER_FOOT : -1;
-        if (l < 0) continue;
+        if (l < 0 || l == KBM_LAYER_PASSENGER) continue; /* gate2: legacy passenger rows dropped */
         g_classes[g_n_classes].vt = vt;
         g_classes[g_n_classes].layer = l;
         ++g_n_classes;
@@ -86,7 +99,10 @@ void gta6_save_learned_if_dirty(const char *path) {
     if (f) {
         fprintf(f, "# GTA VI vehicle classes (vtable RVA, v01.002.001) -> mode. Learned when you press the\n"
                    "# vehicle-mode key inside a vehicle. Delete this file to forget them.\n");
-        for (int i = 0; i < g_n_classes; ++i) fprintf(f, "%08x %s\n", g_classes[i].vt, layer_word(g_classes[i].layer));
+        for (int i = 0; i < g_n_classes; ++i) {
+            if (g_classes[i].layer == KBM_LAYER_PASSENGER) continue;
+            fprintf(f, "%08x %s\n", g_classes[i].vt, layer_word(g_classes[i].layer));
+        }
         if (fclose(f) == 0 && rename(tmp, path) == 0) g_classes_dirty = 0;
     }
     pthread_mutex_unlock(&g_lock6);
@@ -173,6 +189,13 @@ static uint32_t g_vclass;
 static uint64_t g_veh;                     /* CVehicle* while in a vehicle with a known class, else 0 */
 static uint64_t g_last_try_ns, g_last_poll_ns, g_last_call_ns, g_last_cave_ns, g_hit_change_ns, g_last_mouse_ns;
 static uint32_t g_last_hits, g_reset_seq;
+/* v22 read-only telemetry sampled in gta6_poll (frame_hits / g_camtime_ms). */
+static uint32_t g_tel_hits, g_tel_camtime, g_tel_cave_last;
+static int g_tel_camtime_valid, g_tel_rate_x10;
+static uint32_t g_tel_prev_hits;
+static uint64_t g_tel_prev_ns;
+static uint32_t g_tel_prev_camtime;
+static uint64_t g_camtime_change_ns;
 static double g_acc_yaw, g_acc_pitch;
 
 static uint64_t mono(void) {
@@ -286,6 +309,7 @@ static void detach_locked(const char *why) {
     if (g_pid > 0) RLOG("detached (%s)\n", why);
     g_pid = -1; g_base = g_cr3 = g_state_pa = 0;
     g_hooked = 0; g_enabled_val = 0; g_hook_live = 0;
+    g_tel_camtime_valid = 0; g_tel_rate_x10 = 0; g_tel_prev_ns = 0;
     g_in_vehicle = -1; g_vclass = 0; g_veh = 0; g_last_mouse_ns = 0;
     g_state = GTA6_ST_WAITING;
 }
@@ -486,7 +510,12 @@ int gta6_gearscan(int action, const char *path, char *msg, size_t n) {
 
 void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
     pthread_mutex_lock(&g_lock6);
-    if (now - g_last_call_ns < 50000000ull) { pthread_mutex_unlock(&g_lock6); return; }   /* 20 Hz is plenty */
+    /* v22 adaptive return: while the camera hook is not live (menu/map/
+     * weapon wheel just closed) poll fast so raw aim comes back in ~50 ms
+     * instead of up to 150 ms; steady gameplay keeps the cheap cadence.
+     * The body only does bounded read-only sampling under g_lock6. */
+    uint64_t call_gate = g_hook_live ? 50000000ull : 16000000ull;
+    if (now - g_last_call_ns < call_gate) { pthread_mutex_unlock(&g_lock6); return; }
     g_last_call_ns = now;
     g_hooks_allowed = hooks_allowed;
     if (!is_gta6) {
@@ -505,7 +534,7 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
         pthread_mutex_unlock(&g_lock6);
         return;
     }
-    if (now - g_last_poll_ns < 150000000ull) { pthread_mutex_unlock(&g_lock6); return; }
+    if (now - g_last_poll_ns < (g_hook_live ? 150000000ull : 50000000ull)) { pthread_mutex_unlock(&g_lock6); return; }
     g_last_poll_ns = now;
     if (!alive()) { detach_locked("game closed"); pthread_mutex_unlock(&g_lock6); return; }
 
@@ -518,8 +547,27 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
     }
 
     if (g_hooked) {
-        uint32_t hits = 0;
-        if (state_rw(0x18, &hits, 4, 0)) { detach_locked("state unreadable"); pthread_mutex_unlock(&g_lock6); return; }
+        /* frame_hits (0x18) .. last_time (0x24) in one read; telemetry only. */
+        uint32_t tel[4] = {0, 0, 0, 0};
+        if (state_rw(0x18, tel, sizeof(tel), 0)) { detach_locked("state unreadable"); pthread_mutex_unlock(&g_lock6); return; }
+        uint32_t hits = tel[0];
+        g_tel_hits = hits;
+        g_tel_cave_last = tel[3];
+        if (g_tel_prev_ns && now > g_tel_prev_ns) {
+            uint64_t dh = hits - g_tel_prev_hits;   /* unsigned wrap-safe */
+            uint64_t dt_ms = (now - g_tel_prev_ns) / 1000000ull;
+            if (dt_ms) g_tel_rate_x10 = (int)(dh * 10000ull / dt_ms);
+        }
+        g_tel_prev_hits = hits;
+        g_tel_prev_ns = now;
+        /* g_camtime_ms: read-only sample of the known RVA; failure just
+         * marks the value invalid, it never blocks detection/raw aim. */
+        uint32_t ct = 0;
+        g_tel_camtime_valid = phys_rw(g_base + CAMTIME_RVA, &ct, 4, 0) == 0;
+        if (g_tel_camtime_valid) {
+            g_tel_camtime = ct;
+            if (ct != g_tel_prev_camtime) { g_tel_prev_camtime = ct; g_camtime_change_ns = now; }
+        }
         if (hits != g_last_hits) { g_last_hits = hits; g_hit_change_ns = now; }
         g_hook_live = g_hit_change_ns && now - g_hit_change_ns < 350000000ull;
         if (now - g_last_cave_ns >= 1000000000ull) {   /* someone overwrote the cave? */
@@ -561,6 +609,18 @@ void gta6_info(Gta6Info *o) {
     o->in_menu = g_hooked ? !g_hook_live : -1;
     o->vehicle_class = g_vclass;
     o->learned_layer = g_vclass ? learned_locked(g_vclass) : -1;
+    o->frame_hits = g_tel_hits;
+    o->frame_hits_rate_hz_x10 = g_tel_rate_x10;
+    o->camtime_ms = g_tel_camtime;
+    o->camtime_valid = g_hooked && g_tel_camtime_valid;
+    o->cave_last_time_ms = g_tel_cave_last;
+    o->hook_live = g_hook_live;
+    {
+        uint64_t now = mono();
+        o->hook_age_ms = g_hit_change_ns ? (int)((now - g_hit_change_ns) / 1000000ull) : -1;
+        o->camtime_age_ms = (g_hooked && g_tel_camtime_valid && g_camtime_change_ns)
+            ? (int)((now - g_camtime_change_ns) / 1000000ull) : -1;
+    }
     pthread_mutex_unlock(&g_lock6);
 }
 
@@ -634,7 +694,7 @@ void gta6_shutdown(void) {
 static int g_fake_state = GTA6_ST_OFF;
 void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) { (void)now; (void)hooks_allowed; g_fake_state = is_gta6 ? GTA6_ST_WAITING : GTA6_ST_OFF; }
 int  gta6_set_wanted(int want) { (void)want; return 0; }
-void gta6_info(Gta6Info *o) { o->state = g_fake_state; o->in_vehicle = -1; o->in_menu = -1; o->vehicle_class = 0; o->learned_layer = -1; }
+void gta6_info(Gta6Info *o) { memset(o, 0, sizeof(*o)); o->state = g_fake_state; o->in_vehicle = -1; o->in_menu = -1; o->vehicle_class = 0; o->learned_layer = -1; o->hook_age_ms = -1; o->camtime_age_ms = -1; }
 void gta6_feed(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
 void gta6_feed_milli(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
 void gta6_feed_cm360(int dx, int dy, int c, int d, int y, int a, int i, int l) { (void)dx; (void)dy; (void)c; (void)d; (void)y; (void)a; (void)i; (void)l; }

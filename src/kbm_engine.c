@@ -10,12 +10,14 @@ void kbm_mapping_defaults(KbmMapping *m) {
     memset(m, 0, sizeof(*m));
     m->sens = 8;
     m->raw_sens = 8;
-    m->raw_cm360_x10 = 71;  /* legacy raw_sens 8 at 800 DPI, preserved feel */
+    m->raw_cm360_x10 = 250; /* v22 forced GTA raw aim: 25.0 cm/360 @ 800 DPI
+                             * (~0.00080 rad/count); other profiles do not
+                             * use the raw path, so this is inert for them */
     m->shift_mode = 1;      /* click L3 (v20 intent, without the 100 ms cut bug) */
     m->analog_sat_cps = 3000;
     m->mouse_dpi = 800;
     m->yratio = 100;
-    m->smooth_ms = 16;
+    m->smooth_ms = 8;    /* v22: minimum analog-fallback window (W=16 ms) */
     m->deadzone = 0;    /* v0.6 had none and felt right in RE2R */
     m->invert_y = 0;
     m->wheel_ms = 80;
@@ -23,6 +25,8 @@ void kbm_mapping_defaults(KbmMapping *m) {
     m->pointer_sens = 10;
     m->anti_jitter = 0;
     m->y_stabilize = 0;
+    m->pedal_accel_ms = 0;  /* instant unless a profile (GTA VI: 160/110) sets it */
+    m->pedal_brake_ms = 0;
 }
 
 void kbm_init(KbmEngine *e) {
@@ -40,21 +44,36 @@ static const uint64_t *layer_table(const KbmEngine *e) {
     case KBM_LAYER_VEHICLE: return e->map.out_veh;
     case KBM_LAYER_BIKE:    return e->map.out_bike;
     case KBM_LAYER_AIR:     return e->map.out_air;
+    case KBM_LAYER_MOTO:    return e->map.out_moto;
+    case KBM_LAYER_PASSENGER: return e->map.out_passenger;
     default:                return e->map.out;
     }
 }
 
 static int next_mode(const KbmEngine *e) {
-    static const int order[4] = {KBM_LAYER_FOOT, KBM_LAYER_VEHICLE, KBM_LAYER_BIKE, KBM_LAYER_AIR};
+    /* v22 cycle: car -> moto -> passenger -> bicycle -> aircraft -> foot.
+     * Foot stays in the cycle (wheelchair / manual END exit); modes the
+     * profile does not define are skipped, so older profiles keep their
+     * foot -> car -> bike -> air cycle unchanged. */
+    static const int order[6] = {KBM_LAYER_FOOT, KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
+                                 KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR};
     int i = 0;
-    while (i < 4 && order[i] != e->layer) ++i;
-    for (int k = 1; k <= 4; ++k) {
-        int l = order[(i + k) % 4];
+    while (i < 6 && order[i] != e->layer) ++i;
+    if (i >= 6) i = 0;
+    for (int k = 1; k <= 6; ++k) {
+        int l = order[(i + k) % 6];
         if (l == KBM_LAYER_FOOT || (e->map.layers & KBM_LAYER_BIT(l))) return l;
     }
     return KBM_LAYER_FOOT;
 }
 
+static int mode_cycle_bound(const KbmEngine *e, uint8_t code) {
+    return (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_moto[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_passenger[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_bike[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_air[code] & KBM_OUT_MODE_CYCLE);
+}
 static void macro_trigger(KbmEngine *e, int kind, int slot, uint32_t button, uint8_t code) {
     if (e->menu_mode) return;
     if (kind == 6 && e->macro_kind && e->macro_kind != 5) e->macro_kind = 0;
@@ -102,15 +121,13 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
                 set_layer_reason_except(e, next_mode(e), "manual_end", code);
                 e->manual_layer_active = e->layer != KBM_LAYER_FOOT;
             } else if (e->auto_layer && e->in_vehicle &&
-                       ((m & KBM_OUT_MODE_CYCLE) ||
-                        (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE))) {
+                       ((m & KBM_OUT_MODE_CYCLE) || mode_cycle_bound(e, code))) {
                 set_layer_reason_except(e, next_mode(e), "manual_b_in_vehicle", code);
             }
             /* No detection: layer stays where END put it; doubt = foot
              * is enforced by the bridge when detection is lost. */
         } else if (e->auto_layer) {
-            if (((m & KBM_OUT_MODE_CYCLE) ||
-                 (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE)) && e->in_vehicle)
+            if (((m & KBM_OUT_MODE_CYCLE) || mode_cycle_bound(e, code)) && e->in_vehicle)
                 set_layer_reason_except(e, next_mode(e), "manual_b_in_vehicle", code);
         } else if (m & KBM_OUT_MODE_TOGGLE) {
             set_layer_reason_except(e, e->layer == KBM_LAYER_FOOT ? KBM_LAYER_VEHICLE : KBM_LAYER_FOOT,
@@ -152,7 +169,7 @@ void kbm_calib_start(KbmEngine *e, uint64_t t_ns) {
 
 static void set_layer_reason_except(KbmEngine *e, int layer, const char *reason, uint8_t except_code) {
     int ok = e->map.has_layers && layer != KBM_LAYER_FOOT && layer != KBM_LAYER_BOTH &&
-             layer >= 0 && layer <= KBM_LAYER_AIR && (e->map.layers & KBM_LAYER_BIT(layer));
+             layer >= 0 && layer <= KBM_LAYER_MAX && (e->map.layers & KBM_LAYER_BIT(layer));
     int want = ok ? layer : KBM_LAYER_FOOT;
     if (want != e->layer) {
         ++e->layer_seq;
@@ -338,6 +355,7 @@ void kbm_reset_motion(KbmEngine *e) {
     e->stick_carry_x_milli = e->stick_carry_y_milli = 0;
     e->pointer_carry_x_milli = e->pointer_carry_y_milli = 0;
     e->trig_l2_milli = e->trig_r2_milli = 0; e->trig_last_ns = 0;
+    e->trig_l2_start_ns = e->trig_r2_start_ns = 0;
     e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
     e->jitter.stab_held_y_milli = 0;
     e->jitter.prev_x_milli = e->jitter.prev_y_milli = 0;
@@ -374,6 +392,16 @@ static void shape_stick_milli(long sx_milli, long sy_milli, int dz, int curve, i
     }
     long mag = lo;
     if (mag < 1) mag = 1;
+    if (!dz && !curve) {
+        /* v22 linear fallback: exact vector scaling, no xn quantization
+         * step that erased sub-unit axes of slow shallow diagonals.
+         * Below saturation this is the identity, so the fractional
+         * carry downstream sees the true milli-stick desire. */
+        long m = mag > 127000 ? 127000 : mag;
+        *ox = (int)(sx_milli * m / mag);
+        *oy = (int)(sy_milli * m / mag);
+        return;
+    }
     long m = mag > 127000 ? 127000 : mag;
     long xn = m * 1024 / 127000;
     /* v21 convex curve (was concave sqrt boost that made the centre
@@ -449,10 +477,12 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     const int ptr = e->pointer_mode;
     const uint64_t *tab = layer_table(e);
     uint64_t mask = 0;
+    uint64_t kb_trig = 0;   /* L2/R2 sourced from keyboard keys (pedals) */
     for (int c = 0; c < 256; ++c) {
         if (!e->down[c] || e->suppress[c]) continue;
         if (ptr && is_mouse_code(c)) continue;   /* pointer mode owns the mouse */
         mask |= tab[c];
+        if (!is_mouse_code(c)) kb_trig |= tab[c] & (KBM_BTN_L2 | KBM_BTN_R2);
     }
     /* v21 Shift, three modes switchable without recompiling
      * (profile shift_mode): 0 = hold L3 while Shift is held;
@@ -617,32 +647,77 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     }
     (void)macro_active;
 
-    o->buttons = (uint32_t)(mask & 0xffffffffu);
-    /* v22 vehicle trigger ramp: digital W/S -> analog R2/L2 over
-     * ~180 ms up / ~120 ms down, vehicle layers only. On foot aim/fire
-     * remains instant. Independent pedals allow brake+throttle. */
-    {
-        uint64_t dt_ms = e->trig_last_ns && t_ns > e->trig_last_ns ?
-                         (t_ns - e->trig_last_ns) / 1000000ull : 16;
-        if (dt_ms < 1) dt_ms = 16;
-        if (dt_ms > 100) dt_ms = 100;
-        e->trig_last_ns = t_ns;
-        int veh = e->layer != KBM_LAYER_FOOT && !ptr && !e->menu_mode;
-        int up = (int)(dt_ms * 255000ull / 180ull);
-        int dn = (int)(dt_ms * 255000ull / 120ull);
-        if (!veh) {
-            e->trig_l2_milli = (o->buttons & KBM_BTN_L2) ? 255000 : 0;
-            e->trig_r2_milli = (o->buttons & KBM_BTN_R2) ? 255000 : 0;
-        } else {
-            e->trig_l2_milli += (o->buttons & KBM_BTN_L2) ? up : -dn;
-            e->trig_r2_milli += (o->buttons & KBM_BTN_R2) ? up : -dn;
-            if (e->trig_l2_milli < 0) e->trig_l2_milli = 0;
-            if (e->trig_r2_milli < 0) e->trig_r2_milli = 0;
-            if (e->trig_l2_milli > 255000) e->trig_l2_milli = 255000;
-            if (e->trig_r2_milli > 255000) e->trig_r2_milli = 255000;
+    /* v22: in the game map/pause menu no trigger ever reaches the game
+     * (WASD/menu invariant) and any pedal ramp is zeroed. */
+    if (e->menu_mode) mask &= ~(uint64_t)(KBM_BTN_L2 | KBM_BTN_R2);
+    /* Miguel map fix: the map prompt "D-pad direita abre o indice" needs
+     * the real D-pad BUTTON. In a vehicle layer RIGHT fell back to the
+     * both-layer move_right (left stick) and D was left-stick too, so
+     * neither opened the index. In GTA map/menu context only, arrows
+     * and WASD send real D-pad directions (and no left-stick), in every
+     * layer; gameplay WASD/arrows are untouched outside menu_mode. */
+    if (e->menu_mode && !ptr && e->map.end_manual_only) {
+        static const struct { uint8_t code; uint32_t btn; uint64_t ls; } NAV[8] = {
+            { KBM_KEY_RIGHT, KBM_BTN_RIGHT, KBM_OUT_LS_RIGHT },
+            { KBM_KEY_D,     KBM_BTN_RIGHT, KBM_OUT_LS_RIGHT },
+            { KBM_KEY_LEFT,  KBM_BTN_LEFT,  KBM_OUT_LS_LEFT },
+            { KBM_KEY_A,     KBM_BTN_LEFT,  KBM_OUT_LS_LEFT },
+            { KBM_KEY_UP,    KBM_BTN_UP,    KBM_OUT_LS_UP },
+            { KBM_KEY_W,     KBM_BTN_UP,    KBM_OUT_LS_UP },
+            { KBM_KEY_DOWN,  KBM_BTN_DOWN,  KBM_OUT_LS_DOWN },
+            { KBM_KEY_S,     KBM_BTN_DOWN,  KBM_OUT_LS_DOWN },
+        };
+        for (int i = 0; i < 8; ++i) {
+            if (e->down[NAV[i].code] && !e->suppress[NAV[i].code]) {
+                mask |= NAV[i].btn;
+                mask &= ~NAV[i].ls;
+            }
         }
-        o->l2 = (uint8_t)(e->trig_l2_milli / 1000);
-        o->r2 = (uint8_t)(e->trig_r2_milli / 1000);
+        /* A/D in the air layer are yaw Square/Circle: in the map they
+         * are navigation only, never a yaw button behind the menu. */
+        if ((e->down[KBM_KEY_A] && !e->suppress[KBM_KEY_A]) ||
+            (e->down[KBM_KEY_D] && !e->suppress[KBM_KEY_D]))
+            mask &= ~(uint64_t)(KBM_BTN_SQUARE | KBM_BTN_CIRCLE);
+    }
+    o->buttons = (uint32_t)(mask & 0xffffffffu);
+    /* v22 analog pedal ramp, driver layers only (car/moto/bicycle/air,
+     * including END-manual): keyboard W/S engage at 75/90 (past the
+     * game's trigger dead zone, no launch delay) and rise linearly to
+     * 255 in pedal_accel_ms / pedal_brake_ms (GTA VI default 160/110,
+     * 0 = instant).  Pedals are independent (brake+throttle allowed);
+     * releasing a pedal, opening the menu, release-all/suppress and
+     * layer changes zero it at once.  On foot and as passenger triggers
+     * are instant (aim/fire, drive-by), and a mouse-sourced L2/R2 is
+     * always instant.  Profiles that do not set pedal_*_ms keep the
+     * old digital 0/255 behaviour exactly. */
+    {
+        int ramp_layer = !ptr && !e->menu_mode &&
+            (e->layer == KBM_LAYER_VEHICLE || e->layer == KBM_LAYER_MOTO ||
+             e->layer == KBM_LAYER_BIKE || e->layer == KBM_LAYER_AIR);
+        e->trig_last_ns = t_ns;
+        struct { uint32_t bit; int ms; int bite; int *milli; uint64_t *start; uint8_t *out; } ped[2] = {
+            { KBM_BTN_R2, clampi(e->map.pedal_accel_ms, 0, 400), 75,
+              &e->trig_r2_milli, &e->trig_r2_start_ns, &o->r2 },
+            { KBM_BTN_L2, clampi(e->map.pedal_brake_ms, 0, 400), 90,
+              &e->trig_l2_milli, &e->trig_l2_start_ns, &o->l2 },
+        };
+        for (int i = 0; i < 2; ++i) {
+            int held = (o->buttons & ped[i].bit) != 0;
+            int kb_held = (kb_trig & ped[i].bit) != 0;
+            if (!held || e->menu_mode) {
+                *ped[i].milli = 0; *ped[i].start = 0; *ped[i].out = 0;
+            } else if (!ramp_layer || !kb_held || ped[i].ms <= 0) {
+                *ped[i].milli = 255000; *ped[i].start = 0; *ped[i].out = 255;
+            } else {
+                if (!*ped[i].start) *ped[i].start = t_ns ? t_ns : 1;
+                uint64_t el_ms = t_ns > *ped[i].start
+                    ? (t_ns - *ped[i].start) / 1000000ull : 0;
+                long v = el_ms >= (uint64_t)ped[i].ms ? 255
+                    : ped[i].bite + (255 - ped[i].bite) * (long)el_ms / ped[i].ms;
+                *ped[i].milli = (int)(v * 1000);
+                *ped[i].out = (uint8_t)v;
+            }
+        }
     }
 
     int up = (mask & KBM_OUT_LS_UP) != 0, dn = (mask & KBM_OUT_LS_DOWN) != 0;
@@ -652,34 +727,54 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     o->lx = (uint8_t)(128 + amp * x);
     o->ly = (uint8_t)(128 + amp * y);
 
-    /* Mouse velocity over a floored boxcar window (v17).  smooth_ms=12
-     * at 125 Hz held only 1-2 reports, so a slow Bresenham diagonal
-     * (1,0)/(0,1) alternated cardinal<->diagonal every frame -- "no
-     * meio-termo entre X e Y".  Flooring the window at 24 ms (2x the
-     * configured smoothing, cap 48) always holds several reports, so
-     * both components of a diagonal are present in every frame and the
-     * vector angle is continuous.  Normalizing by the window keeps
-     * constant-rate velocity (and feel) unchanged; raw aim bypasses
-     * this path entirely. */
+    /* Gate1 B2: analog-fallback velocity = boxcar over a floored window
+     * with REAL dt. Each report's counts accumulated over the interval
+     * since the previous report, so a report straddling the window edge
+     * contributes only the fraction of its interval inside the window.
+     * Constant velocity reads the same at any polling phase
+     * (125/250/500/1000 Hz, host-tested +-5%) instead of rippling as
+     * whole reports enter/leave a hard window; integer age_ms triangular
+     * weights no longer quantise 500/1000 Hz reports. Interval capped at
+     * the window so the first report after an idle gap is not diluted.
+     * Raw 1:1 bypasses this path entirely. */
     int win = clampi(e->map.smooth_ms, 4, 60);
     int W = win * 2 < 16 ? 16 : win * 2 > 48 ? 48 : win * 2;
     uint64_t win_ns = (uint64_t)W * 1000000ull;
-    /* v21 triangular weighting: recent reports weigh more, so stopping
-     * the hand decays instead of leaving a 24-48 ms boxcar tail, and
-     * 125 Hz reports do not ripple in/out of a hard window edge.
-     * Constant-rate velocity is unchanged (weights integrate to W/2). */
-    long sx = 0, sy = 0;
+    int64_t win_start = (int64_t)t_ns - (int64_t)win_ns;
+    long long sx = 0, sy = 0;   /* milli-counts inside the window */
+    uint64_t prev_t = 0;
+    int64_t cover_start = 0; uint64_t cover_last = 0; int have_cover = 0;
     for (unsigned k = 0; k < e->ring_n; ++k) {
-        unsigned i = (e->ring_head + KBM_MOUSE_RING - 1 - k) % KBM_MOUSE_RING;
-        if (e->ring[i].t + win_ns <= t_ns) break;
-        if (e->ring[i].t > t_ns) continue;
-        long age_ms = (long)((t_ns - e->ring[i].t) / 1000000ull);
-        long wgt = 1000 - age_ms * 1000 / W;   /* 1000..0 */
-        if (wgt < 0) wgt = 0;
-        sx += (long)e->ring[i].dx_milli * wgt / 1000;
-        sy += (long)e->ring[i].dy_milli * wgt / 1000;
+        unsigned i = (e->ring_head + KBM_MOUSE_RING - e->ring_n + k) % KBM_MOUSE_RING;
+        uint64_t rt = e->ring[i].t;
+        if (rt > t_ns) { prev_t = rt; continue; }
+        uint64_t interval = prev_t && rt > prev_t ? rt - prev_t : win_ns;
+        if (interval > win_ns) interval = win_ns;
+        if (!interval) interval = 1;
+        int64_t istart = (int64_t)rt - (int64_t)interval;
+        int64_t ostart = istart > win_start ? istart : win_start;
+        if ((int64_t)rt > ostart) {
+            uint64_t overlap = (uint64_t)((int64_t)rt - ostart);
+            sx += (long long)e->ring[i].dx_milli * (long long)overlap / (long long)interval;
+            sy += (long long)e->ring[i].dy_milli * (long long)overlap / (long long)interval;
+            if (!have_cover) { cover_start = ostart; have_cover = 1; }
+            cover_last = rt;
+        }
+        prev_t = rt;
     }
-    long vx = sx * 2 / W, vy = sy * 2 / W;   /* counts/s (milli-counts per ms) */
+    /* Denominator is the REAL covered dt (first contributing interval
+     * start -> last report), not the nominal window: between reports
+     * the window has not yet received the in-flight counts, and
+     * dividing by W would dip velocity by up to one report per window
+     * depending on polling phase. Covered-dt keeps constant velocity
+     * constant at 125..1000 Hz; after a stop the tail is bounded by
+     * the window (<=48 ms) and then exactly zero. */
+    long vx = 0, vy = 0;   /* counts/s */
+    if (have_cover && cover_last > (uint64_t)0 && (int64_t)cover_last > cover_start) {
+        int64_t cover_ns = (int64_t)cover_last - cover_start;
+        vx = (long)(sx * 1000000ll / cover_ns);
+        vy = (long)(sy * 1000000ll / cover_ns);
+    }
 
     if (ptr) {
         /* PS5 browser: left stick moves the cursor, right stick scrolls.

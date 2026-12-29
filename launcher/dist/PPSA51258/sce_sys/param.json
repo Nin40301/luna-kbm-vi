@@ -1,0 +1,62 @@
+{
+  "ageLevel": {
+    "default": 0
+  },
+  "applicationCategoryType": 0,
+  "applicationDrmType": "free",
+  "attribute": 0,
+  "attribute2": 0,
+  "attribute3": 0,
+  "conceptId": "51258",
+  "contentBadgeType": 1,
+  "contentId": "UP9000-PPSA51258_00-PS5KBMBRIDGE0000",
+  "contentVersion": "01.022.000",
+  "downloadDataSize": 0,
+  "gameIntent": {
+    "permittedIntents": [
+      {
+        "intentType": "launchActivity"
+      }
+    ]
+  },
+  "localizedParameters": {
+    "defaultLanguage": "pt-BR",
+    "en-US": {
+      "titleName": "LUNA KBM VI"
+    },
+    "es-419": {
+      "titleName": "LUNA KBM VI"
+    },
+    "pt-BR": {
+      "titleName": "LUNA KBM VI"
+    },
+    "ru-RU": {
+      "titleName": "LUNA KBM VI"
+    },
+    "fr-FR": {
+      "titleName": "LUNA KBM VI"
+    },
+    "de-DE": {
+      "titleName": "LUNA KBM VI"
+    },
+    "it-IT": {
+      "titleName": "LUNA KBM VI"
+    },
+    "ja-JP": {
+      "titleName": "LUNA KBM VI"
+    },
+    "zh-Hans": {
+      "titleName": "LUNA KBM VI"
+    }
+  },
+  "masterVersion": "01.00",
+  "pubtools": {
+    "creationDate": "2026-11-01 00:00:00",
+    "loudnessSnd0": "-28.00",
+    "toolVersion": "2.00"
+  },
+  "requiredSystemSoftwareVersion": "0x0000000000000000",
+  "sdkVersion": "0x0000000000000000",
+  "titleId": "PPSA51258",
+  "versionFileUri": ""
+}

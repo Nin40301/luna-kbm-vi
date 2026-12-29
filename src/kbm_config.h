@@ -42,6 +42,7 @@ typedef struct {
 typedef struct {               /* what "Restore factory keys" goes back to */
     int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y, ads_pct, curve;
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
+    int pedal_accel_ms, pedal_brake_ms; /* v22: W/S trigger ramp, 0 = instant */
     uint8_t key[KBM_MAX_ACTIONS][2];
 } KbmProfileDefaults;
 
@@ -54,6 +55,8 @@ typedef struct {
     int curve;            /* 0..100 small-movement boost (0 = linear) */
     int ads_pct;          /* sensitivity % while aiming (L2 held) */
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
+    int pedal_accel_ms;   /* v22: accel ramp ms (GTA VI 160; 0 = instant) */
+    int pedal_brake_ms;   /* v22: brake ramp ms (GTA VI 110; 0 = instant) */
     int builtin;          /* index into KBM_BUILTIN, -1 = custom profile that adds a new id */
     int custom;           /* loaded from /data/ps5-control-hub/profiles/<id>.json */
     uint8_t kind;         /* 0 game, 1 template, 2 PS5 menu */
@@ -86,7 +89,7 @@ typedef struct {
     int luna_v18_migrated; /* one-shot v18 interaction semantics migration done */
     int luna_v20_migrated; /* one-shot v20 GTA V logical map migration done */
     int luna_v21_migrated; /* one-shot v21: raw cm/360, shift mode, filters off */
-    int luna_v22_migrated; /* one-shot v22: forced analog sens, zero filters, trigger ramp */
+    int luna_v22_migrated; /* v22 seen; GTA aim is re-forced on EVERY config load, flag is informational */
     int sens_migration_applied; /* runtime only: log/notify once */
     int input_repair_applied;   /* runtime only: v16 repaired a known bad bind */
     char input_repair_msg[192]; /* runtime only: what was repaired (for log/notify) */
@@ -183,11 +186,24 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m);
 int kbm_profile_repair_gta6(KbmProfile *p, char *msg, size_t n);
 int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_shot, int v18_one_shot);
 void kbm_profile_clamp(KbmProfile *p);
+/* v22: force the GTA VI aim set (raw_cm360_x10=250, mouse_dpi=800,
+ * ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8,
+ * bias/noise=0, yratio=100) over whatever was saved, preserving every
+ * key.* remap, shift_mode, invert_y, sens/raw_sens, analog_sat_cps and
+ * pedal_*_ms.  Called by kbm_config_defaults, by kbm_config_parse on
+ * every load (not one-shot: a 360 calibration or UI tweak made during
+ * a session does not survive the next opening), and for a custom
+ * profile whose id is "gta6".  No-op for other profiles. */
+void kbm_profile_force_gta6_aim(KbmProfile *p);
+/* baseline=1 also forces sens=16/analog_sat=3000 (every opening);
+ * baseline=0 is an in-session API save: explicit sens/sat/DPI the user
+ * just set must not become a dead control. */
+void kbm_profile_force_gta6_aim_ex(KbmProfile *p, int baseline);
 int  kbm_profile_has_layers(const KbmProfile *p);   /* has vehicle-layer actions */
 
 /* Custom profiles (kbm_custom.c). JSON format = the export format:
  * {"id","name","name_en","template","title_ids":[...],"sens",...,"mouse":"camera|dpad",
- *  "actions":[{"id","label","label_en","ps5":"CROSS+L1","pc":["F","ENTER"],"layer":"foot|vehicle|both|bike|air"}]}
+ *  "actions":[{"id","label","label_en","ps5":"CROSS+L1","pc":["F","ENTER"],"layer":"foot|vehicle|both|bike|air|moto|passenger"}]}
  * Actions are taken literally (include movement and the PS button). An id that
  * matches a built-in profile replaces it. Returns the profile index or -1 + err. */
 int  kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_t errn);

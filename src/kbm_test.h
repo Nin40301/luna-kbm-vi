@@ -49,6 +49,42 @@ typedef struct {
     int best_mouse_score;
 } KbmTestDevice;
 
+/* v22 HID mouse diagnostics snapshot (filled by the bridge from the live
+ * USB worker; host tests fill it directly). All fields are plain values so
+ * /api/test_state can serialize them without touching USB state. */
+typedef struct {
+    int present;              /* a mouse worker published diagnostics */
+    uint16_t vid, pid;
+    int protocol;             /* 0 boot, 1 report, -1 unknown */
+    char protocol_name[12];   /* "boot" | "report" | "unknown" */
+    int bits_x, bits_y;       /* descriptor axis widths, 0 = unknown */
+    int xy_bits;              /* min(bits_x, bits_y) when known */
+    int b_interval;           /* raw bInterval from the endpoint descriptor */
+    int b_interval_ms;        /* bInterval as ms (full/high-speed interrupt) */
+    int max_packet;
+    int req_len;
+    int32_t max_abs_dx, max_abs_dy;  /* largest |delta| seen this take */
+    uint32_t clip_127_hits;   /* boot reports saturated at +-127 */
+    int polling_hz;           /* reports/s over the last stats window */
+    uint32_t gap_us_p50, gap_us_p95, gap_us_max;
+    uint32_t max_batch;       /* largest completion batch in the window */
+    uint32_t reports;         /* mouse reports this take (window total) */
+    char fallback_reason[40]; /* "" | set_protocol_failed | no_decodable_reports | no_descriptor */
+} KbmHidDiag;
+
+/* v22 cave telemetry (read-only): frame_hits is the cave counter,
+ * camtime_ms the game's g_camtime_ms sampled by gta6_poll. camtime_valid
+ * is 0 when the hook is not attached / the read is unavailable, so the UI
+ * never presents an invented value. */
+typedef struct {
+    uint32_t frame_hits;
+    int frame_hits_rate_hz_x10;
+    uint32_t camtime_ms;
+    int camtime_valid;
+    uint32_t cave_last_time_ms;
+    int hook_live;
+} KbmCaveDiag;
+
 typedef struct {
     char stage[24];
     char error_code[48];
@@ -145,6 +181,9 @@ typedef struct {
     uint64_t launch_deadline_ns;
     uint64_t launch_next_attempt_ns;
     uint64_t launch_confirmed_ns;
+
+    KbmHidDiag hid;           /* v22 mouse HID diagnostics */
+    KbmCaveDiag cave;         /* v22 raw-aim cave telemetry (read-only) */
 } KbmTestState;
 
 typedef enum {

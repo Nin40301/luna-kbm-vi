@@ -2,7 +2,11 @@
 
 Aplicativo/payload para PS5 desbloqueado que testa teclado e mouse USB, cria um DualSense virtual e guia o fluxo seguro antes de abrir o GTA VI.
 
-## Teste do Miguel: PKG v21 (detecção sem F, END manual, mira cm/360, Shift 3 modos)
+## Teste do Miguel: PKG v22 (câmera com motivo Mira 1:1, mapa/índice D-pad, ícones PC)
+
+Entrega v22, PKG Games `01.022.000`. Build/testes na VM; não provado no console. Ver `RELATORIO-V22.md` e `README-TESTE-MIGUEL.md`.
+
+## Histórico v21
 
 Entrega v21 em `entrega/v21/`, PKG Games `01.021.000`, KBM `0.39.0`. Não testada no console; build/testes só na VM. V14 e v20 preservadas.
 
@@ -108,4 +112,6 @@ A tela e a API ficam na porta `8099` da rede local. Desde a v5, tudo que altera 
 LUNA KBM VI é um fork/adaptação local do PS5-Control-Hub e usa bases do Ghostcontrol/PS5 Payload SDK conforme `LICENSE`, `NOTICE`, `CREDITS.md`, `THIRD_PARTY_LICENSES.md` e `launcher/THIRD_PARTY_NOTICES.md`. Ícone/identidade são originais; nenhum asset Rockstar/GTA ou código LPZ foi adicionado. Os PKGs v11/v12 foram gerados na VM com LibProsperoPKG GPL-3.0-or-later pinado e wrapper próprio em `tools-pkg/LunaPkgTool/`; preserve LICENSE/NOTICE do builder ao redistribuir.
 
 ## V22
-PKG Games 01.022.000, KBM 0.40.0, base v21. Sens analógica 20, filtros zerados, rampa R2/L2 veículo, ícones PC legenda+diagnóstico reversível. Relatório em entrega/v22/RELATORIO-V22.md.
+PKG Games 01.022.000, KBM 0.40.0, base v21. Sens analógica 16/sat 3000, filtros zerados, rampa R2/L2 veículo, ícones PC legenda+diagnóstico reversível. Relatório em entrega/v22/RELATORIO-V22.md.
+- Parte C (HUD/diagnóstico): `/hud` dinâmico por contexto (a pé/carro/moto/bicicleta/avião/passageiro/menu/F7) para segunda tela/PiP, com remaps da API, aviso manual fixo e checklist de settings do jogo; `/test` com diagnóstico HID completo e 25,0 cm/360 no DPI informado (persistido, com indicador), banner Mira 1:1 ATIVA/INATIVA-motivo, checklist raw×fallback e aviso Boot clip_127. Ícones SVG próprios clean-room (`assets/icons-v22/`). Ícone nativo dentro do jogo/overlay SceShellUI **não provados** no 14.23 — experimentos Exp0–Exp3 em `diagnostico-v22/`, contrato da API em `docs/hud-v22.md`.
+- Gate1/2: aim_reason único+toast sustentado, boxcar/dt real, passageiro nunca por classe, sem tecla morta (RMB veículo/passageiro sem função, E buzina/H faróis, END completo, lay_5/6+herdados moto, F10/F11 consistente preservando manual, Shift+F10), mapa →/D abre índice. Inventário completo em `diagnostico-v22/INVENTARIO-TECLAS-PROMPTS.md`.

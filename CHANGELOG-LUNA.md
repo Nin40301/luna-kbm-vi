@@ -1,5 +1,15 @@
 # Changelog — LUNA KBM VI
 
+## v22 gate1+2 — correções bloqueantes (evidência: vídeo do Miguel)
+
+- Vídeo: câmera gira em alguns momentos e fica quase parada em outros com o mouse mexendo; settings do GTA sensibilidade visão/mira H/V 14, aceleração 0, curva Agressiva 4/4, assistência desligada. Leitura: Mira 1:1 caindo para o analógico (ou analógico o tempo todo) com curva agressiva = quase nada no meio, giro na borda. Correção em três frentes: indicador de motivo, estimador analógico e checklist dividido.
+- B1 `aim_reason` único (`ativa/menu_jogo/camera_idle/hook_stale/paused/dpad/calib/overlay/pointer/stick/wheel/unsupported/blocked/...`) em API/runtime, banner PT-BR no `/hud` e `/test` ("Mira 1:1 ATIVA/INATIVA — motivo"), toast só em transição sustentada >1 s (anti-spam 5 s), log `AIM-TRANSITION`, `paused` atualizando mesmo pausado. `menu_jogo` (tempo do jogo congelado) ≠ `hook_stale` (jogo rodando, hits parados) ≠ `camera_idle`.
+- B2 estimador analógico boxcar com dt real coberto: velocidade constante igual em 125/250/500/1000 Hz e qualquer fase (teste ±5%); baseline forçado sens=16, analog_sat_cps=3000. Checklist: aceleração raw 0 × fallback máximo, curva Linear (nunca Agressiva), sensibilidade H/V raw não usa × fallback máxima.
+- B3 DPI informado persiste (indicador no `/hud`/`/test`); forçado só raw_cm360=250 (25,0 cm/360 no DPI informado). B4 aviso Boot clip_127 no `/test`/API.
+- Gate2: passageiro nunca persistido por classe; sem tecla morta no `/hud`/`/test`/ajustes (RMB veículo/passageiro sem função explícita, RIGHT só a pé/mapa/ar, E buzina/H faróis separados, END ciclo completo a pé→carro→moto→passageiro→bicicleta→avião); binds lay_5/lay_6 nos ajustes com herdados da moto; F10/F11 tabela única por modo, abrir ajustes preserva camada manual (com aviso), Shift+F10 ajuda/zona morta. Mapa: em `menu_mode` setas/WASD enviam D-pad real — **→ ou D abre o índice** — sem quebrar WASD de gameplay (teste M→mapa→→/D).
+- Ícones PC/inventário: `diagnostico-v22/INVENTARIO-TECLAS-PROMPTS.md` com todas as teclas por contexto (herança resolvida); legenda `/hud` segunda tela/PiP, inject só diagnóstico reversível Exp0–Exp3 (Exp1 reversão inclui apagar o PNG), sem prometer troca interna sem prova.
+- PKG Games 01.022.000 rebuildado; nada escrito no PS5, nada no GitHub nesta tarefa.
+
 ## v21 — detecção sem F, END manual, diagnóstico bruto, cm/360 e Shift 3 modos (v14/v20 preservadas)
 
 - Detecção automática só leitura via DMAP (`inveh` + classe/vtable); dúvida = a pé; F só TRIANGLE; F rescue removido. END manual cicla a pé/carro/moto/avião sem detecção confiável e é a única exceção WASD→R2/L2, com aviso fixo em `/test` e saída automática para a pé em overlay/menu PS, desconexão, contexto/título e retorno da detecção. Diagnóstico em `/test` com `in_vehicle` bruto, classe RVA hex, camada, modo, idade da leitura e exportação de log; barco/heli/passageiro não provados pelo código.
@@ -200,3 +210,4 @@
 - Sens analógica forçada 20, smooth 8ms, deadzone 8, curve/anti-jitter/y-stabilize 0.
 - Rampa R2/L2 veículo/manual 180/120ms.
 - Ícones PC: legenda + diagnóstico reversível; glifo interno só com prova E1 14.23.
+- Parte C: nova página `/hud` (contextos foot/car/moto/bike/air/passenger/ps_menu/menu/F7, poll sequencial em `/api/hud_state`, W = Acelerar/S = Frear sem rótulo de gatilho, checklist Free Aim/Assist 0/Linear/Acceleration 0/Deadzone mínimo/Motion Blur 0/Camera Shake Off); `/test` ganha diagnóstico HID (vid:pid, protocolo, bits, bInterval, max_packet/req_len, max_dx/dy, clip127, polling, gap p50/p95/max, max_batch, frame_hits/camtime) e link `/hud`; i18n `layer_moto`/`layer_passenger` nos 9 idiomas (moto ≠ bicicleta); `embed_web.py` gera `KBM_HUD_HTML`; `diagnostico-v22/` Exp0–Exp3 fail-closed. Sem promessa de ícone nativo provado.

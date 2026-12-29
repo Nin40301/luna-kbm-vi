@@ -32,6 +32,12 @@
 #include "kbm_hidcompat.h"
 #include "kbm_luna.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
+#ifndef KBM_LAYER_MOTO
+#define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
+#endif
+#ifndef KBM_LAYER_PASSENGER
+#define KBM_LAYER_PASSENGER 6 /* v22 */
+#endif
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -168,6 +174,7 @@ typedef struct {
     HidBootLayout layout;    /* primary interfaces this worker took (-1 = not used) */
     KbmHidInventory inventory;
     int inventory_valid;
+    int kb_protocol, mouse_protocol; /* v22 chosen HID protocol per interface (-1 unknown) */
     KbmPadLayout pad;        /* pad.type != KBM_PAD_NONE: this worker drives an Xbox controller */
     KbmWheelId wid;          /* pad.type == KBM_PAD_WHEEL: which wheel */
 } KbmWorker;
@@ -231,8 +238,15 @@ static KbmLunaMouseCalib g_mouse_calib;
 static int g_mouse_calib_applied = 0;
 static volatile uint32_t g_gta6_class = 0;     /* vehicle class the player sits in (0 = none) */
 static int g_auto_layer_was = 0;               /* v16: detect auto->manual fall */
+/* v22 HID diagnostics published by the mouse worker (plain scalars; the
+ * snapshot copies them under g_lock, the worker updates them lock-free). */
+static KbmHidDiag g_hid_diag;
+static volatile uint64_t g_test_query_ns = 0;  /* last /api/test_state poll */
 static volatile int g_manual_notify = 0;       /* v21: detection lost, END manual layer */
 static volatile int g_manual_layer_notify = -1; /* v21: END pressed, layer to announce */
+static KbmLunaAimTracker g_aim_tracker;         /* gate1 B1 sustained transitions, g_lock */
+static char g_aim_toast[96];                    /* confirmed transition label for watcher, g_lock */
+static volatile int g_aim_toast_pending = 0;
 static volatile uint64_t g_gta6_read_ns = 0;    /* last detection sample (diagnostic age) */
 #define KBM_GTA6_LEARNED KBM_CFG_DIR "/gta6_vehicles.txt"
 static volatile int g_activation_requested = 0;
@@ -357,6 +371,17 @@ static void test_snapshot_locked(KbmTestState *out) {
                 d->best_mouse_score = w->inventory.candidates[w->inventory.best_mouse].score_mouse;
         }
     }
+    out->hid = g_hid_diag;
+    {
+        Gta6Info gi;
+        gta6_info(&gi);
+        out->cave.frame_hits = gi.frame_hits;
+        out->cave.frame_hits_rate_hz_x10 = gi.frame_hits_rate_hz_x10;
+        out->cave.camtime_ms = gi.camtime_ms;
+        out->cave.camtime_valid = gi.camtime_valid;
+        out->cave.cave_last_time_ms = gi.cave_last_time_ms;
+        out->cave.hook_live = gi.hook_live;
+    }
     kbm_test_evaluate(out);
 }
 
@@ -371,22 +396,39 @@ static int g_launch_worker_param = KBM_LAUNCH_PARAM_NONE;
 static char g_launch_worker_title[12];
 static void read_title(char *out, size_t n, int *app_id_out);
 
+/* Copy runtime gates into g_test without evaluating; the caller either
+ * evaluates once itself or feeds a report (which evaluates). v22: the old
+ * path evaluated 3x per mouse report inside the USB callback. */
+static void test_sync_runtime_locked_noeval(void) {
+    g_test.now_ns = mono_ns();
+    g_test.hub_ok = 1;
+    g_test.receiver = g_rt.receiver;
+    g_test.virtual_ok = g_rt.vda && g_rt.receiver && !g_rt.paused && !strcmp(g_rt.status, "active");
+    g_test.paused = g_rt.paused;
+    g_test.physical_seen = g_ds_ever_seen || g_ds.n_on > 0 || g_rt.ds_off > 0;
+    g_test.physical_known = g_ds_msgbuf_ok || g_ds_tracked_event;
+    g_test.physical_on_count = g_ds.n_on;
+    g_test.launch_auto_enabled = KBM_ENABLE_LAUNCH_APP && !KBM_DIAG_ONLY;
+    snprintf(g_test.current_title, sizeof(g_test.current_title), "%s", g_rt.title);
+    /* devices[] is refreshed by test_snapshot_locked on API polls; the
+     * hot path does not need it (evaluate only reads it for stage text
+     * when the guided page is open, which polls test_state). */
+}
 static void test_sync_runtime_locked(void) {
-    KbmTestState snap;
-    test_snapshot_locked(&snap);
-    g_test.now_ns = snap.now_ns;
-    g_test.hub_ok = snap.hub_ok;
-    g_test.receiver = snap.receiver;
-    g_test.virtual_ok = snap.virtual_ok;
-    g_test.paused = snap.paused;
-    g_test.physical_seen = snap.physical_seen;
-    g_test.physical_known = snap.physical_known;
-    g_test.physical_on_count = snap.physical_on_count;
-    g_test.launch_auto_enabled = snap.launch_auto_enabled;
-    snprintf(g_test.current_title, sizeof(g_test.current_title), "%s", snap.current_title);
-    g_test.enter_armed = snap.enter_armed;
-    memcpy(g_test.devices, snap.devices, sizeof(g_test.devices));
+    test_sync_runtime_locked_noeval();
     kbm_test_evaluate(&g_test);
+}
+/* v22 hot-path gate: full guided-test bookkeeping (snapshot/sync/evaluate)
+ * only while /test polled /api/test_state in the last 3 s, or while the
+ * guided launch flow needs it (physical-off confirm / launching). Light
+ * counters elsewhere keep auto-activation working with the page closed.
+ * lock held. */
+static int test_hot_path_locked(uint64_t now_ns) {
+    if (g_test_query_ns && now_ns >= g_test_query_ns &&
+        now_ns - g_test_query_ns < 3000000000ull) return 1;
+    if (kbm_test_launch_in_progress(&g_test)) return 1;
+    if (!strcmp(g_test.stage, "physical_off")) return 1;
+    return 0;
 }
 
 static int call_launch_app(const char *title, int param_mode, int *symbol_available) {
@@ -859,13 +901,23 @@ static void set_pointer_locked(int on, const char *why) {
     if (g_engine.pointer_mode == on) return;
     g_engine.pointer_mode = on;
     g_rt.pointer_mode = on;
-    if (on) kbm_exit_manual(&g_engine, "pointer_manual_exit_foot");
+    /* Gate2: opening settings/pointer must NOT lose the END manual
+     * layer; it is preserved (suppressed while pointer owns the mouse)
+     * and resumes on close. PS overlay/stick/paused still exit manual. */
     kbm_suppress_all(&g_engine);
     g_pointer_notify = on;
     KLOG("pointer mode %s (%s)\n", on ? "ON" : "off", why);
 }
 static const char *layer_name(int l) {
-    return l == KBM_LAYER_VEHICLE ? "car" : l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "aircraft" : "on foot";
+    return l == KBM_LAYER_VEHICLE ? "car" : l == KBM_LAYER_MOTO ? "moto" :
+           l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "aircraft" :
+           l == KBM_LAYER_PASSENGER ? "passenger" : "on foot";
+}
+/* PT-BR context names for toasts/logs (bicicleta is never "moto"). */
+static const char *layer_name_pt(int l) {
+    return l == KBM_LAYER_VEHICLE ? "carro" : l == KBM_LAYER_MOTO ? "moto" :
+           l == KBM_LAYER_BIKE ? "bicicleta" : l == KBM_LAYER_AIR ? "aviao/helicoptero" :
+           l == KBM_LAYER_PASSENGER ? "passageiro" : "a pe";
 }
 static void api_set_pointer(void *u, int on) { (void)u; set_pointer_locked(on, "web UI"); }
 static void api_set_stick(void *u, int on) { (void)u; set_stick_locked(on, "web UI"); }
@@ -1017,6 +1069,7 @@ static void api_retake(void *u) { (void)u; request_recovery("web UI", 1); }
 static int api_test_state(void *u, KbmTestState *state) {
     (void)u;
     if (!state) return -1;
+    g_test_query_ns = mono_ns();   /* v22: /test is watching: full bookkeeping */
     pthread_mutex_lock(&g_lock);
     test_snapshot_locked(state);
     pthread_mutex_unlock(&g_lock);
@@ -1025,6 +1078,7 @@ static int api_test_state(void *u, KbmTestState *state) {
 
 static int api_test_command(void *u, const char *action, const KbmQuery *q, char *msg, size_t n) {
     (void)u;
+    g_test_query_ns = mono_ns();
     if (!strcmp(action, "recover")) {
         return request_recovery("guided test", 1)
             ? (snprintf(msg, n, "Recuperando teclado e mouse USB. Aguarde alguns segundos."), 0)
@@ -1188,6 +1242,7 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
              * it must not reload the learned/default vehicle layer and
              * undo an F-rescue / B-to-foot choice. */
             int l = gi->learned_layer;
+            if (l == KBM_LAYER_PASSENGER) l = -1;   /* gate2: seat, not class */
             veh_layer = l == KBM_LAYER_FOOT ? KBM_LAYER_FOOT :   /* e.g. the wheelchair (issue #2) */
                         (l >= KBM_LAYER_VEHICLE && l != KBM_LAYER_BOTH && (g_engine.map.layers & KBM_LAYER_BIT(l))) ? l : KBM_LAYER_VEHICLE;
         } else if (!prev_forced) {
@@ -1207,6 +1262,47 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
     prev_in = gi->in_vehicle;
     prev_cls = gi->vehicle_class;
     prev_forced = forced;
+}
+
+/* Gate1 B1: compute the ONE aim_reason, publish it to runtime/API and
+ * feed the sustained-transition tracker (toast+log only after >1 s,
+ * anti-spam 5 s). lock held. menu_jogo = game time frozen with the
+ * camera hook idle; hook_stale = game time advancing but cave hits
+ * stopped >1 s; camera_idle = attached but camera not calling the
+ * hook right now. That separation is the video evidence: raw dropping
+ * to the analog fallback must say WHY, on /hud and by toast. */
+static void aim_reason_locked(int is_gta6, int raw_on, int hooks,
+                              const Gta6Info *gi, int weapon_wheel,
+                              uint64_t now_ns) {
+    int hooked = gi && (gi->state == GTA6_ST_ATTACHED || gi->state == GTA6_ST_ACTIVE);
+    int cam_frozen = !gi || gi->camtime_age_ms < 0 || gi->camtime_age_ms > 1000;
+    KbmLunaAimInput in;
+    memset(&in, 0, sizeof(in));
+    in.raw_active = raw_on;
+    in.is_gta6 = is_gta6;
+    in.hooks_allowed = hooks;
+    in.gta_state = gi ? gi->state : 0;
+    in.paused = g_rt.paused;
+    in.overlay = g_overlay;
+    in.pointer_mode = g_engine.pointer_mode;
+    in.stick_mode = g_stick_mode;
+    in.calib_active = g_engine.calib_active;
+    in.mouse_dpad = g_engine.map.mouse_dpad;
+    in.weapon_wheel = weapon_wheel;
+    in.menu_jogo = hooked && gi->in_menu == 1 && cam_frozen;
+    in.hook_stale = hooked && gi->hook_age_ms > 1000 && !cam_frozen;
+    in.camera_idle = hooked && !raw_on && gi->hook_age_ms > 350 &&
+                     !in.menu_jogo && !in.hook_stale;
+    const char *reason = kbm_luna_aim_reason(&in);
+    snprintf(g_rt.aim_reason, sizeof(g_rt.aim_reason), "%s", reason);
+    snprintf(g_rt.aim_label, sizeof(g_rt.aim_label), "%s",
+             kbm_luna_aim_reason_label_pt(reason));
+    g_rt.raw_active = raw_on;
+    if (is_gta6 && kbm_luna_aim_tracker_feed(&g_aim_tracker, reason, now_ns)) {
+        KLOG("AIM-TRANSITION %s (%s)\n", reason, g_rt.aim_label);
+        snprintf(g_aim_toast, sizeof(g_aim_toast), "%s", g_rt.aim_label);
+        g_aim_toast_pending = 1;
+    }
 }
 
 /* ---------------------------------------------------------------- injector */
@@ -1231,6 +1327,14 @@ static void *inject_thread(void *unused) {
                 gta6_poll(mono_ns(), is_gta6, hooks);
                 gta6_set_wanted(0);
                 g_raw_active = 0;
+                {   /* gate1: paused must still publish aim_reason=paused */
+                    Gta6Info gi; gta6_info(&gi);
+                    pthread_mutex_lock(&g_lock);
+                    snprintf(g_rt.gta6, sizeof(g_rt.gta6), "%s", gta6_state_name(gi.state));
+                    aim_reason_locked(is_gta6, 0, hooks, &gi, 0, mono_ns());
+                    snprintf(g_rt.aim_mode, sizeof(g_rt.aim_mode), "analog_paused");
+                    pthread_mutex_unlock(&g_lock);
+                }
             }
             was_enabled = 0;
             sleep_ns(16000000); next = mono_ns(); continue;
@@ -1266,8 +1370,14 @@ static void *inject_thread(void *unused) {
         int is_gta6 = kbm_is_gta6_hook_title(g_rt.title);
         int is_gta6_any = kbm_is_gta6_title(g_rt.title);
         int hooks = g_cfg.game_hooks;
+        /* v22: scroll weapon-swap (macro kinds 1/2, a brief L1 pulse) no
+         * longer pauses raw aim or resets the cave delta. Only the
+         * physical Tab weapon wheel, a slot macro (it steers the right
+         * stick), overlay/pointer/menu/stick pause it. */
+        int weapon_wheel = kbm_is_down(&g_engine, KBM_KEY_TAB) ||
+                           g_engine.macro_kind == 3 || g_engine.pending_kind == 3;
         int want_raw = is_gta6 && !g_overlay && !g_engine.pointer_mode && !g_engine.map.mouse_dpad &&
-                       !g_engine.calib_active && !g_stick_mode && !(f.buttons & KBM_BTN_L1);  /* L1: weapon wheel */
+                       !g_engine.calib_active && !g_stick_mode && !g_engine.menu_mode && !weapon_wheel;
         int in_gear = g_rt.wheel_gear;
         int r_cm360 = g_engine.map.raw_cm360_x10, r_dpi = g_engine.map.mouse_dpi, r_yratio = g_engine.map.yratio, r_ads = g_engine.map.ads_pct, r_invy = g_engine.map.invert_y;
         int r_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
@@ -1284,7 +1394,9 @@ static void *inject_thread(void *unused) {
         gta6_auto_layer_locked(is_gta6_any, is_gta6, &gi);
         pthread_mutex_unlock(&g_lock);
         g_raw_cm360_x10 = r_cm360; g_raw_dpi = r_dpi; g_raw_yratio = r_yratio; g_raw_ads = r_ads; g_raw_invy = r_invy;
-        g_raw_ads_active = r_ads_active;
+        (void)r_ads_active;   /* ads is recomputed under the lock below so a
+                               * fresh RMB edge from on_report is never
+                               * overwritten by this tick's older sample */
         g_raw_active = raw_on;
         g_gameplay_alive = gi.in_menu == 0;
         pthread_mutex_lock(&g_lock);
@@ -1295,8 +1407,8 @@ static void *inject_thread(void *unused) {
             snprintf(g_rt.aim_mode, sizeof(g_rt.aim_mode), "%s",
                      kbm_luna_aim_mode(is_gta6, raw_on, st, g_overlay,
                                        g_engine.pointer_mode, g_stick_mode,
-                                       (f.buttons & KBM_BTN_L1) != 0, hooks));
-            g_rt.raw_active = raw_on;
+                                       weapon_wheel, hooks));
+            aim_reason_locked(is_gta6, raw_on, hooks, &gi, weapon_wheel, now);
             g_rt.settings_open = g_settings_toggle.open;
             g_rt.auto_layer = g_engine.auto_layer;
             g_rt.manual_layer = g_engine.manual_layer_active;
@@ -1311,11 +1423,19 @@ static void *inject_thread(void *unused) {
             g_rt.move_x = (int)f.lx - 128; g_rt.move_y = (int)f.ly - 128;
             g_rt.lx = f.lx; g_rt.ly = f.ly; g_rt.rx = f.rx; g_rt.ry = f.ry;
             g_rt.buttons = f.buttons;
+            g_raw_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+                               g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
+                               !g_overlay && !g_engine.pointer_mode;
+            g_rt.ads_active = g_raw_ads_active;
+            g_rt.menu_mode = g_engine.menu_mode;
+            g_rt.weapon_wheel = weapon_wheel;
             snprintf(g_rt.layer_name, sizeof(g_rt.layer_name), "%s",
                      g_overlay ? "ps_menu" :
                      g_engine.layer == KBM_LAYER_VEHICLE ? "car" :
+                     g_engine.layer == KBM_LAYER_MOTO ? "moto" :
                      g_engine.layer == KBM_LAYER_BIKE ? "bike" :
-                     g_engine.layer == KBM_LAYER_AIR ? "air" : "foot");
+                     g_engine.layer == KBM_LAYER_AIR ? "air" :
+                     g_engine.layer == KBM_LAYER_PASSENGER ? "passenger" : "foot");
             mouse_calib_poll_locked(now);
             if (!g_mouse_calib.active)
                 snprintf(g_rt.mouse_jitter_state, sizeof(g_rt.mouse_jitter_state), "%s",
@@ -1574,7 +1694,10 @@ static int fetch_report_map(int fd, const KbmHidCandidate *cand, KbmHidReportMap
 }
 
 /* Did a PS5 driver grab one of our interfaces again? Detach and restore protocol. */
-static int reclaim_ifaces_inv(int fd, const HidBootLayout *l, const KbmHidInventory *inv, const char *path) {
+/* kb_protocol/mouse_protocol: the protocols chosen at take time (v22 mouse
+ * may be Report); -1 = unknown, fall back to the report-only flag. */
+static int reclaim_ifaces_inv(int fd, const HidBootLayout *l, const KbmHidInventory *inv, const char *path,
+                              int kb_protocol, int mouse_protocol) {
     int n = 0;
     int seen[16]; int nseen = 0;
     for (int pass = 0; pass < 2; ++pass) {
@@ -1589,12 +1712,18 @@ static int reclaim_ifaces_inv(int fd, const HidBootLayout *l, const KbmHidInvent
                     int best = k == 0 ? inv->best_keyboard : inv->best_mouse;
                     if (best >= 0 && (inv->candidates[best].flags & KBM_HID_CAND_REPORT_ONLY)) protocol = 1;
                 }
+                int chosen = k == 0 ? kb_protocol : mouse_protocol;
+                if (chosen == 0 || chosen == 1) protocol = chosen;
             } else {
                 const KbmHidCandidate *c = &inv->candidates[k];
                 if (c->flags & KBM_HID_CAND_IGNORED) continue;
                 if (k != inv->best_keyboard && k != inv->best_mouse) continue;
                 iface = c->interface_number;
                 protocol = (c->flags & KBM_HID_CAND_REPORT_ONLY) ? 1 : 0;
+                int chosen = k == inv->best_mouse && k != inv->best_keyboard ? mouse_protocol
+                           : k == inv->best_keyboard && k != inv->best_mouse ? kb_protocol
+                           : mouse_protocol >= 0 ? mouse_protocol : kb_protocol;
+                if (chosen == 0 || chosen == 1) protocol = chosen;
             }
             if (iface < 0) continue;
             int dup = 0;
@@ -1632,6 +1761,15 @@ typedef struct {
     int ep_kind[KBM_MAX_EP]; /* 1 kb, 2 mouse, 3 both on one endpoint */
     int kb_ep_owner;
     int mouse_ep_owner;
+    /* v22 report-protocol watchdog: if the mouse interface was switched to
+     * Report but nothing decodes, fall back to Boot on this same worker
+     * thread (the only thread allowed to issue control transfers here). */
+    int fd;
+    int mouse_iface;
+    KbmUsbFs *usb;
+    unsigned proto_decodable;    /* mouse reports decoded in Report mode */
+    unsigned proto_undecodable;  /* consecutive mouse decode failures */
+    int proto_fallback_done;
     int mouse_owner_buttons;
     KbmHidMouseState mouse_state[KBM_MAX_EP]; /* axis carry per endpoint */
 } KbmSinkCtx;
@@ -1698,9 +1836,35 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                                              &mi.dy, &mi.wheel, &hw);
                 if (r == 1) mouse_i32_valid = 1;
             }
+            if (r == 1 && kind != KBM_KIND_KEYBOARD && meta->protocol == 1) {
+                ++c->proto_decodable;
+                c->proto_undecodable = 0;
+            }
             if (r != 1 && (meta->protocol == 1 || kind == KBM_KIND_BOTH)) {
+                /* v22: Report protocol with no decodable mouse reports at
+                 * all (device ignored SET_PROTOCOL or descriptor lies):
+                 * fall back to Boot once, on this worker thread. */
+                if (kind != KBM_KIND_KEYBOARD && meta->protocol == 1 &&
+                    !c->proto_fallback_done && c->proto_decodable == 0 &&
+                    ++c->proto_undecodable >= 8 && c->fd >= 0 && c->mouse_iface >= 0) {
+                    c->proto_fallback_done = 1;
+                    int frc = set_hid_protocol(c->fd, c->mouse_iface, 0);
+                    KLOG("worker %d: no decodable report-protocol mouse reports: fallback to boot protocol rc=%d\n",
+                         c->owner, frc);
+                    if (frc == 0) {
+                        if (c->usb && ep_idx >= 0 && ep_idx < KBM_MAX_EP)
+                            c->usb->ep[ep_idx].protocol = 0;
+                        g_hid_diag.protocol = 0;
+                        snprintf(g_hid_diag.protocol_name, sizeof(g_hid_diag.protocol_name), "boot");
+                        snprintf(g_hid_diag.fallback_reason, sizeof(g_hid_diag.fallback_reason),
+                                 "no_decodable_reports");
+                    }
+                }
                 pthread_mutex_lock(&g_lock);
-                kbm_test_rejected(&g_test, kind == KBM_KIND_MOUSE ? KBM_KIND_MOUSE : KBM_KIND_KEYBOARD, t_ns);
+                if (test_hot_path_locked(t_ns))
+                    kbm_test_rejected(&g_test, kind == KBM_KIND_MOUSE ? KBM_KIND_MOUSE : KBM_KIND_KEYBOARD, t_ns);
+                else
+                    ++g_test.mouse_rejected;
                 pthread_mutex_unlock(&g_lock);
                 return -1;
             }
@@ -1710,6 +1874,8 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     if (ep_idx >= 0 && ep_idx < KBM_MAX_EP && len >= 3) {
         int report_active = kind == KBM_KIND_KEYBOARD
             ? (buf[0] != 0 || (len >= 8 && (buf[2] || buf[3] || buf[4] || buf[5] || buf[6] || buf[7])))
+            : mouse_i32_valid
+            ? (mi.buttons != 0 || mi.dx != 0 || mi.dy != 0 || mi.wheel != 0)
             : (buf[0] != 0 || buf[1] != 0 || buf[2] != 0 || (len >= 4 && buf[3] != 0));
         int *owner_ep = kind == KBM_KIND_KEYBOARD ? &c->kb_ep_owner : &c->mouse_ep_owner;
         if (*owner_ep >= 0 && *owner_ep != ep_idx) {
@@ -1717,11 +1883,13 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             if (kind == KBM_KIND_MOUSE && c->mouse_owner_buttons) return -1;
         }
         if (report_active) *owner_ep = ep_idx;
-        if (kind == KBM_KIND_MOUSE && *owner_ep == ep_idx) c->mouse_owner_buttons = buf[0] != 0;
+        if (kind == KBM_KIND_MOUSE && *owner_ep == ep_idx)
+            c->mouse_owner_buttons = mouse_i32_valid ? mi.buttons != 0 : buf[0] != 0;
     }
     if (kind == KBM_KIND_KEYBOARD && kbm_keyboard_ignore(len, c->has_mouse)) {
         pthread_mutex_lock(&g_lock);
-        kbm_test_rejected(&g_test, kind, t_ns);
+        if (test_hot_path_locked(t_ns)) kbm_test_rejected(&g_test, kind, t_ns);
+        else ++g_test.kb_rejected;
         pthread_mutex_unlock(&g_lock);
         if (!c->kb_drop_logged) {
             c->kb_drop_logged = 1;
@@ -1763,10 +1931,12 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         int enter_present = 0;
         for (int j = 2; j < 8; ++j) if (buf[j] == 0x28) enter_present = 1;
         if (enter_present) {
-            KbmTestState snap;
-            test_snapshot_locked(&snap);
-            if (!strcmp(snap.stage, "physical_off") && snap.enter_armed &&
-                !(snap.physical_known && snap.physical_on_count > 0)) {
+            /* v22: no full snapshot/evaluate for one Enter edge; sync the
+             * runtime gates and read g_test directly (lock held). */
+            test_sync_runtime_locked_noeval();
+            kbm_test_evaluate(&g_test);
+            if (!strcmp(g_test.stage, "physical_off") && g_test.enter_armed &&
+                !(g_test.physical_known && g_test.physical_on_count > 0)) {
                 memcpy(guided_suppressed, buf, sizeof(guided_suppressed));
                 for (int j = 2; j < 8; ++j)
                     if (guided_suppressed[j] == 0x28) guided_suppressed[j] = 0;
@@ -1831,7 +2001,8 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         KLOG("MODE -> %s (%s%s)\n", layer_name(g_engine.layer),
              g_engine.layer_reason ? g_engine.layer_reason : "mode key",
              g_engine.pointer_mode ? ", pointer mode on" : "");
-        if (g_engine.auto_layer && g_engine.in_vehicle && g_gta6_class && !g_engine.menu_mode) {   /* on foot too: wheelchair (issue #2) */
+        if (g_engine.auto_layer && g_engine.in_vehicle && g_gta6_class && !g_engine.menu_mode &&
+            g_engine.layer != KBM_LAYER_PASSENGER) {   /* gate2: passenger never persisted by class */
             gta6_learn_layer(g_gta6_class, g_engine.layer);
             KLOG("GTA VI: vehicle class %08x -> %s (remembered)\n", (unsigned)g_gta6_class, layer_name(g_engine.layer));
         }
@@ -1839,6 +2010,23 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     if (g_engine.ps_presses != g_ps_seen) {          /* PS key: game <-> PS5 menu (only if focus can't be read) */
         g_ps_seen = g_engine.ps_presses;
         if (g_rt.title[0]) g_ps_edge_pending = 1; /* watcher reconciles with focus/gameplay */
+    }
+    /* v22: ADS sensitivity follows the RMB edge immediately, not at the
+     * next injector tick. Only the physical right mouse button counts;
+     * the T key (or any L2 action) never turns ADS on. */
+    g_raw_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+                       g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
+                       !g_overlay && !g_engine.pointer_mode;
+    if (ok && kind != KBM_KIND_KEYBOARD) {
+        int32_t adx = mi.dx < 0 ? -mi.dx : mi.dx;
+        int32_t ady = mi.dy < 0 ? -mi.dy : mi.dy;
+        if (adx > g_hid_diag.max_abs_dx) g_hid_diag.max_abs_dx = adx;
+        if (ady > g_hid_diag.max_abs_dy) g_hid_diag.max_abs_dy = ady;
+        if (meta && meta->protocol == 0) {
+            if (mi.dx == 127 || mi.dx == -127) ++g_hid_diag.clip_127_hits;
+            if (mi.dy == 127 || mi.dy == -127) ++g_hid_diag.clip_127_hits;
+        }
+        ++g_hid_diag.reports;
     }
     if (ok && g_injection_enabled && g_pending_evt_ns == 0) g_pending_evt_ns = t_ns;
     if (ok && g_engine.captured >= 0) {
@@ -1858,15 +2046,32 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         }
     }
     if (ok) {
-        if (kind == KBM_KIND_KEYBOARD) {
-            /* Sync runtime gates first so stage/Enter-arming uses current
-             * receiver/virtual/physical state, not stale fields. */
-            test_sync_runtime_locked();
-            kbm_test_keyboard_report(&g_test, buf, len, t_ns);
-            guided_enter_pending = kbm_test_take_enter_confirm(&g_test);
+        /* v22 hot path: the guided-test state machine (sync + evaluate per
+         * report) only runs while /test is being watched or the guided
+         * launch flow needs it. Otherwise light counters only: the USB
+         * endpoint was already re-armed before this callback, and this
+         * keeps g_lock hold time (and kernel_copyin latency) minimal.
+         * Auto-activation on device-ready does not depend on this. */
+        if (test_hot_path_locked(t_ns)) {
+            if (kind == KBM_KIND_KEYBOARD) {
+                test_sync_runtime_locked_noeval();
+                kbm_test_keyboard_report(&g_test, buf, len, t_ns);
+                guided_enter_pending = kbm_test_take_enter_confirm(&g_test);
+            } else {
+                test_sync_runtime_locked_noeval();
+                kbm_test_mouse_report(&g_test, buf, len, t_ns);
+            }
+        } else if (kind == KBM_KIND_KEYBOARD) {
+            ++g_test.kb_accepted;
+            g_test.kb_last_ns = t_ns;
         } else {
-            test_sync_runtime_locked();
-            kbm_test_mouse_report(&g_test, buf, len, t_ns);
+            ++g_test.mouse_accepted;
+            g_test.mouse_last_ns = t_ns;
+            g_test.mouse_last_dx = (int)mi.dx;
+            g_test.mouse_last_dy = (int)mi.dy;
+            g_test.mouse_last_wheel = (int)mi.wheel;
+        }
+        if (kind != KBM_KIND_KEYBOARD) {
             kbm_luna_mouse_calib_feed(&g_mouse_calib, mi.dx, mi.dy, t_ns);
             mouse_calib_poll_locked(t_ns);
         }
@@ -1878,8 +2083,12 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             g_activation_requested = 1;
             KLOG("guided test green: requesting virtual DualSense activation\n");
         }
-    } else {
+    } else if (test_hot_path_locked(t_ns)) {
         kbm_test_rejected(&g_test, kind, t_ns);
+    } else if (kind == KBM_KIND_KEYBOARD) {
+        ++g_test.kb_rejected;
+    } else {
+        ++g_test.mouse_rejected;
     }
     pthread_mutex_unlock(&g_lock);
     if (guided_enter_pending) {
@@ -1988,6 +2197,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                 started = 1;
             }
             pthread_mutex_unlock(&g_lock);
+            if (!started) {
+                NOTIFY("%s", "LUNA KBM VI: Shift+F10 mede a zona morta dentro do jogo (precisa do controle virtual ativo). F10/F11 abrem ajustes conforme o modo configurado.");
+            }
             if (started) {
                 KLOG("Shift+F10: dead-zone finder started\n");
                 NOTIFY("%s", kbm_tr("LUNA KBM VI: midiendo la zona muerta. La camara va a girar despacio: hace clic apenas empiece a moverse (Esc cancela)",
@@ -2014,15 +2226,14 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             pthread_mutex_lock(&g_lock);
             menu_mode = g_cfg.menu_hotkey;
             pthread_mutex_unlock(&g_lock);
-            if (triple_touchpad_menu ||
+            /* Gate2: one semantics table (kbm_luna_menu_hotkey_allows);
+             * Shift+F10 is dead-zone only, never settings, in any mode. */
+            if ((triple_touchpad_menu && kbm_luna_menu_hotkey_allows(menu_mode, 3)) ||
                 (f10 && !c->f10_was && !(buf[0] & 0x22) &&
-                 (menu_mode == KBM_MENU_HOTKEY_BOTH || menu_mode == KBM_MENU_HOTKEY_ALL)) ||
-                (f11 && !c->f11_was &&
-                 (menu_mode == KBM_MENU_HOTKEY_BOTH || menu_mode == KBM_MENU_HOTKEY_F11 ||
-                  menu_mode == KBM_MENU_HOTKEY_ALL)) ||
+                 kbm_luna_menu_hotkey_allows(menu_mode, 0)) ||
+                (f11 && !c->f11_was && kbm_luna_menu_hotkey_allows(menu_mode, 1)) ||
                 (menu_chord && !c->menu_chord_was &&
-                 (menu_mode == KBM_MENU_HOTKEY_BOTH || menu_mode == KBM_MENU_HOTKEY_CTRL_ALT_M ||
-                  menu_mode == KBM_MENU_HOTKEY_ALL))) {
+                 kbm_luna_menu_hotkey_allows(menu_mode, 2))) {
                 request_settings_toggle(triple_touchpad_menu ? "Triple touchpad/M" :
                                         menu_chord ? "Ctrl+Alt+M" :
                                         (f10 && !c->f10_was) ? "F10" : "F11");
@@ -2116,6 +2327,19 @@ static void log_window(KbmUsbFs *u, const char *path, uint32_t pr, uint32_t pi, 
              s->st_ok, s->st_cancelled, s->st_stalled, s->st_timeout, s->st_other, s->last_other_status,
              s->start_ok, s->start_ebusy, s->start_err, s->last_start_errno,
              p50, p95, mx, (unsigned long long)age_ms, (unsigned long long)e->total_reports);
+        if (e->kind == KBM_KIND_MOUSE || e->kind == 3) {
+            /* v22 diagnostics for /api/test_state (last window values). */
+            g_hid_diag.gap_us_p50 = p50;
+            g_hid_diag.gap_us_p95 = p95;
+            g_hid_diag.gap_us_max = mx;
+            g_hid_diag.max_batch = u->max_batch;
+            g_hid_diag.polling_hz = secs > 0 ? (int)(s->reports / (uint32_t)secs) : 0;
+            g_hid_diag.max_packet = (int)e->max_packet;
+            g_hid_diag.req_len = (int)e->req_len;
+            g_hid_diag.protocol = e->protocol;
+            snprintf(g_hid_diag.protocol_name, sizeof(g_hid_diag.protocol_name), "%s",
+                     e->protocol == 1 ? "report" : e->protocol == 0 ? "boot" : "unknown");
+        }
         memset(s, 0, sizeof(*s));
     }
     KLOG("IO%ds %s completions=%u bad_index=%u complete_err=%u/%d max_batch=%u poll[ready=%u idle=%u late=%u err=%u]\n",
@@ -2185,16 +2409,89 @@ static void *device_thread(void *arg) {
     }
     if (kbm_usbfs_init(u, fd, sys_ioctl, on_report, &ctx) != 0) { KLOG("FS_INIT errno=%d\n", errno); goto done; }
     have_fs = 1;
+    /* v22 mouse maximum: fetch the report descriptors BEFORE choosing the
+     * protocol. A mouse whose descriptor decodes X/Y runs in Report
+     * protocol (16-bit axes and extra buttons survive; boot would clip
+     * deltas at +-127). Boot stays the safe fallback when the descriptor
+     * is missing/invalid, SET_PROTOCOL(report) fails, or no report
+     * decodes afterwards (watchdog in on_report). The keyboard stays in
+     * boot unless it is report-only; a shared kb+mouse interface only
+     * switches when its descriptor decodes both halves. */
+    KbmHidReportMap pre_maps[2];
+    memset(pre_maps, 0, sizeof(pre_maps));
+    int pre_map_ok[2] = {0, 0};
+    int chosen_protocol[2] = {0, 0};
+    char mouse_fallback_reason[40] = "";
+    w->kb_protocol = w->mouse_protocol = -1;
+    ctx.fd = fd;
+    ctx.usb = u;
+    ctx.mouse_iface = l->mouse_iface;
+    for (int pass = 0; pass < 2; ++pass) {
+        int cand_idx = pass == 0 ? (w->inventory_valid ? w->inventory.best_keyboard : -1)
+                                 : (w->inventory_valid ? w->inventory.best_mouse : -1);
+        if (cand_idx < 0) continue;
+        pre_map_ok[pass] = fetch_report_map(fd, &w->inventory.candidates[cand_idx],
+                                            &pre_maps[pass]) == KBM_HID_OK;
+        if (pre_map_ok[pass]) {
+            int bx = 0, by = 0;
+            int xy = kbm_hid_mouse_xy_bits(&pre_maps[pass], &bx, &by);
+            KLOG("HID map iface=%u fields=%u report_id=%u kb=%u mouse=%u max_bytes=%u xy_bits=%d/%d%s\n",
+                 w->inventory.candidates[cand_idx].interface_number,
+                 pre_maps[pass].field_count, pre_maps[pass].has_report_id,
+                 pre_maps[pass].has_keyboard, pre_maps[pass].has_mouse,
+                 pre_maps[pass].max_input_bytes, bx, by, xy ? "" : " (no decodable X/Y)");
+        }
+    }
     for (int pass = 0; pass < 2; ++pass) {
         int cand_idx = pass == 0 ? (w->inventory_valid ? w->inventory.best_keyboard : -1)
                                  : (w->inventory_valid ? w->inventory.best_mouse : -1);
         int iface = cand_idx >= 0 ? w->inventory.candidates[cand_idx].interface_number
                                   : (pass == 0 ? l->keyboard_iface : l->mouse_iface);
         if (iface < 0) continue;
-        if (pass == 1 && iface == l->keyboard_iface && cand_idx == w->inventory.best_keyboard) continue;
-        int protocol = cand_idx >= 0 && (w->inventory.candidates[cand_idx].flags & KBM_HID_CAND_REPORT_ONLY) ? 1 : 0;
-        if (ensure_hid_protocol(fd, iface, protocol, pass == 0 ? "kb" : "mouse") != 0)
-            KLOG("iface %d won't stay in protocol %d; continuing with report-map fallback if available\n", iface, protocol);
+        int shared = w->inventory_valid && w->inventory.best_keyboard >= 0 &&
+                     w->inventory.best_keyboard == w->inventory.best_mouse;
+        if (pass == 1 && shared) {
+            /* One interface serves both: the keyboard pass already set the
+             * protocol for it (chosen with the shared rule below). */
+            chosen_protocol[1] = chosen_protocol[0];
+            w->mouse_protocol = chosen_protocol[1];
+            ctx.mouse_iface = iface;
+            continue;
+        }
+        int protocol;
+        if (pass == 0 && shared) {
+            protocol = kbm_hid_choose_mouse_protocol(
+                &w->inventory.candidates[cand_idx],
+                pre_map_ok[0] ? &pre_maps[0] : NULL, pre_map_ok[0], 1);
+        } else if (pass == 1) {
+            protocol = kbm_hid_choose_mouse_protocol(
+                cand_idx >= 0 ? &w->inventory.candidates[cand_idx] : NULL,
+                pre_map_ok[1] ? &pre_maps[1] : NULL, pre_map_ok[1], 0);
+            if (!protocol && cand_idx >= 0 &&
+                !(w->inventory.candidates[cand_idx].flags & KBM_HID_CAND_REPORT_ONLY))
+                snprintf(mouse_fallback_reason, sizeof(mouse_fallback_reason), "no_descriptor");
+            ctx.mouse_iface = iface;
+        } else {
+            protocol = cand_idx >= 0 &&
+                (w->inventory.candidates[cand_idx].flags & KBM_HID_CAND_REPORT_ONLY) ? 1 : 0;
+        }
+        if (ensure_hid_protocol(fd, iface, protocol, pass == 0 ? "kb" : "mouse") != 0) {
+            if (protocol == 1 && ensure_hid_protocol(fd, iface, 0, pass == 0 ? "kb" : "mouse") == 0) {
+                KLOG("iface %d: SET_PROTOCOL(report) failed; boot protocol fallback\n", iface);
+                protocol = 0;
+                if (pass == 1 || shared)
+                    snprintf(mouse_fallback_reason, sizeof(mouse_fallback_reason),
+                             "set_protocol_failed");
+            } else {
+                KLOG("iface %d won't stay in protocol %d; continuing with report-map fallback if available\n", iface, protocol);
+            }
+        }
+        chosen_protocol[pass] = protocol;
+        if (pass == 0) w->kb_protocol = protocol; else w->mouse_protocol = protocol;
+        if (shared && pass == 0) w->mouse_protocol = protocol;
+        KLOG("worker %d %s iface=%d protocol=%d (%s)\n", w->idx,
+             pass == 0 ? "kb" : "mouse", iface, protocol,
+             protocol == 1 ? "report" : "boot");
     }
     {
         int a = l->keyboard_iface, b = l->mouse_iface;
@@ -2209,7 +2506,7 @@ static void *device_thread(void *arg) {
          * (seen on FW 5.02 when taking a device back): take it back at once */
         for (int k = 0; (kd || md) && k < 10; ++k) {
             sleep_ns(100000000ull);
-            reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path);
+            reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol);
             a = l->keyboard_iface; b = l->mouse_iface;
             kd = a >= 0 && ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &a) == 0;
             md = b >= 0 && ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &b) == 0;
@@ -2237,14 +2534,10 @@ static void *device_thread(void *arg) {
                 const KbmHidCandidate *cand = &w->inventory.candidates[cand_idx];
                 int kind = cand_idx == w->inventory.best_keyboard && cand_idx == w->inventory.best_mouse
                            ? KBM_KIND_BOTH : (pass == 0 ? KBM_KIND_KEYBOARD : KBM_KIND_MOUSE);
-                int protocol = (cand->flags & KBM_HID_CAND_REPORT_ONLY) ? 1 : 0;
-                KbmHidReportMap map;
-                int map_ok = fetch_report_map(fd, cand, &map) == KBM_HID_OK;
-                if (map_ok)
-                    KLOG("HID map iface=%u fields=%u report_id=%u kb=%u mouse=%u max_bytes=%u\n",
-                         cand->interface_number, map.field_count, map.has_report_id,
-                         map.has_keyboard, map.has_mouse, map.max_input_bytes);
-                else if (protocol)
+                int protocol = chosen_protocol[pass];
+                KbmHidReportMap map = pre_maps[pass];
+                int map_ok = pre_map_ok[pass];
+                if (!map_ok && protocol)
                     KLOG("HID map iface=%u unavailable; report-only decode may fail\n", cand->interface_number);
                 for (int e = 0; e < cand->endpoint_count && idx < KBM_MAX_EP; ++e) {
                     const KbmHidEndpoint *ep = &cand->endpoints[e];
@@ -2283,6 +2576,53 @@ static void *device_thread(void *arg) {
     }
     for (int i = 0; i < u->n_ep; ++i)
         if (kbm_usbfs_arm(u, i) < 0) { KLOG("initial arm %d errno=%d\n", i, errno); goto done; }
+    {
+        /* v22 diagnostics snapshot for /api/test_state. */
+        memset(&g_hid_diag, 0, sizeof(g_hid_diag));
+        g_hid_diag.present = l->mouse_ep >= 0 || (w->inventory_valid && w->inventory.best_mouse >= 0);
+        g_hid_diag.vid = w->vid;
+        g_hid_diag.pid = w->pid;
+        g_hid_diag.protocol = w->mouse_protocol;
+        snprintf(g_hid_diag.protocol_name, sizeof(g_hid_diag.protocol_name), "%s",
+                 w->mouse_protocol == 1 ? "report" : w->mouse_protocol == 0 ? "boot" : "unknown");
+        snprintf(g_hid_diag.fallback_reason, sizeof(g_hid_diag.fallback_reason), "%s",
+                 mouse_fallback_reason);
+        int mi2 = w->inventory_valid && w->inventory.best_mouse >= 0 &&
+                  w->inventory.best_mouse == w->inventory.best_keyboard ? 0 : 1;
+        if (pre_map_ok[mi2]) {
+            int bx = 0, by = 0;
+            if (kbm_hid_mouse_xy_bits(&pre_maps[mi2], &bx, &by)) {
+                g_hid_diag.bits_x = bx;
+                g_hid_diag.bits_y = by;
+                g_hid_diag.xy_bits = bx < by ? bx : by;
+            }
+        } else if (w->mouse_protocol == 0) {
+            g_hid_diag.bits_x = g_hid_diag.bits_y = g_hid_diag.xy_bits = 8;
+            if (!g_hid_diag.fallback_reason[0])
+                snprintf(g_hid_diag.fallback_reason, sizeof(g_hid_diag.fallback_reason),
+                         "no_descriptor");
+        }
+        if (w->inventory_valid && w->inventory.best_mouse >= 0) {
+            const KbmHidCandidate *mc = &w->inventory.candidates[w->inventory.best_mouse];
+            if (mc->best_endpoint >= 0 && mc->best_endpoint < mc->endpoint_count) {
+                g_hid_diag.b_interval = mc->endpoints[mc->best_endpoint].interval;
+                g_hid_diag.b_interval_ms = g_hid_diag.b_interval;
+                g_hid_diag.max_packet = mc->endpoints[mc->best_endpoint].max_packet;
+            }
+        }
+        for (int i = 0; i < u->n_ep; ++i)
+            if (u->ep[i].kind == KBM_KIND_MOUSE || u->ep[i].kind == KBM_KIND_BOTH) {
+                g_hid_diag.max_packet = (int)u->ep[i].max_packet;
+                g_hid_diag.req_len = (int)u->ep[i].req_len;
+                g_hid_diag.protocol = u->ep[i].protocol;
+                snprintf(g_hid_diag.protocol_name, sizeof(g_hid_diag.protocol_name), "%s",
+                         u->ep[i].protocol == 1 ? "report" : "boot");
+            }
+        KLOG("HID diag %04x:%04x protocol=%s bits=%d/%d bInterval=%d max_packet=%d req_len=%d fallback=%s\n",
+             w->vid, w->pid, g_hid_diag.protocol_name, g_hid_diag.bits_x,
+             g_hid_diag.bits_y, g_hid_diag.b_interval, g_hid_diag.max_packet,
+             g_hid_diag.req_len, g_hid_diag.fallback_reason[0] ? g_hid_diag.fallback_reason : "-");
+    }
     KLOG("USB HID v" KBM_VERSION " ready: %s%s%s req=%u/%u%s\n", w->path,
          l->keyboard_ep >= 0 ? " keyboard" : "", l->mouse_ep >= 0 ? " mouse" : "",
          u->ep[0].req_len, u->n_ep > 1 ? u->ep[1].req_len : 0, KBM_DIAG_ONLY ? " [DIAG: no virtual pad]" : "");
@@ -2310,7 +2650,9 @@ static void *device_thread(void *arg) {
             if (p > 0) ++pr; else if (p == 0) ++pi; else { ++pe; if (errno != EINTR) sleep_ns(1000000); }
         } else sleep_ns(1000000);
         uint64_t now = mono_ns();
-        int rc = kbm_usbfs_service(u, now, 1);
+        /* now=0: each completion stamped at reap time, and the endpoint
+         * is re-armed before on_report takes g_lock / kernel_copyin. */
+        int rc = kbm_usbfs_service(u, 0, 1);
         if (rc < 0) { KLOG("USB lost/fatal on %s errno=%d\n", w->path, errno); goto done; }
         if (p == 0 && rc > 0) pl += (uint32_t)rc;
         if (p > 0 && rc == 0 && ++spurious > 5000 && !sleep_mode) {
@@ -2319,7 +2661,7 @@ static void *device_thread(void *arg) {
         }
         if (now >= next_reclaim) {   /* cheap: ioctls every 5 s; never stop checking */
             int before = reclaims;
-            reclaims += reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path);
+            reclaims += reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol);
             if (reclaims > before && (reclaims <= 10 || reclaims % 20 == 0))
                 KLOG("RECLAIM %s: %d time(s) this take; continuing rate-limited checks\n", w->path, reclaims);
             next_reclaim = now + 5000000000ull;
@@ -3186,7 +3528,19 @@ static void *watch_thread(void *unused) {
         }
         if (g_settings_req == KBM_LUNA_SETTINGS_OPEN) {
             g_settings_req = 0;
-            NOTIFY("%s", "LUNA KBM VI: ajustes abertos. F10/F11 de novo fecha e volta ao jogo.");
+            {
+                int mm, manual_layer;
+                pthread_mutex_lock(&g_lock);
+                mm = g_cfg.menu_hotkey;
+                manual_layer = g_engine.manual_layer_active ? g_engine.layer : -1;
+                pthread_mutex_unlock(&g_lock);
+                if (manual_layer >= 0)
+                    NOTIFY("LUNA KBM VI: ajustes abertos. Camada manual (END) %s preservada; %s de novo fecha e volta ao jogo.",
+                           layer_name_pt(manual_layer), kbm_luna_menu_hotkey_label_pt(mm));
+                else
+                    NOTIFY("LUNA KBM VI: ajustes abertos. %s de novo fecha e volta ao jogo.",
+                           kbm_luna_menu_hotkey_label_pt(mm));
+            }
             open_browser_at = now;
         } else if (g_settings_req == KBM_LUNA_SETTINGS_CLOSE) {
             g_settings_req = 0;
@@ -3289,19 +3643,37 @@ static void *watch_thread(void *unused) {
         }
         int dirty = g_cfg_dirty;
         pthread_mutex_unlock(&g_lock);
+        if (g_aim_toast_pending) {
+            char toast[96];
+            pthread_mutex_lock(&g_lock);
+            snprintf(toast, sizeof(toast), "%s", g_aim_toast);
+            g_aim_toast_pending = 0;
+            pthread_mutex_unlock(&g_lock);
+            if (toast[0]) NOTIFY("LUNA KBM VI: %s", toast);
+        }
         if (g_manual_notify) {
             g_manual_notify = 0;
-            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel, camada a pe. END troca camada manual (carro/moto/aviao). F so entra/sai.");
+            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel, camada a pe. END troca camada manual (carro/moto/passageiro/bicicleta/aviao). F so entra/sai.");
         }
+        int manual_toast_layer = -1;
         if (g_manual_layer_notify >= 0) {
             int ml = g_manual_layer_notify; g_manual_layer_notify = -1;
-            NOTIFY("LUNA KBM VI: camada manual END -> %s", layer_name(ml));
+            manual_toast_layer = ml;
+            NOTIFY("LUNA KBM VI: camada manual (END): %s", layer_name_pt(ml));
         }
-        if (mode_msg >= 0)
-            NOTIFY("%s", mode_msg == KBM_LAYER_VEHICLE ? kbm_tr("LUNA KBM VI: modo vehiculo", "LUNA KBM VI: vehicle mode")
-                       : mode_msg == KBM_LAYER_BIKE ? kbm_tr("LUNA KBM VI: modo bici", "LUNA KBM VI: bike mode")
-                       : mode_msg == KBM_LAYER_AIR ? kbm_tr("LUNA KBM VI: modo aire", "LUNA KBM VI: aircraft mode")
-                                                   : kbm_tr("LUNA KBM VI: modo a pie", "LUNA KBM VI: on-foot mode"));
+        if (mode_msg >= 0 && mode_msg != manual_toast_layer) {
+            /* Context toast via the existing text notify (no proven
+             * iconUri path: fail-closed). Anti-spam: same context is
+             * announced at most once per 4 s, so detection flicker near
+             * a vehicle door cannot flood the notification queue. */
+            static int toast_layer = -1;
+            static uint64_t toast_ns = 0;
+            if (mode_msg != toast_layer || now - toast_ns >= 4000000000ull) {
+                toast_layer = mode_msg;
+                toast_ns = now;
+                NOTIFY("LUNA KBM VI: %s", layer_name_pt(mode_msg));
+            }
+        }
         if (calib >= 0) {
             KLOG("dead-zone finder: %d -> profile %s deadzone=%d\n", calib, calib_prof, calib_dz);
             NOTIFY2("LUNA KBM VI: zona muerta = %d (perfil %s). Ajustable en la pagina", "LUNA KBM VI: dead zone = %d (profile %s). Adjustable on the page", calib_dz, calib_prof);
@@ -3381,13 +3753,16 @@ static void *watch_thread(void *unused) {
             if (!st[0] || !strcmp(st, "off")) said_on = said_blocked = said_unsup = 0;
             else if (!strcmp(st, "active") && !said_on) {
                 said_on = 1;
-                NOTIFY("%s", "LUNA KBM VI: Mira 1:1 ativa no GTA. F10/F11 ajustes; F7 modo stick.");
+                { int mm; pthread_mutex_lock(&g_lock); mm = g_cfg.menu_hotkey; pthread_mutex_unlock(&g_lock);
+                  NOTIFY("LUNA KBM VI: Mira 1:1 ATIVA no GTA. %s ajustes; F7 modo stick.", kbm_luna_menu_hotkey_label_pt(mm)); }
             } else if (!strcmp(st, "blocked") && !said_blocked) {
                 said_blocked = 1;
-                NOTIFY("%s", "LUNA KBM VI: Analógico virtual (outro patch bloqueou a Mira 1:1). F10/F11 ajustes.");
+                { int mm; pthread_mutex_lock(&g_lock); mm = g_cfg.menu_hotkey; pthread_mutex_unlock(&g_lock);
+                  NOTIFY("LUNA KBM VI: Mira 1:1 INATIVA — outro patch bloqueou o hook (analógico). %s ajustes.", kbm_luna_menu_hotkey_label_pt(mm)); }
             } else if (!strcmp(st, "unsupported") && !said_unsup) {
                 said_unsup = 1;
-                NOTIFY("%s", "LUNA KBM VI: Analógico virtual (versão do GTA sem Mira 1:1 comprovada). F10/F11 ajustes.");
+                { int mm; pthread_mutex_lock(&g_lock); mm = g_cfg.menu_hotkey; pthread_mutex_unlock(&g_lock);
+                  NOTIFY("LUNA KBM VI: Mira 1:1 INATIVA — versão do GTA sem suporte (analógico). %s ajustes.", kbm_luna_menu_hotkey_label_pt(mm)); }
             }
         }
         gta6_save_learned_if_dirty(KBM_GTA6_LEARNED);

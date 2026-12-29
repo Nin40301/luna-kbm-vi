@@ -13,6 +13,7 @@ typedef struct {
     uint8_t native;      /* PS5 version supports KB+M natively */
     int16_t ads_pct, sens, raw_sens, smooth_ms, deadzone, curve, anti_jitter, y_stabilize;
     int32_t mouse_dpi, raw_cm360_x10, shift_mode, analog_sat_cps;
+    int16_t pedal_accel_ms, pedal_brake_ms;
     int n;
     const KbmBuiltinAction *a;
 } KbmBuiltinProfile;

@@ -42,3 +42,4 @@ Horários em America/Sao_Paulo. Sem percentual inventado: só marcos verificáve
 - **2026-12-29 02:04 -03 — V21 gerada/validada na VM.** Detecção sem F, END manual como única exceção WASD, diagnóstico bruto em `/test`, scroll macro cancelável, cm/360+DPI, Shift 3 modos, HID int32 e perfil GTA6 limpo. PKG Games 01.021.000 em `entrega/v21`; v14/v20 preservadas; nada escrito no PS5 e nada publicado no GitHub.
 
 - 2026-12-29 — V22 gerada/validada na VM sobre v21, PKG 01.022.000, nada escrito no PS5.
+- 2026-12-29 — V22 Parte C (HUD/diagnóstico) na VM: `/hud` dinâmico + `/test` HID completo + Exp0–Exp3 desenhados; testes i18n/UI focados no PC; nada escrito no PS5, nada baixado, nada publicado. Ícone nativo segue sem prova no 14.23.

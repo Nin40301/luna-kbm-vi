@@ -43,6 +43,9 @@ void kbm_samples_add(KbmSamples *s, uint32_t us);
 /* Computes percentiles of the collected samples, then clears them. */
 void kbm_samples_take(KbmSamples *s, uint32_t *n, uint32_t *p50, uint32_t *p95,
                       uint32_t *p99, uint32_t *max);
+/* Same percentiles without clearing (diagnostics snapshot; sorts a copy). */
+void kbm_samples_peek(const KbmSamples *s, uint32_t *n, uint32_t *p50,
+                      uint32_t *p95, uint32_t *p99, uint32_t *max);
 
 typedef struct {
     uint32_t start_ok, start_ebusy, start_err;
@@ -110,7 +113,11 @@ int  kbm_usbfs_open_ep_ex(KbmUsbFs *u, int idx, uint8_t ep_addr, int kind,
                           int iface, int candidate, int protocol, uint16_t max_packet);
 /* 1 armed (or kernel says already pending), 0 transient failure, -1 fatal. */
 int  kbm_usbfs_arm(KbmUsbFs *u, int idx);
-/* Drain EVERY queued completion, dispatch by returned ep_index, then re-arm
- * idle endpoints if rearm != 0. Returns completions handled, -1 on device loss. */
+/* Drain EVERY queued completion, dispatch by returned ep_index. v22: each
+ * report is copied out and its endpoint re-armed BEFORE the on_report
+ * callback runs, so lock/UI/kernel work in the callback can never leave
+ * the endpoint unarmed (a 1000 Hz mouse would coalesce/lose the next
+ * frame). now_ns == 0 timestamps each completion with CLOCK_MONOTONIC at
+ * drain time. Returns completions handled, -1 on device loss. */
 int  kbm_usbfs_service(KbmUsbFs *u, uint64_t now_ns, int rearm);
 void kbm_usbfs_teardown(KbmUsbFs *u);

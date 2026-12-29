@@ -40,6 +40,17 @@ typedef struct {
     int in_menu;            /* -1 unknown (no hook), 0 gameplay camera running, 1 paused / map / menu */
     uint32_t vehicle_class; /* vtable RVA of the current vehicle, 0 = none / unknown */
     int learned_layer;      /* KBM layer remembered for this vehicle class, -1 = none */
+    /* v22 read-only cave telemetry (sampled in gta6_poll; no offset, gate
+     * or cave behaviour changes). camtime_valid = 0 when not attached or
+     * the g_camtime_ms read failed: consumers must not invent a value. */
+    uint32_t frame_hits;
+    int frame_hits_rate_hz_x10;
+    uint32_t camtime_ms;
+    int camtime_valid;
+    uint32_t cave_last_time_ms;
+    int hook_live;
+    int hook_age_ms;        /* ms since frame_hits last advanced, -1 unknown */
+    int camtime_age_ms;     /* ms since g_camtime_ms last advanced, -1 unknown/invalid */
 } Gta6Info;
 
 /* Call often (inject thread). Attaches / detaches by itself; cheap when nothing changes. */

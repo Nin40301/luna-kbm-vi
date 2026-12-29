@@ -1,0 +1,160 @@
+# Patches PROPOSTOS pelo revisor de segurança — NÃO aplicados.
+# Coordenador: aplicar seletivamente, na ordem, e rodar run_repros.sh
+# (os repros assertam o comportamento atual; cada fix deve inverter o seu).
+# Contexto conferido contra a árvore em evolução em 2026-12-28 ~18:32Z;
+# se as linhas andaram, reaplicar o hunk à mão (são todos pequenos).
+#
+# ---------------------------------------------------------------------------
+# P1 (S3, UB reproduzido com UBSan): get_int sem faixa + shift sem bounds
+# ---------------------------------------------------------------------------
+--- a/src/kbm_api.c
++++ b/src/kbm_api.c
+@@
+ static int get_int(const KbmQuery *q, const char *k, int *v) {
+     const char *s = kbm_query_get(q, k);
+     if (!s || !*s) return 0;
++    errno = 0;
+     char *end; long x = strtol(s, &end, 10);
+-    if (*end) return 0;
++    if (errno || *end || x < INT_MIN || x > INT_MAX) return 0;
+     *v = (int)x;
+     return 1;
+ }
+@@
+         if (!api->rt->has_layers) { code = reply(out, n, 0, "this profile has no vehicle mode", NULL, NULL); goto done; }
+-        if (l != 0 && !(api->rt->has_layers & (1 << l))) { code = reply(out, n, 0, "this profile has no such mode", NULL, NULL); goto done; }
++        if (l < 0 || l > 30 || (l != 0 && !(api->rt->has_layers & (1 << l)))) { code = reply(out, n, 0, "this profile has no such mode", NULL, NULL); goto done; }
++# (kbm_api.c precisa de <errno.h> e <limits.h> no topo)
+#
+# ---------------------------------------------------------------------------
+# P2 (S1/S5): token fail-closed + exigir token em TODA mutação.
+# Decisão de produto do coordenador/Miguel: a página de ajustes aberta pelo
+# celular perde escrita sem token (só leitura), ou ganha pareamento/PIN.
+# Sem isso, o token do /test é decorativo: stop/autostart/import/lan_input
+# seguem abertos na LAN (repro H1). Esqueleto mínimo:
+# ---------------------------------------------------------------------------
+--- a/src/kbm_api.c
++++ b/src/kbm_api.c
+@@
++static int token_ok(KbmApi *api, const KbmQuery *q) {
++    /* fail-closed: sem token configurado, nenhuma mutação passa */
++    return api->test_token && *api->test_token &&
++           kbm_test_token_equal(api->test_token, kbm_query_get(q, "token"));
++}
++static int is_mutating(const char *path) {
++    static const char *ro[] = {"/api/state", "/api/test_state",
++        "/api/profile_get", "/api/lookup", "/api/export", NULL};
++    for (int i = 0; ro[i]; ++i) if (!strcmp(path, ro[i])) return 0;
++    return 1; /* default-deny: endpoint novo nasce protegido */
++}
+ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out, size_t n) {
+     KbmConfig *c = api->cfg;
+     int code = 0;
++    if (is_mutating(path) && !token_ok(api, q))
++        return reply(out, n, 0, "token de sessão inválido; abra pelo app ou F11", NULL, NULL);
+@@
+     if (!strcmp(path, "/api/test_command")) {
+-        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+-            return reply(out, n, 0, "token de sessão inválido; abra o teste pelo app ou F11", NULL, NULL);
++# idem em /api/luna_calibrate (apply) e kbm_api_import (POST):
++#   if (!token_ok(api, q)) return 403-ish;  /* import: token via query/header */
++# E em kbm_http.c: /gearscan?do=start|stop e /gearscan.bin e /api/diag
++# passam pelo mesmo gate (diag/gearscan são leitura sensível).
++# reply() deveria aceitar status: token inválido = 403, não 400.
+#
+# ---------------------------------------------------------------------------
+# P3 (S2): matar CORS * + validar Host (anti DNS-rebinding/CSRF)
+# ---------------------------------------------------------------------------
+--- a/src/kbm_http.c
++++ b/src/kbm_http.c
+@@ respond()
+-        "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n"
++        /* sem CORS: a UI é same-origin; cross-origin não tem uso legítimo */
++        "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
++        "Content-Security-Policy: frame-ancestors 'none'\r\n"
+@@ handle(), após ler headers e antes de rotear
++    /* Host deve ser IP literal/localhost (rebinding traz nome do atacante).
++     * Aceitar: 127.0.0.1, localhost, IPv4 literal, [IPv6]; porta opcional. */
++    if (!host_is_ip_or_localhost(g_req)) { respond(fd, 403, "text/plain", "bad host", 8); return; }
++    /* Origin, se presente, deve ser same-origin (http://<host>) */
++    if (!origin_ok(g_req)) { respond(fd, 403, "text/plain", "bad origin", 10); return; }
+#
+# ---------------------------------------------------------------------------
+# P4 (S4/S8): deadline total por conexão + Content-Length estrito
+# ---------------------------------------------------------------------------
+--- a/src/kbm_http.c
++++ b/src/kbm_http.c
+@@ handle()
+-    struct timeval tv = { 2, 0 };
++    /* deadline absoluto de ~5 s p/ headers+body: SO_RCVTIMEO sozinho
++     * permite slowloris de 1 byte/1,9 s travando a thread única. */
++    struct timeval tv = { 2, 0 }; /* + checar relógio a cada recv e abortar */
+@@ POST /api/import
+-            if (!strncasecmp(l, "Content-Length:", 15)) clen = strtol(l + 15, NULL, 10);
++            if (!strncasecmp(l, "Content-Length:", 15)) {
++                if (clen >= 0) { /* duplicado: rejeitar */ clen = -2; break; }
++                char *end; errno = 0;
++                long v = strtol(l + 15, &end, 10);
++                while (*end == ' ' || *end == '\t' || *end == '\r') ++end;
++                if (errno || *end != '\n' || v < 0) clen = -2; else clen = v;
++            }
++# + validar versão HTTP/1.0|1.1 na request-line; rejeitar target truncado
++#   (sscanf %2047s com resto) em vez de rotear truncado.
++# Estrutural (S4): 1 thread por conexão com cap (ex. 4) ou poll não-bloqueante;
++# gearscan.bin fora da thread de API. Mínimo viável: deadline + cap de conexões.
+#
+# ---------------------------------------------------------------------------
+# P5 (S6/S7): recuperação atômica, orçamento que não reseta à toa, gates frescos
+# ---------------------------------------------------------------------------
+--- a/src/kbm_bridge.c  request_recovery()
+-    if (g_retake_req) return 0;
+-    pthread_mutex_lock(&g_lock);
+-    int allowed = kbm_test_recovery_request(&g_test, mono_ns());
+-    ...
+-    g_retake_req = 1;
++    pthread_mutex_lock(&g_lock);
++    if (g_retake_req) { pthread_mutex_unlock(&g_lock); return 0; }
++    int allowed = kbm_test_recovery_request(&g_test, mono_ns());
++    if (allowed) g_retake_req = 1;   /* claim dentro do lock */
++    pthread_mutex_unlock(&g_lock);
+--- a/src/kbm_test.c  kbm_test_mouse_report()
+-    if (buf[0] || buf[1] || buf[2]) kbm_test_recovery_success(s);
++    /* só limpa o orçamento com movimento+clique provados (mouse_ok),
++     * não com 1 report qualquer (repro R1) */
++    if (s->mouse_move_x && s->mouse_move_y && s->mouse_lmb && s->mouse_rmb)
++        kbm_test_recovery_success(s);
+--- a/src/kbm_test.c  kbm_test_reset()
++    /* preservar attempts/window/last do orçamento (repro R2):
++     * reset do teste não é reset do rate-limit de USB */
+--- a/src/kbm_test.c  kbm_test_evaluate()
++    /* frescor: keyboard_ok/mouse_ok só valem com report recente
++     * (ex. kb_last_ns/mouse_last_ns dentro de 30 s de now_ns) e com a
++     * interface ainda presente; senão stage volta p/ keyboard/mouse.
++     * Enter p/ confirm_physical_off: exigir borda nova após entrar no
++     * stage physical_off (timestamp no servidor), não keys_down histórico. */
+--- a/src/kbm_bridge.c  net_report()/on_report()
++    /* reports LAN (owner KBM_NET_OWNER) NÃO validam o teste USB:
++     * passar flag origin e pular kbm_test_*_report p/ origem rede. */
+--- a/src/kbm_bridge.c  api_test_command("launch")
++    /* idempotência: launch_state launching/launched bloqueia re-disparo;
++     * revalidar gates+title sob lock após LaunchApp; allowlist de titles
++     * GTA (manual continua possível só com confirmação explícita). */
+#
+# ---------------------------------------------------------------------------
+# P6 (S11): launcher com timeout e probe que confirma o Hub
+# ---------------------------------------------------------------------------
+--- a/launcher/src/main.c
+@@ connect_local()
++    /* connect não-bloqueante + poll(500 ms) + SO_SNDTIMEO/RCVTIMEO 2 s:
++     * hoje connect/send podem travar o launcher p/ sempre. */
+@@ main()
+-    int fd = connect_local(BRIDGE_PORT);
+-    if (fd >= 0) { close(fd); notify("...abrindo teste..."); }
++    /* probe de verdade: GET /api/test_state e conferir '"ok":true' +
++     * stage; qualquer listener em 8099 hoje é tratado como Hub e o
++     * launcher fica em sleep infinito sem abrir nada. */
+@@ read_elf()
+-        if ((size_t)total >= MAX_ELF) { close(fd); return -1; }
++        if ((size_t)total > MAX_ELF) { close(fd); return -1; }
++        /* + ler 1 byte extra p/ distinguir "exatamente 4 MiB" de truncado;
++         * conferir tamanho esperado/hash do pacote quando disponível. */

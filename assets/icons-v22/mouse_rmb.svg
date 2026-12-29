@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="256" viewBox="0 0 192 256" role="img" aria-label="mouse right">
+  <!-- LUNA KBM VI v22: icone proprio clean-room. Licenca: LICENSE.md. -->
+  <path d="M16 92 Q16 12 96 12 L96 122 L16 122 Z" fill="#334155" stroke="#c4b5fd" stroke-width="9"/>
+  <path d="M176 92 Q176 12 96 12 L96 122 L176 122 Z" fill="#facc15" stroke="#c4b5fd" stroke-width="9"/>
+  <path d="M16 122 L176 122 L176 172 Q176 244 96 244 Q16 244 16 172 Z" fill="#1e293b" stroke="#c4b5fd" stroke-width="9"/>
+  <rect x="80" y="34" width="32" height="66" rx="16" fill="#94a3b8" stroke="#0f172a" stroke-width="6"/>
+</svg>

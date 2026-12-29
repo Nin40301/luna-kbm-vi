@@ -382,7 +382,7 @@ KbmLunaSettingsAction kbm_luna_settings_toggle(KbmLunaSettingsToggle *s,
 int kbm_luna_sens_preset(const char *name, KbmLunaSensPreset *out) {
     if (!name || !out) return -1;
     if (!strcmp(name, "suave") || !strcmp(name, "soft")) { out->sens = 10; out->raw_sens = 6; }
-    else if (!strcmp(name, "normal")) { out->sens = 20; out->raw_sens = 8; }
+    else if (!strcmp(name, "normal")) { out->sens = 16; out->raw_sens = 8; }
     else if (!strcmp(name, "rapida") || !strcmp(name, "fast")) { out->sens = 24; out->raw_sens = 12; }
     else if (!strcmp(name, "extrema") || !strcmp(name, "extreme")) { out->sens = 32; out->raw_sens = 16; }
     else return -1;
@@ -403,7 +403,7 @@ int kbm_luna_migrate_gta_sens(int sens, int raw_sens, int has_raw_sens,
     if (!out_sens || !out_raw_sens) return 0;
     *out_sens = sens; *out_raw_sens = raw_sens;
     if (already_migrated || has_raw_sens || sens != 8) return 0;
-    *out_sens = 20; *out_raw_sens = 8;
+    *out_sens = 16; *out_raw_sens = 8;
     return 1;
 }
 
@@ -423,6 +423,85 @@ const char *kbm_luna_aim_mode(int is_gta6, int raw_active, int gta_state,
     if (gta_state == 5) return "analog_game_menu_or_camera_idle";
     if (gta_state == 1) return "analog_waiting_attach";
     return "analog_raw_not_active";
+}
+
+const char *kbm_luna_aim_reason(const KbmLunaAimInput *in) {
+    if (!in) return "aguardando";
+    if (in->raw_active) return "ativa";
+    if (in->paused) return "paused";
+    if (in->overlay) return "overlay";
+    if (in->pointer_mode) return "pointer";
+    if (in->stick_mode) return "stick";
+    if (in->calib_active) return "calib";
+    if (in->mouse_dpad) return "dpad";
+    if (in->weapon_wheel) return "wheel";
+    if (!in->is_gta6) return "sem_gta6";
+    if (!in->hooks_allowed) return "hooks_desligados";
+    if (in->gta_state == 2) return "unsupported";
+    if (in->gta_state == 3) return "blocked";
+    if (in->menu_jogo) return "menu_jogo";
+    if (in->hook_stale) return "hook_stale";
+    if (in->camera_idle) return "camera_idle";
+    if (in->gta_state == 5 || in->gta_state == 6) return "camera_idle";
+    return "aguardando";
+}
+
+const char *kbm_luna_aim_reason_label_pt(const char *reason) {
+    if (!reason) return "Mira 1:1 INATIVA — motivo desconhecido";
+    if (!strcmp(reason, "ativa")) return "Mira 1:1 ATIVA";
+    if (!strcmp(reason, "menu_jogo")) return "Mira 1:1 INATIVA — menu/mapa do jogo";
+    if (!strcmp(reason, "camera_idle")) return "Mira 1:1 INATIVA — câmera do jogo parada";
+    if (!strcmp(reason, "hook_stale")) return "Mira 1:1 INATIVA — hook sem resposta (jogo rodando)";
+    if (!strcmp(reason, "paused")) return "Mira 1:1 INATIVA — pausado (F6, DualSense físico)";
+    if (!strcmp(reason, "dpad")) return "Mira 1:1 INATIVA — mouse no D-pad (menu PS)";
+    if (!strcmp(reason, "calib")) return "Mira 1:1 INATIVA — calibração da zona morta";
+    if (!strcmp(reason, "overlay")) return "Mira 1:1 INATIVA — menu PS aberto";
+    if (!strcmp(reason, "pointer")) return "Mira 1:1 INATIVA — ajustes/cursor (F10/F11)";
+    if (!strcmp(reason, "stick")) return "Mira 1:1 INATIVA — modo stick F7";
+    if (!strcmp(reason, "wheel")) return "Mira 1:1 INATIVA — roda de armas (Tab)";
+    if (!strcmp(reason, "unsupported")) return "Mira 1:1 INATIVA — versão do GTA sem suporte";
+    if (!strcmp(reason, "blocked")) return "Mira 1:1 INATIVA — outro patch bloqueou o hook";
+    if (!strcmp(reason, "hooks_desligados")) return "Mira 1:1 INATIVA — hooks desligados nos ajustes";
+    if (!strcmp(reason, "sem_gta6")) return "Mira 1:1 INATIVA — GTA VI não está em foco";
+    if (!strcmp(reason, "aguardando")) return "Mira 1:1 INATIVA — aguardando o GTA/hook";
+    return "Mira 1:1 INATIVA — motivo desconhecido";
+}
+
+int kbm_luna_aim_tracker_feed(KbmLunaAimTracker *t, const char *reason,
+                              uint64_t now_ns) {
+    if (!t || !reason || !reason[0]) return 0;
+    if (!strcmp(reason, t->announced)) { t->candidate[0] = 0; return 0; }
+    if (strcmp(reason, t->candidate)) {
+        snprintf(t->candidate, sizeof(t->candidate), "%s", reason);
+        t->candidate_since_ns = now_ns;
+        return 0;
+    }
+    if (now_ns - t->candidate_since_ns < 1000000000ull) return 0;
+    if (t->last_toast_ns && now_ns - t->last_toast_ns < 5000000000ull) return 0;
+    snprintf(t->announced, sizeof(t->announced), "%s", reason);
+    t->candidate[0] = 0;
+    t->last_toast_ns = now_ns;
+    return 1;
+}
+
+int kbm_luna_menu_hotkey_allows(int mode, int source) {
+    /* source: 0 F10, 1 F11, 2 Ctrl+Alt+M, 3 triple */
+    switch (mode) {
+    case 1: return source == 1;                    /* f11 only */
+    case 2: return source == 2;                    /* ctrl_alt_m only */
+    case 3: return source == 3;                    /* triple only */
+    case 4: return source >= 0 && source <= 3;     /* all */
+    default: return source >= 0 && source <= 2;    /* both: F10+F11+CtrlAltM */
+    }
+}
+const char *kbm_luna_menu_hotkey_label_pt(int mode) {
+    switch (mode) {
+    case 1: return "F11";
+    case 2: return "Ctrl+Alt+M";
+    case 3: return "M 3x / touchpad 3x";
+    case 4: return "F10, F11, Ctrl+Alt+M ou M 3x";
+    default: return "F10, F11 ou Ctrl+Alt+M";
+    }
 }
 
 static int luna_clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }

@@ -127,12 +127,13 @@ static void test_rate_independent_mouse(void) {
     /* GTA defaults split analog/raw and lift small analog movement. */
     KbmConfig gc; kbm_config_defaults(&gc);
     KbmProfile *g = kbm_config_profile(&gc, "gta6");
-    assert(g->sens == 20 && g->raw_sens == 8 && g->mouse_dpi == 800);
-    assert(g->smooth_ms == 8 && g->deadzone == 8 && g->curve == 0); /* v22 */
-    assert(g->anti_jitter == 0 && g->y_stabilize == 0);
-    assert(g->raw_cm360_x10 == 71 && g->shift_mode == 1 && g->analog_sat_cps == 3000);
+    assert(g->sens == 16 && g->raw_sens == 8 && g->mouse_dpi == 800);
+    assert(g->smooth_ms == 8 && g->deadzone == 0 && g->curve == 0); /* v22 linear fallback */
+    assert(g->anti_jitter == 0 && g->y_stabilize == 0 && g->ads_pct == 100 && g->yratio == 100);
+    assert(g->raw_cm360_x10 == 250 && g->shift_mode == 1 && g->analog_sat_cps == 3000);
+    assert(g->pedal_accel_ms == 160 && g->pedal_brake_ms == 110);
     kbm_config_parse(&gc, "[profile.gta6]\nsens=8\n");
-    assert(g->sens == 20 && g->raw_sens == 8 && gc.sens_migration_applied);
+    assert(g->sens == 16 && g->raw_sens == 8 && gc.sens_migration_applied);
     KbmConfig gc2; kbm_config_defaults(&gc2);
     kbm_config_parse(&gc2, "[global]\nluna_v15_migrated=1\n[profile.gta6]\nsens=8\nraw_sens=9\n");
     assert(kbm_config_profile(&gc2, "gta6")->sens == 8);
@@ -432,9 +433,7 @@ static void test_vehicle_layers(void) {
     assert((f.buttons & KBM_BTN_TRIANGLE) && e.layer == KBM_LAYER_VEHICLE);
     kb(&e, 0, 0, 0);
     kb(&e, 0, W, A); kbm_frame(&e, 4, &f);                 /* car: W accelerates, A still steers */
-    assert((f.buttons & KBM_BTN_R2) && f.r2 > 0 && f.r2 < 255 && f.ly == 128 && f.lx < 128); /* v22 ramp */
-    for (int i=1;i<=12;i++) { kbm_frame(&e, (uint64_t)i*16000000ull, &f); }
-    assert(f.r2 == 255);
+    assert((f.buttons & KBM_BTN_R2) && f.r2 == 255 && f.ly == 128 && f.lx < 128); /* no ramp outside GTA VI */
     kb(&e, 0, SPACE, 0); kbm_frame(&e, 5, &f);
     assert(f.buttons == KBM_BTN_R1);                       /* handbrake, not jump */
     kb(&e, 0, 0x16, 0); kbm_frame(&e, 5, &f);
@@ -484,7 +483,9 @@ static void test_vehicle_layers(void) {
             assert(!strcmp(r6.p->id, "gta6") && !strcmp(r6.source, "game") && !strcmp(r6.info.name, "Grand Theft Auto VI"));
         }
         KbmEngine s; kbm_init(&s); load_profile(&s, &c, "gta6");
-        assert(s.map.layers == (KBM_LAYER_BIT(KBM_LAYER_VEHICLE) | KBM_LAYER_BIT(KBM_LAYER_BIKE) | KBM_LAYER_BIT(KBM_LAYER_AIR)));
+        assert(s.map.layers == (KBM_LAYER_BIT(KBM_LAYER_VEHICLE) | KBM_LAYER_BIT(KBM_LAYER_MOTO) |
+                                KBM_LAYER_BIT(KBM_LAYER_PASSENGER) | KBM_LAYER_BIT(KBM_LAYER_BIKE) |
+                                KBM_LAYER_BIT(KBM_LAYER_AIR)));
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 1, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* Space: jump */
         kb(&s, 0x02, 0, 0); kbm_frame(&s, 2, &f); assert(f.buttons == KBM_BTN_L3);               /* Shift: run */
         kb(&s, 0, 0, 0);
@@ -494,6 +495,8 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, W, 0); kbm_frame(&s, 3, &f); assert(f.buttons == KBM_BTN_R2 && f.ly == 128);         /* accelerate */
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 4, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* handbrake */
         kb(&s, 0, 0, 0);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_MOTO);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_PASSENGER);
         kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BIKE);
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 5, &f); assert(f.buttons == KBM_BTN_CIRCLE);                 /* bunnyhop */
         kb(&s, 0, 0, 0);
@@ -506,12 +509,14 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, 0x19, 0); kbm_frame(&s, 7, &f); assert(f.buttons == KBM_BTN_SQUARE);                  /* V: threaten/melee */
         kb(&s, 0, 0, 0);
         /* the game drives the layer (kbm_gta6): F still presses Triangle but doesn't switch,
-         * B cycles car -> bike -> air -> car only inside a vehicle */
+         * B cycles car -> moto -> passenger -> bike -> air -> foot -> car in a vehicle */
         s.auto_layer = 1;
         kb(&s, 0, F, 0); kbm_frame(&s, 8, &f); assert(f.buttons == KBM_BTN_TRIANGLE && s.layer == KBM_LAYER_FOOT);
         kb(&s, 0, 0, 0);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);
         kbm_set_layer(&s, KBM_LAYER_VEHICLE); s.in_vehicle = 1;
+        kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_MOTO);
+        kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_PASSENGER);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BIKE);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);      /* wheelchair: on-foot keys (issue #2) */
@@ -1222,9 +1227,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
     /* mouse: RMB aim L2, LMB fire R2 */
     uint8_t rmb[4] = {2,0,0,0}, lmb[4] = {1,0,0,0}, m0[4] = {0,0,0,0};
-    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2 && f.l2 > 0); /* v22 ramp */
+    kbm_mouse(&e, 0, rmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L2 && f.l2 == 255); /* foot: instant, no ramp */
     kbm_mouse(&e, 0, m0, 4, t);
-    kbm_mouse(&e, 0, lmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R2 && f.r2 > 0); /* v22 ramp */
+    kbm_mouse(&e, 0, lmb, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R2 && f.r2 == 255); /* foot: instant, no ramp */
     kbm_mouse(&e, 0, m0, 4, t);
     /* scroll down = previous weapon macro (GTA V direction) L1 -> L1+Right -> L1 -> off; no zoom dpad */
     uint8_t wd[4] = {0,0,0,(uint8_t)-1}, wu[4] = {0,0,0,1};
@@ -1573,13 +1578,15 @@ static void test_v21_conditions(void) {
         assert(e.layer == KBM_LAYER_FOOT);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_VEHICLE);
         assert(!strcmp(e.layer_reason, "manual_end"));
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_MOTO);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_PASSENGER);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BIKE);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_AIR);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
         e.auto_layer = 1; e.in_vehicle = 0;
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
         kbm_set_layer(&e, KBM_LAYER_VEHICLE); e.in_vehicle = 1;
-        kb(&e, 0, 0x05, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BIKE);
+        kb(&e, 0, 0x05, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_MOTO);
     }
     /* Vehicle/bike/air RMB 1000 ms: no L1, no weapon alternation. LMB=R1. */
     for (int layer = 0; layer < 3; ++layer) {
@@ -1653,8 +1660,8 @@ static void test_v21_conditions(void) {
         kbm_frame(&e, MS(90010), &f);
         assert(f.rx > 200 && f.ry > 160);
     }
-    /* Config migration v20 -> v21 preserves DPI/sens/ADS/Y, derives cm/360,
-     * turns known filters off, unbinds 9/F1-F5, writes new fields. */
+    /* Config load v22: GTA aim forced over saved DPI/ADS/Y/filters/cm,
+     * sens and remaps preserved, 9/F1-F5 unbound, new fields written. */
     {
         static KbmConfig mc; kbm_config_defaults(&mc);
         kbm_config_parse(&mc, "[global]\nluna_v20_migrated=1\n[profile.gta6]\n"
@@ -1664,8 +1671,8 @@ static void test_v21_conditions(void) {
                               "key.vip_radio_next=F3\nkey.vip_radio_prev=F4\nkey.mod_menu_alt=F5\n");
         KbmProfile *g = kbm_config_profile(&mc, "gta6");
         assert(mc.luna_v21_migrated == 1);
-        assert(g->sens == 20 && g->mouse_dpi == 1600 && g->ads_pct == 65 && g->yratio == 90);
-        assert(g->raw_cm360_x10 >= 30 && g->raw_cm360_x10 <= 40); /* raw8 @1600dpi = half the cm */
+        assert(g->sens == 20 && g->mouse_dpi == 800 && g->ads_pct == 100 && g->yratio == 100);
+        assert(g->raw_cm360_x10 == 250); /* v22 forced 25 cm/360 @800 */
         assert(g->shift_mode == 1 && g->analog_sat_cps == 3000);
         assert(g->anti_jitter == 0 && g->y_stabilize == 0);
         assert(!kbm_profile_action(g, "weapon_hand")->key[0]);
@@ -1675,15 +1682,16 @@ static void test_v21_conditions(void) {
         assert(kbm_config_write(&mc, ini, sizeof(ini)) > 0);
         assert(strstr(ini, "luna_v21_migrated=1") && strstr(ini, "raw_cm360_x10=") &&
                strstr(ini, "shift_mode=1") && strstr(ini, "analog_sat_cps=3000"));
-        /* Deliberate v21 values survive a reload (no re-migration). */
+        /* v22: even deliberate aim values do NOT survive a reload;
+         * shift_mode and analog_sat_cps (not aim-forced) do. */
         static KbmConfig mc2; kbm_config_defaults(&mc2);
         kbm_config_parse(&mc2, "[global]\nluna_v21_migrated=1\n[profile.gta6]\n"
                                "raw_cm360_x10=285\nshift_mode=2\nanalog_sat_cps=4500\nmouse_dpi=32000\n"
                                "anti_jitter=2\ny_stabilize=10\n");
         KbmProfile *g2 = kbm_config_profile(&mc2, "gta6");
-        assert(g2->raw_cm360_x10 == 285 && g2->shift_mode == 2 &&
-               g2->analog_sat_cps == 4500 && g2->mouse_dpi == 32000);
-        assert(g2->anti_jitter == 2 && g2->y_stabilize == 10);
+        assert(g2->raw_cm360_x10 == 250 && g2->shift_mode == 2 &&
+               g2->analog_sat_cps == 4500 && g2->mouse_dpi == 800);
+        assert(g2->anti_jitter == 0 && g2->y_stabilize == 0);
     }
 }
 
@@ -1699,9 +1707,9 @@ static void test_v21_manual_scroll(void) {
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0);
         assert(e.manual_layer_active && e.layer == KBM_LAYER_VEHICLE);
         kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(100000), &f);
-        assert(f.buttons == KBM_BTN_R2 && f.r2 > 0); /* v22 ramp */
+        assert(f.buttons == KBM_BTN_R2 && f.r2 == 75); /* v22 ramp bite */
         kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(100010), &f);
-        assert(f.buttons == KBM_BTN_L2 && f.l2 > 0); /* v22 ramp */
+        assert(f.buttons == KBM_BTN_L2 && f.l2 == 90 && f.r2 == 0); /* v22 brake bite */
         /* Exit via overlay proxy: foot, held S suppressed until re-press. */
         kbm_exit_manual(&e, "overlay_manual_exit_foot");
         assert(!e.manual_layer_active && e.layer == KBM_LAYER_FOOT);
@@ -1768,6 +1776,204 @@ static void test_v21_manual_scroll(void) {
     }
 }
 
+
+/* v22 part A: forced GTA aim every load, linear analog fallback,
+ * moto/passenger layers, RIGHT=dpad, pedal ramp, custom round-trip. */
+static void test_v22_part_a(void) {
+    KbmFrame f;
+    /* Engine defaults = forced set (pedal ramp is profile opt-in). */
+    {
+        KbmMapping m; kbm_mapping_defaults(&m);
+        assert(m.raw_cm360_x10 == 250 && m.mouse_dpi == 800 && m.ads_pct == 100);
+        assert(m.anti_jitter == 0 && m.y_stabilize == 0 && m.curve == 0 && m.deadzone == 0);
+        assert(m.smooth_ms == 8 && m.yratio == 100 && !m.mouse_bias_x_milli && !m.mouse_noise_milli);
+        assert(m.pedal_accel_ms == 0 && m.pedal_brake_ms == 0);
+    }
+    /* Dirty saved config is overwritten on load; remaps/shift/invert/
+     * language/menu/pedal survive; other profiles are untouched. */
+    static KbmConfig c; kbm_config_defaults(&c);
+    kbm_config_parse(&c,
+        "[global]\nlang=pt\nmenu_hotkey=f11\nluna_v22_migrated=1\n"
+        "[profile.gta6]\nsens=20\nraw_cm360_x10=71\nmouse_dpi=1600\nads_pct=150\n"
+        "anti_jitter=2\ny_stabilize=50\ndeadzone=14\ncurve=40\nsmooth_ms=12\n"
+        "yratio=130\nmouse_bias_x_milli=300\nmouse_bias_y_milli=-200\nmouse_noise_milli=500\n"
+        "shift_mode=2\ninvert_y=1\npedal_accel_ms=0\npedal_brake_ms=55\n"
+        "key.reload=Z\nkey.move_right=D,RIGHT\nkey.partner=G,RIGHT\n"
+        "[profile.re2r]\nsens=33\nsmooth_ms=44\ndeadzone=20\ncurve=30\nads_pct=150\n");
+    KbmProfile *g = kbm_config_profile(&c, "gta6");
+    assert(g->raw_cm360_x10 == 250 && g->mouse_dpi == 800 && g->ads_pct == 100);
+    assert(!g->anti_jitter && !g->y_stabilize && !g->curve && !g->deadzone && g->smooth_ms == 8);
+    assert(!g->mouse_bias_x_milli && !g->mouse_bias_y_milli && !g->mouse_noise_milli && g->yratio == 100);
+    assert(g->sens == 20 && g->shift_mode == 2 && g->invert_y == 1);
+    assert(g->pedal_accel_ms == 0 && g->pedal_brake_ms == 55);
+    assert(kbm_profile_action(g, "reload")->key[0] == 0x1d);       /* Z remap kept */
+    assert(kbm_profile_action(g, "move_right")->key[0] == 0x07 &&
+           !kbm_profile_action(g, "move_right")->key[1]);          /* RIGHT unbound */
+    assert(kbm_profile_action(g, "partner")->key[0] == 0x0a &&
+           !kbm_profile_action(g, "partner")->key[1]);             /* G hold exclusive */
+    assert(kbm_profile_action(g, "dpad_right")->key[0] == KBM_KEY_RIGHT &&
+           kbm_profile_action(g, "dpad_right")->layer == KBM_LAYER_FOOT);
+    assert(c.lang == KBM_LANG_PT && c.menu_hotkey == KBM_MENU_HOTKEY_F11);
+    KbmProfile *re = kbm_config_profile(&c, "re2r");
+    assert(re->sens == 33 && re->smooth_ms == 44 && re->deadzone == 20 && re->curve == 30);
+    /* Forced again on the next opening, even after an in-session tweak. */
+    g->raw_cm360_x10 = 285; g->anti_jitter = 2; g->mouse_dpi = 3200;
+    kbm_config_parse(&c, "");
+    assert(g->raw_cm360_x10 == 250 && !g->anti_jitter && g->mouse_dpi == 800);
+    assert(g->n <= KBM_MAX_ACTIONS);
+    assert(kbm_profile_has_layers(g) == (int)(KBM_LAYER_BIT(KBM_LAYER_VEHICLE) |
+        KBM_LAYER_BIT(KBM_LAYER_MOTO) | KBM_LAYER_BIT(KBM_LAYER_PASSENGER) |
+        KBM_LAYER_BIT(KBM_LAYER_BIKE) | KBM_LAYER_BIT(KBM_LAYER_AIR)));
+
+    static KbmConfig dc; kbm_config_defaults(&dc);
+    /* RIGHT: D-pad tap on foot, inert in car, roll in air. G hold only. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+        kb(&e, 0, KBM_KEY_RIGHT, 0); kbm_frame(&e, MS(1000), &f);
+        assert(f.buttons == KBM_BTN_RIGHT && f.lx == 128);
+        kb(&e, 0, 0, 0); kbm_set_layer(&e, KBM_LAYER_VEHICLE);
+        kb(&e, 0, KBM_KEY_RIGHT, 0); kbm_frame(&e, MS(1010), &f);
+        assert(f.buttons == 0 && f.lx == 128);                      /* never steers car */
+        kb(&e, 0, 0, 0); kbm_set_layer(&e, KBM_LAYER_AIR);
+        kb(&e, 0, KBM_KEY_RIGHT, 0); kbm_frame(&e, MS(1020), &f);
+        assert(f.buttons == 0 && f.lx == 255);                      /* air roll kept */
+        kb(&e, 0, 0, 0); kbm_set_layer(&e, KBM_LAYER_FOOT);
+        kb(&e, 0, 0x0a, 0); kbm_frame(&e, MS(1100), &f); assert(f.buttons == 0);
+        kbm_frame(&e, MS(1460), &f); assert(f.buttons == KBM_BTN_RIGHT);
+        kb(&e, 0, 0, 0);
+        kbm_set_layer(&e, KBM_LAYER_MOTO); assert(e.layer == KBM_LAYER_MOTO);
+        kbm_set_layer(&e, KBM_LAYER_PASSENGER); assert(e.layer == KBM_LAYER_PASSENGER);
+        kbm_set_layer(&e, 7); assert(e.layer == KBM_LAYER_FOOT);
+    }
+    /* Moto: vehicle base + lean, pedal ramp 75 -> 255 in 160 ms. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+        kbm_set_layer(&e, KBM_LAYER_MOTO);
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(2000), &f);
+        assert(f.buttons == KBM_BTN_R2 && f.r2 == 75 && f.ly == 128);
+        kbm_frame(&e, MS(2080), &f); assert(f.r2 == 165);
+        kbm_frame(&e, MS(2160), &f); assert(f.r2 == 255);
+        kb(&e, 0, 0x04, 0); kbm_frame(&e, MS(2170), &f); assert(f.lx == 1 && f.buttons == 0);
+        kb(&e, 0x02, 0, 0); kbm_frame(&e, MS(2180), &f); assert(f.ly == 1 && f.buttons == 0);   /* Shift lean fwd */
+        kb(&e, 0x01, 0, 0); kbm_frame(&e, MS(2190), &f); assert(f.ly == 255 && f.buttons == 0); /* Ctrl lean back */
+        kb(&e, 0, 0x08, 0); kbm_frame(&e, MS(2200), &f); assert(f.buttons == KBM_BTN_L3);       /* E horn (vehicle base) */
+        kb(&e, 0, 0x2c, 0); kbm_frame(&e, MS(2210), &f); assert(f.buttons == KBM_BTN_CROSS);    /* Space handbrake */
+        kb(&e, 0, 0x0b, 0); kbm_frame(&e, MS(2220), &f); assert(f.buttons == KBM_BTN_CIRCLE);   /* H lights */
+        kb(&e, 0, 0x14, 0); kbm_frame(&e, MS(2230), &f); assert(f.buttons == KBM_BTN_SQUARE);   /* Q weapon */
+        kb(&e, 0, 0, 0);
+        uint8_t lmb[4] = {1,0,0,0}, rmb[4] = {2,0,0,0}, m0[4] = {0,0,0,0};
+        kbm_mouse(&e, 0, lmb, 4, MS(2240)); kbm_frame(&e, MS(2240), &f);
+        assert(f.buttons == KBM_BTN_R1 && f.r2 == 0);
+        kbm_mouse(&e, 0, rmb, 4, MS(2250)); kbm_frame(&e, MS(2250), &f); assert(f.buttons == 0);
+        kbm_mouse(&e, 0, m0, 4, MS(2260));
+    }
+    /* Passenger (spec 08): WASD never R2/L2, LMB=R1, RMB inert,
+     * R/Q Square, Ctrl duck, Tab L1, G hold, F Triangle. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+        kbm_set_layer(&e, KBM_LAYER_PASSENGER);
+        static const uint8_t wasd[4] = {0x1a, 0x16, 0x04, 0x07};
+        for (int i = 0; i < 4; ++i) {
+            kb(&e, 0, wasd[i], 0); kbm_frame(&e, MS(3000 + i * 10), &f);
+            assert(f.buttons == 0 && f.l2 == 0 && f.r2 == 0 && f.lx == 128 && f.ly == 128);
+        }
+        kb(&e, 0, 0x15, 0); kbm_frame(&e, MS(3050), &f); assert(f.buttons == KBM_BTN_SQUARE);
+        kb(&e, 0, 0x14, 0); kbm_frame(&e, MS(3060), &f); assert(f.buttons == KBM_BTN_SQUARE);
+        kb(&e, 0x01, 0, 0); kbm_frame(&e, MS(3070), &f); assert(f.buttons == KBM_BTN_CIRCLE);
+        kb(&e, 0, 0x2b, 0); kbm_frame(&e, MS(3080), &f); assert(f.buttons == KBM_BTN_L1);
+        kb(&e, 0, 0x09, 0); kbm_frame(&e, MS(3090), &f);
+        assert(f.buttons == KBM_BTN_TRIANGLE && e.layer == KBM_LAYER_PASSENGER);
+        kb(&e, 0, 0x0b, 0); kbm_frame(&e, MS(3100), &f); assert(f.buttons == 0);  /* H: no lights */
+        kb(&e, 0, 0x2c, 0); kbm_frame(&e, MS(3110), &f); assert(f.buttons == 0);  /* Space inert */
+        kb(&e, 0x02, 0, 0); kbm_frame(&e, MS(3120), &f); assert(f.buttons == 0);  /* Shift inert */
+        kb(&e, 0, 0, 0);
+        uint8_t lmb[4] = {1,0,0,0}, rmb[4] = {2,0,0,0}, m0[4] = {0,0,0,0};
+        kbm_mouse(&e, 0, lmb, 4, MS(3130)); kbm_frame(&e, MS(3130), &f);
+        assert(f.buttons == KBM_BTN_R1 && f.r2 == 0 && f.l2 == 0);               /* drive-by R1 */
+        kbm_mouse(&e, 0, rmb, 4, MS(3140)); kbm_frame(&e, MS(3140), &f);
+        assert(f.buttons == 0);                                                   /* RMB: no L1 pulse */
+        kbm_mouse(&e, 0, m0, 4, MS(3150));
+        kb(&e, 0, 0x0a, 0); kbm_frame(&e, MS(3200), &f); assert(f.buttons == 0);
+        kbm_frame(&e, MS(3560), &f); assert(f.buttons == KBM_BTN_RIGHT);
+        kb(&e, 0, 0, 0);
+    }
+    /* Pedal ramp: independent pedals, release/menu/release-all zero,
+     * 0 ms instant, bike/air ramp too. */
+    {
+        KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+        kbm_set_layer(&e, KBM_LAYER_VEHICLE);
+        kb(&e, 0, 0x1a, 0x16); kbm_frame(&e, MS(4000), &f);
+        assert(f.r2 == 75 && f.l2 == 90);
+        kbm_frame(&e, MS(4110), &f); assert(f.l2 == 255 && f.r2 == 198);
+        kb(&e, 0, 0x16, 0); kbm_frame(&e, MS(4120), &f);
+        assert(f.r2 == 0 && f.l2 == 255);                            /* release W only */
+        e.menu_mode = 1; kbm_frame(&e, MS(4130), &f);
+        assert(!(f.buttons & (KBM_BTN_L2 | KBM_BTN_R2)) && f.l2 == 0 && f.r2 == 0);
+        e.menu_mode = 0; kbm_frame(&e, MS(4140), &f); assert(f.l2 == 90);
+        kbm_release_all(&e); kbm_frame(&e, MS(4150), &f);
+        assert(f.buttons == 0 && f.l2 == 0 && f.r2 == 0);
+        e.map.pedal_accel_ms = 0; e.map.pedal_brake_ms = 0;
+        kbm_set_layer(&e, KBM_LAYER_VEHICLE);
+        kb(&e, 0, 0x1a, 0); kbm_frame(&e, MS(4200), &f); assert(f.r2 == 255);
+        kb(&e, 0, 0, 0);
+        KbmEngine b; kbm_init(&b); load_profile(&b, &dc, "gta6");
+        kbm_set_layer(&b, KBM_LAYER_BIKE);
+        kb(&b, 0, 0x1a, 0); kbm_frame(&b, MS(4300), &f); assert(f.r2 == 75);
+        kb(&b, 0, 0, 0); kbm_set_layer(&b, KBM_LAYER_AIR);
+        kb(&b, 0, 0x16, 0); kbm_frame(&b, MS(4400), &f); assert(f.l2 == 90);
+        kb(&b, 0, 0, 0);
+    }
+    /* Analog fallback: diagonal dx10/dy1 keeps both axes, linear. */
+    {
+        int base = 0;
+        for (int i = 0; i < 2; ++i) {
+            KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+            uint8_t m[4] = {0, (uint8_t)(10 * (i + 1)), (uint8_t)(i + 1), 0};
+            kbm_mouse(&e, 0, m, 4, MS(5000)); kbm_frame(&e, MS(5002), &f);
+            assert(f.rx > 128 && f.ry > 128);
+            assert((f.rx - 128) > (f.ry - 128) * 5);
+            if (!i) base = f.rx - 128;
+            else assert(abs((f.rx - 128) - 2 * base) <= 1);         /* linearity */
+        }
+        KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
+        for (int i = 0; i < 20; ++i) {
+            uint8_t m[4] = {0, 10, 1, 0};
+            kbm_mouse(&e, 0, m, 4, MS(5100 + i * 8));
+            kbm_frame(&e, MS(5104 + i * 8), &f);
+            if (i >= 2) assert(f.rx > 128 && f.ry > 128);            /* slow diagonal alive */
+        }
+    }
+    /* Custom profiles: moto/passenger/NONE/pedal round-trip; a custom
+     * gta6 is forced too, explicit pedal 0 honoured. */
+    {
+        static KbmConfig cc; kbm_config_defaults(&cc);
+        char err[128]; static char exp[65536];
+        const char *js = "{\"id\":\"testv22\",\"name\":\"T\",\"pedal_accel_ms\":160,\"pedal_brake_ms\":110,"
+            "\"actions\":[{\"id\":\"moto_accel\",\"label\":\"Acelerar\",\"ps5\":\"R2\",\"pc\":[\"W\",\"\"],\"layer\":\"moto\"},"
+            "{\"id\":\"pass_up\",\"label\":\"Avanzar\",\"ps5\":\"NONE\",\"pc\":[\"W\",\"\"],\"layer\":\"passenger\"},"
+            "{\"id\":\"pass_fire\",\"label\":\"Disparar\",\"ps5\":\"R1\",\"pc\":[\"MOUSE1\",\"\"],\"layer\":\"passenger\"}]}";
+        int idx = kbm_custom_load(&cc, js, strlen(js), err, sizeof(err));
+        assert(idx >= 0);
+        KbmProfile *tp = &cc.p[idx];
+        assert(tp->pedal_accel_ms == 160 && tp->pedal_brake_ms == 110);
+        assert(kbm_profile_export(&cc, tp, exp, sizeof(exp)) > 0);
+        assert(strstr(exp, "\"moto\"") && strstr(exp, "\"passenger\"") &&
+               strstr(exp, "\"NONE\"") && strstr(exp, "\"pedal_accel_ms\": 160"));
+        static KbmConfig cc2; kbm_config_defaults(&cc2);
+        assert(kbm_custom_load(&cc2, exp, strlen(exp), err, sizeof(err)) >= 0);
+        KbmEngine e; kbm_init(&e); load_profile(&e, &cc2, "testv22");
+        assert(e.map.out_moto[0x1a] == KBM_BTN_R2 && e.map.out_passenger[0x1a] == 0);
+        const char *gj = "{\"id\":\"gta6\",\"name\":\"G\",\"raw_cm360_x10\":71,\"mouse_dpi\":1600,"
+            "\"actions\":[{\"id\":\"fire\",\"label\":\"Disparar\",\"ps5\":\"R2\",\"pc\":[\"MOUSE1\",\"\"],\"layer\":\"foot\"}]}";
+        assert(kbm_custom_load(&cc, gj, strlen(gj), err, sizeof(err)) >= 0);
+        KbmProfile *cg = kbm_config_profile(&cc, "gta6");
+        assert(cg->raw_cm360_x10 == 250 && cg->mouse_dpi == 800);
+        assert(cg->pedal_accel_ms == 160 && cg->pedal_brake_ms == 110);
+        assert(kbm_profile_action(cg, "dpad_right") &&
+               kbm_profile_action(cg, "mode_moto") && kbm_profile_action(cg, "mode_passenger"));
+    }
+}
+
 int main(void) {
     test_keys();
     test_re2r_defaults();
@@ -1793,6 +1999,7 @@ int main(void) {
     test_gta6_v16_inputs();
     test_v21_conditions();
     test_v21_manual_scroll();
+    test_v22_part_a();
     puts("PASS: keys, RE2R/Requiem defaults, combos, wheel, rate-independent mouse, capture, config INI/JSON, title DB + auto profile, vehicle layers, PS5 menu profile, stick shaping + dead-zone finder, HID parser, custom profiles import/export, Xbox pads, two keyboard/mouse devices, Logitech wheel, settings folder move, non-boot mouse/keyboard reports, DualSense off tracker, LAN keyboard/mouse protocol");
     return 0;
 }

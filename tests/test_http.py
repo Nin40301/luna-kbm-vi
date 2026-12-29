@@ -60,12 +60,12 @@ try:
     assert gp["sens"] == 24 and gp["raw_sens"] == 12
     assert api("/api/profile?id=gta6&preset=normal&mouse_dpi=1000")[1]["ok"]
     gp = prof("gta6")
-    assert gp["sens"] == 20 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 1000
+    assert gp["sens"] == 16 and gp["raw_sens"] == 8 and gp["mouse_dpi"] == 800  # v22 forced
     assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0
-    assert gp["raw_cm360_x10"] == 71 and gp["shift_mode"] == 1 and gp["analog_sat_cps"] == 3000
+    assert gp["raw_cm360_x10"] == 250 and gp["ads_pct"] == 100 and gp["pedal_accel_ms"] == 160 and gp["pedal_brake_ms"] == 110 and gp["shift_mode"] == 1 and gp["analog_sat_cps"] == 3000
     assert api("/api/profile?id=gta6&anti_jitter=2&y_stabilize=50")[1]["ok"]
     gp = prof("gta6")
-    assert gp["anti_jitter"] == 2 and gp["y_stabilize"] == 50
+    assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0  # v22 forced, API cannot re-enable filters
     acts = {a["id"]: a for a in gp["actions"]}
     assert acts["move_down"]["keys"][0] == "S" and acts["crouch"]["keys"] == ["LCTRL", ""] and acts["look_back"]["keys"][0] == "C", acts["crouch"]
     assert acts["weapon_next"]["keys"][0] == "WHEEL_UP" and acts["weapon_prev"]["keys"][0] == "WHEEL_DOWN"
@@ -75,13 +75,61 @@ try:
     gp = prof("gta6"); acts = {a["id"]: a for a in gp["actions"]}
     assert acts["move_down"]["keys"][0] == "S" and acts["aim"]["keys"][0] == "MOUSE2"
     s, ts = api("/api/test_state")
-    assert s == 200 and "input" in ts and ts["input"]["layer_name"] in ("foot", "car", "bike", "air", "ps_menu"), ts.get("input")
+    assert s == 200 and "input" in ts and ts["input"]["layer_name"] in ("foot", "car", "moto", "bike", "air", "passenger", "ps_menu"), ts.get("input")
     assert "move_x" in ts["input"] and "move_y" in ts["input"] and "buttons" in ts["input"]
     assert isinstance(ts["mouse"]["vector_x_milli"], int)
     assert isinstance(ts["mouse"]["vector_y_milli"], int)
     assert ts["mouse"]["vector_window_ms"] == 120
     assert isinstance(ts["mouse"]["vector_seq"], int)
     assert isinstance(ts["input"]["layer_reason"], str) and isinstance(ts["input"]["layer_seq"], int)
+    # v22 HID diagnostics + cave telemetry in test_state (stable fields)
+    hid = ts["hid"]
+    assert hid["present"] == 1 and hid["vid_pid"] == "046d:c534", hid
+    assert hid["protocol"] == 1 and hid["protocol_name"] == "report"
+    assert hid["bits_x"] == 16 and hid["bits_y"] == 16 and hid["xy_bits"] == 16
+    assert hid["b_interval"] == 1 and hid["b_interval_ms"] == 1
+    assert hid["max_packet"] == 8 and hid["req_len"] == 8
+    assert hid["max_abs_dx"] == 500 and hid["max_abs_dy"] == 320
+    assert hid["clip_127_hits"] == 0 and hid["polling_hz"] == 1000
+    assert hid["gap_us_p50"] == 1000 and hid["gap_us_p95"] == 1100 and hid["gap_us_max"] == 2000
+    assert hid["max_batch"] == 2 and hid["reports"] == 12345 and hid["fallback_reason"] == ""
+    cave = ts["cave"]
+    assert cave["frame_hits"] == 424242 and cave["frame_hits_rate_hz_x10"] == 600, cave
+    assert cave["camtime_ms"] == 987654 and cave["camtime_valid"] == 1 and cave["hook_live"] == 1
+    assert ts["input"]["ads_active"] == 0 and ts["input"]["weapon_wheel"] == 0
+
+    # v22 /hud page + /api/hud_state context legend
+    s, h, body = get("/hud")
+    assert s == 200 and b"hud_state" in body, body[:200]
+    s, h, body = get("/hud.html")
+    assert s == 200 and b"hud_state" in body
+    assert api("/api/title?tid=PPSA04289&target=gta6")[1]["ok"]
+    s, hud = api("/api/hud_state", token=False)
+    assert s == 200 and hud["ok"] and hud["context"] == "foot" and hud["layer_name"] == "foot", hud
+    assert hud["manual_layer"] == 0 and hud["in_vehicle"] == 0
+    assert hud["aiming"] == 0 and hud["menu"] == 0 and hud["stick_mode"] == 0 and hud["pointer_mode"] == 0
+    assert hud["actions"] and all("id" in a and "keys" in a for a in hud["actions"])
+    assert hud["remaps"]["aim"] == "MOUSE2" and hud["remaps"]["fire"] == "MOUSE1", hud["remaps"]
+    assert hud["remaps"]["steer"] == "A / D", hud["remaps"]
+    assert any(c["id"] == "targeting_mode" and c["value"] == "Free Aim" for c in hud["checklist"])
+    assert hud["toast_icon"]["supported"] == 0 and hud["toast_icon"]["icon_uri"] is None
+    # remaps are reflected live, then restored
+    assert api("/api/bind?profile=gta6&action=aim&slot=0&key=R")[1]["ok"]
+    assert api("/api/hud_state", token=False)[1]["remaps"]["aim"] == "R"
+    assert api("/api/bind?profile=gta6&action=aim&slot=0&key=MOUSE2")[1]["ok"]
+    assert api("/api/bind?profile=gta6&action=reload&slot=0&key=R")[1]["ok"]
+    # moto / passenger contexts via the layer endpoint
+    assert api("/api/layer?l=5")[1]["ok"]
+    hud = api("/api/hud_state", token=False)[1]
+    assert hud["context"] == "moto" and hud["layer_name"] == "moto" and hud["layer_id"] == 5, hud
+    assert hud["manual_layer"] == 1 and hud["in_vehicle"] == 1
+    assert "moto_lean_fwd" in hud["remaps"] and "veh_accel" in hud["remaps"], hud["remaps"]
+    assert api("/api/layer?l=6")[1]["ok"]
+    hud = api("/api/hud_state", token=False)[1]
+    assert hud["context"] == "passenger" and hud["layer_id"] == 6, hud
+    assert hud["remaps"]["fire"] == "MOUSE1", hud["remaps"]
+    assert api("/api/layer?l=0")[1]["ok"]
+    assert api("/api/hud_state", token=False)[1]["context"] == "foot"
     assert api("/api/mouse_calibrate?action=start")[1]["ok"]
     assert api("/api/mouse_calibrate?action=status")[1]["ok"]
     assert api("/api/profile?id=re2r&sens=14&invert_y=1&smooth_ms=999")[1]["ok"]

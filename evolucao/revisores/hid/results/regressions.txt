@@ -1,0 +1,60 @@
+OK   combined.parse
+     combined: kb_rc=1 mouse_rc=1 dx=5 (bridge BOTH path takes kb first)
+OK   combined.mouse_half_decodable
+BUG  H1.combined_report_not_kb_only  (test_regressions.c:82: !(kr == 1 && mr == 1))
+OK   split.parse
+     split button/wheel-only rc=0 buttons=0 wheel=0
+BUG  H2.button_wheel_only_report_decodes  (test_regressions.c:93: r == 1 && out[0] == 1 && (int8_t)out[3] == -1)
+OK   split.xy_report_decodes
+     short mouse (no wheel byte) rc=-2
+BUG  H3.short_mouse_missing_trailing_wheel_decodes  (test_regressions.c:106: r == 1 && out[0] == 1 && (int8_t)out[1] == 4 && out[3] == 0)
+     AC Pan mouse rc=1 out={0,1,2,0} (no h-wheel channel in API)
+BUG  H4.ac_pan_not_silently_dropped  (test_regressions.c:114: r == 1 && out[3] != 0)
+     16-bit flick +300/-300 -> 127/-127 (remainder lost, no carry API)
+BUG  H5.axis_clamp_keeps_remainder  (test_regressions.c:124: r == 1 && (int8_t)out[1] == 127 && 0)
+     12-bit extremes -> dx=-127 dy=127
+OK   sign.12bit_extremes_clamp
+     absolute X=10,Y=200 -> dx=10 dy=127 (treated as relative delta)
+BUG  H6.absolute_axes_not_relative_deltas  (test_regressions.c:138: r == 0 || (out[1] == 0 && out[2] == 0))
+     NKRO 256-bit + modifiers parse rc=-4 fields=256
+BUG  H7.nkro_256bit_parses  (test_regressions.c:146: r == 0)
+     vendor64+mouse parse rc=-3
+BUG  H8.vendor64_field_does_not_kill_mouse  (test_regressions.c:150: r == 0 && m.has_mouse)
+     big vendor ID + mouse ID parse rc=-5
+BUG  H9.oversized_vendor_report_does_not_kill_mouse  (test_regressions.c:155: r == 0 && m.has_mouse)
+     40 explicit usages parse rc=-4
+BUG  H10.more_than_32_local_usages_parses  (test_regressions.c:166: r == 0)
+     buttons 1..3 count8, padding=0xF8 -> buttons=0x04 rc=1
+BUG  H11.range_overflow_bits_are_not_phantom_button3  (test_regressions.c:176: r == 1 && out[0] == 0)
+     usage min>max parse rc=0 fields=5 first_usage=3
+BUG  H12.usage_min_gt_max_rejected_or_ignored  (test_regressions.c:183: r != 0)
+     array {A,0x02} decode rc=1 slots=04 02
+     engine after W then {A,0x02}: accepted=0 W_down=1 A_down=0
+BUG  H13.error_code_slot_does_not_poison_report  (test_regressions.c:198: r == 1 && accepted == 1 && kbm_is_down(&e, 0x04) && !kbm_is_down(&e, 0x1A))
+     boot+boot+NKRO: best_kb=0 best_mouse=1 nkro_flags=0x66
+BUG  H14.nkro_interface_not_macro_ignored  (test_regressions.c:215: !(inv.candidates[2].flags & KBM_HID_CAND_IGNORED))
+     consumer-vs-mouse unknown: best_kb=0 best_mouse=0 scores=75/73
+BUG  H15.unknown_iface_not_chosen_without_report_desc_check  (test_regressions.c:227: 0)
+     alt kb/mouse same iface: best_kb=0(alt0) best_mouse=1(alt1)
+BUG  H16.alt_settings_of_same_iface_not_both_selected  (test_regressions.c:238: !(inv.best_keyboard == 0 && inv.best_mouse == 1))
+     18 candidates parse rc=-4 best_kb=-1
+BUG  H17.more_than_16_candidates_still_finds_keyboard  (test_regressions.c:248: r == 0 && inv.best_keyboard >= 0)
+     HID physical-first: report_desc_len=0
+BUG  H18.hid_report_len_found_past_first_subordinate  (test_regressions.c:261: inv.candidates[0].report_desc_len == 0x40)
+     5 endpoints: kept=4 best_addr=0x83 total=5
+BUG  H19.best_endpoint_kept_beyond_first_four  (test_regressions.c:275: inv.candidates[0].endpoints[inv.candidates[0].best_endpoint].address == 0x87)
+     260 endpoints: total_endpoint_count=4
+BUG  H20.endpoint_total_does_not_wrap  (test_regressions.c:286: inv.candidates[0].total_endpoint_count > 250)
+     other-owner takeover while W held: accepted=0 W=1 A=0 (no expiry API)
+BUG  H21.silent_owner_eventually_yields  (test_regressions.c:298: other == 1)
+     watchdog legit 16s hold + silent kb stream: action=2 (2=RELEASE)
+BUG  H22.watchdog_does_not_release_legit_hold  (test_regressions.c:305: act != KBM_LUNA_STUCK_RELEASE)
+     after release_all: kb_owner=0 mouse_owner=-1 W=0
+BUG  H23.release_all_clears_owners  (test_regressions.c:311: e.keyboard_owner == -1)
+     usbfs req_len ep0=8 (report needs 16) ep1=8
+BUG  H24.req_len_covers_report_not_just_mps  (test_regressions.c:363: u.ep[0].req_len >= 16)
+     usbfs service order: H0 H1 S0 S1 (handler0 handler1 start0 start1 = rearm after drain)
+BUG  H25.rearm_immediately_per_completion  (test_regressions.c:372: strcmp(g_events, "H0 S0 H1 S1 ") == 0)
+     start-error fatal after 50 transient tries (rc=-1)
+OK   usbfs.start_err_eventually_fatal
+BUGS REPRODUCED: 31 checks, 25 desired-behaviour failures (reproduced bugs)

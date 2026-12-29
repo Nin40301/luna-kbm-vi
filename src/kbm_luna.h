@@ -186,6 +186,45 @@ const char *kbm_luna_aim_mode(int is_gta6, int raw_active, int gta_state,
                               int overlay, int pointer_mode, int stick_mode,
                               int weapon_wheel, int hooks_allowed);
 
+/* Gate1 B1: ONE aim_reason for every surface (/hud, /test, API, toast,
+ * log). Priority is deliberate: a user-visible pause the player caused
+ * (paused/overlay/pointer/stick/calib/dpad/wheel) beats hook state, and
+ * menu_jogo / hook_stale / camera_idle are three different signals:
+ * menu = game camera time frozen, hook_stale = game time advancing but
+ * cave hits stopped, camera_idle = hook attached but camera not calling
+ * it right now. gta_state: 0 off 1 waiting 2 unsupported 3 blocked
+ * 4 detect 5 attached 6 active (mirrors GTA6_ST_*). */
+typedef struct {
+    int raw_active, is_gta6, hooks_allowed, gta_state;
+    int paused, overlay, pointer_mode, stick_mode, calib_active;
+    int mouse_dpad, weapon_wheel;
+    int menu_jogo, hook_stale, camera_idle;
+} KbmLunaAimInput;
+const char *kbm_luna_aim_reason(const KbmLunaAimInput *in);
+/* PT-BR label for /hud + toast: "Mira 1:1 ATIVA" or
+ * "Mira 1:1 INATIVA — <motivo>". Unknown reason stays honest. */
+const char *kbm_luna_aim_reason_label_pt(const char *reason);
+
+/* Sustained-transition tracker: a reason only becomes a toast/log
+ * transition after holding >=1 s, and toasts are at least 5 s apart,
+ * so raw flapping at a menu edge never spams. Feed every tick;
+ * returns 1 exactly once per confirmed transition. */
+typedef struct {
+    char announced[32];   /* last confirmed reason, "" = none yet */
+    char candidate[32];
+    uint64_t candidate_since_ns;
+    uint64_t last_toast_ns;
+} KbmLunaAimTracker;
+int kbm_luna_aim_tracker_feed(KbmLunaAimTracker *t, const char *reason,
+                              uint64_t now_ns);
+
+/* Gate2 F10/F11: one semantics table for menu_hotkey modes
+ * (0 both=F10+F11+CtrlAltM, 1 f11, 2 ctrl_alt_m, 3 triple, 4 all).
+ * source: 0 F10, 1 F11, 2 Ctrl+Alt+M, 3 triple touchpad/M.
+ * Shift+F10 (dead-zone finder) is NOT a menu source in any mode. */
+int kbm_luna_menu_hotkey_allows(int mode, int source);
+const char *kbm_luna_menu_hotkey_label_pt(int mode);
+
 /* Anti-jitter / axis stabilization (v15, vector form in v17).  This is
  * deliberately not a heavy smoothing filter and never decides X and Y
  * separately: one scalar gain is applied to the whole (dx,dy) vector, so a

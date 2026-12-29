@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <time.h>
 
 /* ---------- small percentile helper (no malloc, no libm) ---------- */
 
@@ -32,6 +33,20 @@ void kbm_samples_take(KbmSamples *s, uint32_t *n, uint32_t *p50, uint32_t *p95,
     *p99 = s->v[(cnt - 1) * 99 / 100];
     *max = s->v[cnt - 1];
     s->n = 0;
+}
+
+void kbm_samples_peek(const KbmSamples *s, uint32_t *n, uint32_t *p50,
+                      uint32_t *p95, uint32_t *p99, uint32_t *max) {
+    uint32_t cnt = s->n < KBM_SAMPLES ? s->n : KBM_SAMPLES;
+    *n = s->n;
+    if (cnt == 0) { *p50 = *p95 = *p99 = *max = 0; return; }
+    uint32_t tmp[KBM_SAMPLES];
+    memcpy(tmp, s->v, cnt * sizeof(tmp[0]));
+    isort(tmp, cnt);
+    *p50 = tmp[(cnt - 1) * 50 / 100];
+    *p95 = tmp[(cnt - 1) * 95 / 100];
+    *p99 = tmp[(cnt - 1) * 99 / 100];
+    *max = tmp[cnt - 1];
 }
 
 /* ---------- USB_FS ---------- */
@@ -139,41 +154,59 @@ static void count_len(KbmEpStats *s, uint32_t len) {
     else ++s->len9p;
 }
 
-static void handle_completion(KbmUsbFs *u, int idx, uint64_t now_ns) {
+/* Returns 0 normally, -1 when the pre-callback re-arm hit a fatal error
+ * (the report is still delivered first). */
+static int handle_completion(KbmUsbFs *u, int idx, uint64_t now_ns, int rearm) {
     KbmEp *e = &u->ep[idx];
     struct usb_fs_endpoint *f = &u->fs[idx];
     e->in_flight = 0;
     int status = f->status;
-    if (status == 0) {
-        ++e->win.st_ok;
-        uint32_t len = f->aFrames > 0 ? e->lens[0] : 0;
-        if (len > e->req_len) len = e->req_len; /* paranoia: never trust > buffer */
-        count_len(&e->win, len);
-        if (len == 0) return;
-        ++e->win.reports;
-        ++e->total_reports;
-        if (e->last_report_ns && now_ns > e->last_report_ns) {
-            uint64_t gap_us = (now_ns - e->last_report_ns) / 1000u;
-            if (gap_us < 1000000u) kbm_samples_add(&e->gaps, (uint32_t)gap_us);
-        }
-        e->last_report_ns = now_ns;
-        if (u->on_report) {
-            KbmReportMeta meta = { idx, e->ep_addr, e->iface, e->candidate, e->protocol };
-            int r = u->on_report(u->user, e->kind, e->buffer, len, now_ns, &meta);
-            if (r < 0) ++e->win.rejected;
-            else if (r > 0) ++e->win.active;
-        }
-    } else if (status == KBM_USB_ERR_CANCELLED) {
-        ++e->win.st_cancelled;
-    } else if (status == KBM_USB_ERR_STALLED) {
-        ++e->win.st_stalled;
-        e->clear_stall_next = 1;
-    } else if (status == KBM_USB_ERR_TIMEOUT) {
-        ++e->win.st_timeout;
-    } else {
-        ++e->win.st_other;
-        e->win.last_other_status = status;
+    if (status != 0) {
+        if (status == KBM_USB_ERR_CANCELLED) ++e->win.st_cancelled;
+        else if (status == KBM_USB_ERR_STALLED) { ++e->win.st_stalled; e->clear_stall_next = 1; }
+        else if (status == KBM_USB_ERR_TIMEOUT) ++e->win.st_timeout;
+        else { ++e->win.st_other; e->win.last_other_status = status; }
+        if (rearm && e->open && kbm_usbfs_arm(u, idx) < 0) return -1;
+        return 0;
     }
+    ++e->win.st_ok;
+    uint32_t len = f->aFrames > 0 ? e->lens[0] : 0;
+    if (len > e->req_len) len = e->req_len; /* paranoia: never trust > buffer */
+    if (len > KBM_MAX_REPORT) len = KBM_MAX_REPORT;
+    count_len(&e->win, len);
+    if (len == 0) {
+        if (rearm && e->open && kbm_usbfs_arm(u, idx) < 0) return -1;
+        return 0;
+    }
+    ++e->win.reports;
+    ++e->total_reports;
+    if (e->last_report_ns && now_ns > e->last_report_ns) {
+        uint64_t gap_us = (now_ns - e->last_report_ns) / 1000u;
+        if (gap_us < 1000000u) kbm_samples_add(&e->gaps, (uint32_t)gap_us);
+    }
+    e->last_report_ns = now_ns;
+    /* v22 re-arm BEFORE the callback: copy the report + timestamp out,
+     * hand the endpoint straight back to the kernel, and only then run
+     * the (lock-taking) report sink on the private copy. The kernel may
+     * overwrite e->buffer with the next report while we decode. */
+    uint8_t copy[KBM_MAX_REPORT];
+    memcpy(copy, e->buffer, len);
+    KbmReportMeta meta = { idx, e->ep_addr, e->iface, e->candidate, e->protocol };
+    int kind = e->kind;
+    int arm_rc = 0;
+    if (rearm && e->open && !e->in_flight) arm_rc = kbm_usbfs_arm(u, idx);
+    if (u->on_report) {
+        int r = u->on_report(u->user, kind, copy, len, now_ns, &meta);
+        if (r < 0) ++e->win.rejected;
+        else if (r > 0) ++e->win.active;
+    }
+    return arm_rc < 0 ? -1 : 0;
+}
+
+static uint64_t mono_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
 int kbm_usbfs_service(KbmUsbFs *u, uint64_t now_ns, int rearm) {
@@ -197,11 +230,12 @@ int kbm_usbfs_service(KbmUsbFs *u, uint64_t now_ns, int rearm) {
             ++u->bad_index;
             continue;
         }
-        handle_completion(u, c.ep_index, now_ns);
-        /* Rearm this endpoint immediately: do not make it wait while the
-         * remaining queued completions are handled (device NAK/coalesce). */
-        if (rearm && u->ep[c.ep_index].open && !u->ep[c.ep_index].in_flight) {
-            if (kbm_usbfs_arm(u, c.ep_index) < 0) return -1;
+        /* Per-completion timestamp (now_ns == 0): batched completions no
+         * longer share one drain-time stamp, so gap stats stay honest. */
+        uint64_t t_ns = now_ns ? now_ns : mono_now_ns();
+        if (handle_completion(u, c.ep_index, t_ns, rearm) < 0) {
+            if ((uint32_t)handled > u->max_batch) u->max_batch = (uint32_t)handled;
+            return -1;
         }
     }
     if ((uint32_t)handled > u->max_batch) u->max_batch = (uint32_t)handled;

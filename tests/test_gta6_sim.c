@@ -152,6 +152,49 @@ int main(void) {
     for (int k = 0; k < 3; ++k) tick(1, 1, 0);        /* paused: camera stops */
     assert(info().in_menu == 1 && gta6_set_wanted(1) == 0 && gstate()->enabled == 0);
 
+    puts("1b) v22 telemetry (frame_hits/camtime read-only), learned moto/passenger, adaptive poll");
+    {
+        *(uint32_t *)map(game_base + CAMTIME_RVA) = 987654;
+        gstate()->last_time = 987600;
+        uint32_t hits0 = gstate()->frame_hits;
+        tick(1, 1, 1);   /* +12 hits over 200 ms = 60 Hz */
+        i = info();
+        assert(i.frame_hits == hits0 + 12);
+        assert(i.camtime_valid == 1 && i.camtime_ms == 987654);
+        assert(i.cave_last_time_ms == 987600);
+        assert(i.frame_hits_rate_hz_x10 > 400 && i.frame_hits_rate_hz_x10 < 900);
+        assert(i.hook_live == 1);
+        /* learned layers: moto and passenger are remembered like bike */
+        set_vehicle(1, 0x0a000100);
+        gta6_learn_layer(0x0a000100, KBM_LAYER_MOTO);
+        tick(1, 1, 1);
+        assert(info().learned_layer == KBM_LAYER_MOTO);
+        gta6_learn_layer(0x0a000100, KBM_LAYER_PASSENGER);
+        tick(1, 1, 1);
+        assert(info().learned_layer == KBM_LAYER_PASSENGER);
+        /* fast return: hook not live (menu) -> 50 ms poll sees the vehicle */
+        set_vehicle(0, 0);
+        for (int k = 0; k < 3; ++k) tick(1, 1, 0);
+        assert(info().in_menu == 1 && info().in_vehicle == 0);
+        set_vehicle(1, 0x0a000100);
+        T += 60000000ull; gstate()->frame_hits += 4;
+        gta6_poll(T, 1, 1);
+        assert(info().in_vehicle == 1);
+        /* steady gameplay: 150 ms cadence still holds a 60 ms-old change */
+        tick(1, 1, 1); tick(1, 1, 1);
+        assert(info().in_menu == 0);
+        set_vehicle(0, 0);
+        T += 60000000ull; gstate()->frame_hits += 4;
+        gta6_poll(T, 1, 1);
+        assert(info().in_vehicle == 1);
+        T += 200000000ull; gstate()->frame_hits += 12;
+        gta6_poll(T, 1, 1);
+        assert(info().in_vehicle == 0);
+        /* back to the paused-menu state section 2 expects */
+        for (int k = 0; k < 3; ++k) tick(1, 1, 0);
+        assert(info().in_menu == 1);
+    }
+
     puts("2) setting off while attached, then on again");
     tick(1, 0, 1);
     assert(info().state == GTA6_ST_DETECT && gta6_set_wanted(1) == 0);

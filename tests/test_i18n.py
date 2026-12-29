@@ -57,3 +57,30 @@ assert 'localStorage.getItem("luna-theme")' in html
 assert 'localStorage.getItem("luna-theme")' in settings
 assert '--accent:#a855f7' in html and '--accent2:#ec4899' in html
 print("PASS: LUNA purple/pink default theme + accessible theme selector persistence")
+
+# ---- v22 Parte C: /hud, diagnóstico HID, checklist, i18n moto/passageiro ----
+# Novas chaves layer_moto/layer_passenger entram nos 9 idiomas (paridade
+# acima já cobre); a seção v22 de /test e o /hud são PT-BR conscientes
+# (nomes de settings são os do jogo, em inglês) — marcador explícito.
+assert data["pt"]["layer_moto"] == "moto" and data["pt"]["layer_passenger"] == "passageiro"
+assert data["pt"]["layer_bike"] == "bicicleta"  # moto != bicicleta
+hud = (ROOT / "web/hud.html").read_text(encoding="utf-8")
+for ctx in ["foot", "car", "moto", "bike", "air", "passenger", "ps_menu", "menu", "f7"]:
+    assert f"{ctx}:" in hud or f'"{ctx}"' in hud, ctx
+for needle in ["/api/hud_state", "Acelerar", "Frear", "Pedalar", "Passageiro",
+               "MODO MANUAL", "Free Aim", "Aim Assist Strength", "Shooting Assist",
+               "Drive-By Assist", "Linear", "Acceleration", "Deadzone",
+               "Motion Blur", "Camera Shake", "aria-live", "prefers-reduced-motion"]:
+    assert needle in hud, needle
+assert "R2" not in hud and "L2" not in hud  # legenda sem rótulo de gatilho
+assert "http://" not in hud and "https://" not in hud  # sem CDN/asset externo
+assert "setTimeout(pollOnce" in hud and "AbortController" in hud  # poll sequencial
+for needle in ['data-i18n-fallback="pt-BR"', 'href="/hud"', "25 cm/360", "800 DPI",
+               "ADS 100%", "sem pedir DPI manual", "clip127", "bInterval",
+               "max_packet", "req_len", "max_dx", "max_batch", "frame_hits",
+               "camtime", "p50", "p95", "Free Aim", "Camera Shake",
+               "W = Acelerar", "S = Frear", "MODO MANUAL ATIVO"]:
+    assert needle in html, needle
+embed = (ROOT / "tools/embed_web.py").read_text(encoding="utf-8")
+assert "KBM_HUD_HTML" in embed and "hud.html" in embed
+print("PASS: v22 Parte C /hud contextos+checklist+sem CDN, /test HID+PT-BR consciente, embed KBM_HUD_HTML")

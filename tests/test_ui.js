@@ -207,7 +207,37 @@ const PORT = 18111, OUT = process.argv[2] || '.';
         await page.close();
       } finally { s7.kill(); }
     }
+    // ---- v22 Parte C: /hud dinâmico (API mockada por rota; não depende
+    // do host_server já servir /hud — isso é do agente http/api) ----
+    {
+      const fs = require('fs');
+      const hudHtml = fs.readFileSync(path.join(__dirname, '..', 'web', 'hud.html'), 'utf8');
+      let hudState = { ok: true, layer: 'foot', manual_layer: false, remaps: { interact: 'Z' } };
+      const page = await browser.newPage({ viewport: {width: 480, height: 800} }); // PiP estreito
+      page.on('pageerror', e => errors.push('hud: ' + e.message));
+      await page.route('**/hud', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: hudHtml }));
+      await page.route('**/api/hud_state*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(hudState) }));
+      await page.goto(`http://127.0.0.1:${PORT}/hud`);
+      await page.waitForFunction(() => document.getElementById('layerTitle').textContent.includes('A pé'));
+      let cards = await page.$eval('#cards', e => e.textContent);
+      if (!cards.includes('Interagir') || !cards.includes('Z') || !cards.includes('remapeado')) throw new Error('hud foot/remap ' + cards);
+      hudState = { ok: true, layer: 'car', manual_layer: true };
+      await page.waitForFunction(() => document.getElementById('layerTitle').textContent.includes('Carro'));
+      cards = await page.$eval('#cards', e => e.textContent);
+      if (!cards.includes('Acelerar') || !cards.includes('Frear') || cards.includes('R2') || cards.includes('L2')) throw new Error('hud car legend ' + cards);
+      if (!(await page.isVisible('#manualWarn'))) throw new Error('hud manual warning hidden');
+      hudState = { ok: true, layer: 'passenger', manual_layer: false };
+      await page.waitForFunction(() => document.getElementById('layerTitle').textContent.includes('Passageiro'));
+      cards = await page.$eval('#cards', e => e.textContent);
+      if (!cards.includes('Não acelera') || !cards.includes('Atirar')) throw new Error('hud passenger ' + cards);
+      hudState = { ok: true, layer: 'moto', manual_layer: false };
+      await page.waitForFunction(() => document.getElementById('layerTitle').textContent.trim() === 'Moto');
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (overflow > 2) throw new Error('hud PiP horizontal overflow ' + overflow);
+      await page.screenshot({ path: `${OUT}/ui_hud_pip.png`, fullPage: true });
+      await page.close();
+    }
     if (errors.length) throw new Error(errors.join('\n'));
-    console.log('PASS: web UI (F12 standby + activate + toggle setting, GTA VI status + F7 + key reference, render, no overflow at 390px, game name + auto profile, grouped profile list, slider, key pick, capture, game/template/other buttons, title rule, auto native, ES/EN switch, autostart, idle, ADS, pointer, export/import/delete profile, diagnostics, reconnect, no JS errors)');
+    console.log('PASS: web UI (/hud v22 contextos/remap/manual/PiP, F12 standby + activate + toggle setting, GTA VI status + F7 + key reference, render, no overflow at 390px, game name + auto profile, grouped profile list, slider, key pick, capture, game/template/other buttons, title rule, auto native, ES/EN switch, autostart, idle, ADS, pointer, export/import/delete profile, diagnostics, reconnect, no JS errors)');
   } finally { await browser.close(); srv.kill(); }
 })().catch(e => { console.error('FAIL:', e.message); process.exit(1); });

@@ -27,6 +27,7 @@ void kbm_profile_snapshot_defaults(KbmProfile *p) {
     d->anti_jitter = p->anti_jitter; d->y_stabilize = p->y_stabilize;
     d->mouse_bias_x_milli = p->mouse_bias_x_milli; d->mouse_bias_y_milli = p->mouse_bias_y_milli;
     d->mouse_noise_milli = p->mouse_noise_milli;
+    d->pedal_accel_ms = p->pedal_accel_ms; d->pedal_brake_ms = p->pedal_brake_ms;
     memset(d->key, 0, sizeof(d->key));
     for (int i = 0; i < p->n; ++i) { d->key[i][0] = p->a[i].key[0]; d->key[i][1] = p->a[i].key[1]; }
 }
@@ -44,6 +45,7 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
     p->anti_jitter = m.anti_jitter; p->y_stabilize = m.y_stabilize;
     p->mouse_bias_x_milli = m.mouse_bias_x_milli; p->mouse_bias_y_milli = m.mouse_bias_y_milli;
     p->mouse_noise_milli = m.mouse_noise_milli;
+    p->pedal_accel_ms = d->pedal_accel_ms; p->pedal_brake_ms = d->pedal_brake_ms;
     p->ads_pct = d->ads_pct;
     if (d->sens) p->sens = d->sens;
     if (d->raw_sens) p->raw_sens = d->raw_sens;
@@ -72,6 +74,33 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
     kbm_profile_snapshot_defaults(p);
 }
 
+void kbm_profile_force_gta6_aim_ex(KbmProfile *p, int baseline) {
+    if (!p || strcmp(p->id, "gta6")) return;
+    /* Gate1 B2/B3 baseline on every opening: raw 25.0 cm/360 at the
+     * DPI the user informed (persisted, never overwritten here; only
+     * an invalid/missing DPI falls back to 800), analog fallback
+     * sens=16 saturating at 3000 counts/s. */
+    p->raw_cm360_x10 = 250;
+    if (p->mouse_dpi < 100 || p->mouse_dpi > 32000) p->mouse_dpi = 800;
+    if (baseline) { p->sens = 16; p->analog_sat_cps = 3000; }
+    p->ads_pct = 100;
+    p->anti_jitter = 0;
+    p->y_stabilize = 0;
+    p->curve = 0;
+    p->deadzone = 0;          /* raw aim has none; fallback stays linear
+                               * and the vector carry keeps slow diagonals */
+    p->smooth_ms = 8;
+    p->mouse_bias_x_milli = 0;
+    p->mouse_bias_y_milli = 0;
+    p->mouse_noise_milli = 0;
+    p->yratio = 100;
+    /* preserved: key.* remaps, shift_mode, invert_y, mouse_dpi
+     * (informed), raw_sens, pedal_accel_ms/pedal_brake_ms */
+}
+void kbm_profile_force_gta6_aim(KbmProfile *p) {
+    kbm_profile_force_gta6_aim_ex(p, 1);
+}
+
 void kbm_config_defaults(KbmConfig *c) {
     memset(c, 0, sizeof(*c));
     c->inject_hz = 0;
@@ -98,6 +127,7 @@ void kbm_config_defaults(KbmConfig *c) {
     copy_str(c->default_profile, sizeof(c->default_profile), "generic");
     c->n_profiles = KBM_BUILTIN_COUNT;
     for (int i = 0; i < KBM_BUILTIN_COUNT; ++i) profile_from_builtin(&c->p[i], i);
+    kbm_profile_force_gta6_aim(kbm_config_profile(c, "gta6"));
 }
 
 int kbm_profile_reset(KbmConfig *c, const char *id) {
@@ -109,6 +139,7 @@ int kbm_profile_reset(KbmConfig *c, const char *id) {
     p->anti_jitter = d->anti_jitter; p->y_stabilize = d->y_stabilize;
     p->mouse_bias_x_milli = d->mouse_bias_x_milli; p->mouse_bias_y_milli = d->mouse_bias_y_milli;
     p->mouse_noise_milli = d->mouse_noise_milli;
+    p->pedal_accel_ms = d->pedal_accel_ms; p->pedal_brake_ms = d->pedal_brake_ms;
     for (int i = 0; i < p->n; ++i) { p->a[i].key[0] = d->key[i][0]; p->a[i].key[1] = d->key[i][1]; }
     return 0;
 }
@@ -123,6 +154,7 @@ int kbm_profile_modified(const KbmProfile *p) {
         p->anti_jitter != d->anti_jitter || p->y_stabilize != d->y_stabilize ||
         p->mouse_bias_x_milli != d->mouse_bias_x_milli || p->mouse_bias_y_milli != d->mouse_bias_y_milli ||
         p->mouse_noise_milli != d->mouse_noise_milli ||
+        p->pedal_accel_ms != d->pedal_accel_ms || p->pedal_brake_ms != d->pedal_brake_ms ||
         p->invert_y != d->invert_y || p->ads_pct != d->ads_pct) return 1;
     for (int i = 0; i < p->n; ++i)
         if (p->a[i].key[0] != d->key[i][0] || p->a[i].key[1] != d->key[i][1]) return 1;
@@ -338,7 +370,7 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 void kbm_profile_clamp(KbmProfile *p) {
     p->sens = clampi(p->sens, 1, 50);
     p->raw_sens = clampi(p->raw_sens, 1, 50);
-    p->raw_cm360_x10 = clampi(p->raw_cm360_x10 ? p->raw_cm360_x10 : 71, 10, 1000);
+    p->raw_cm360_x10 = clampi(p->raw_cm360_x10 ? p->raw_cm360_x10 : 250, 10, 1000);
     p->shift_mode = clampi(p->shift_mode, 0, 2);
     p->analog_sat_cps = clampi(p->analog_sat_cps ? p->analog_sat_cps : 3000, 500, 12000);
     p->mouse_dpi = clampi(p->mouse_dpi, 100, 32000);
@@ -353,6 +385,8 @@ void kbm_profile_clamp(KbmProfile *p) {
     p->mouse_noise_milli = clampi(p->mouse_noise_milli, 0, 3000);
     p->invert_y = p->invert_y ? 1 : 0;
     p->ads_pct = clampi(p->ads_pct, 25, 400);
+    p->pedal_accel_ms = clampi(p->pedal_accel_ms, 0, 400);
+    p->pedal_brake_ms = clampi(p->pedal_brake_ms, 0, 400);
 }
 
 /* For each layer: a key bound by an action of that layer uses only those
@@ -365,14 +399,15 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
     m->anti_jitter = p->anti_jitter; m->y_stabilize = p->y_stabilize;
     m->mouse_bias_x_milli = p->mouse_bias_x_milli; m->mouse_bias_y_milli = p->mouse_bias_y_milli;
     m->mouse_noise_milli = p->mouse_noise_milli;
+    m->pedal_accel_ms = p->pedal_accel_ms; m->pedal_brake_ms = p->pedal_brake_ms;
     m->ads_pct = p->ads_pct;
     m->mouse_dpad = p->mouse_dpad; m->ads_scroll_zoom = !strcmp(p->id,"gta6") || !strcmp(p->id,"gta5"); m->end_manual_only = !strcmp(p->id,"gta6");
-    static uint64_t spec[5][256], both[256];   /* index = layer (2 unused: BOTH) */
-    static uint8_t bound[5][256];
+    static uint64_t spec[7][256], both[256];   /* index = layer (2 unused: BOTH) */
+    static uint8_t bound[7][256];
     memset(spec, 0, sizeof(spec)); memset(both, 0, sizeof(both)); memset(bound, 0, sizeof(bound));
     for (int i = 0; i < p->n; ++i) {
         const KbmAction *a = &p->a[i];
-        int L = a->layer <= KBM_LAYER_AIR ? a->layer : KBM_LAYER_FOOT;
+        int L = a->layer <= KBM_LAYER_MAX ? a->layer : KBM_LAYER_FOOT;
         if (L != KBM_LAYER_FOOT && L != KBM_LAYER_BOTH) { m->has_layers = 1; m->layers |= KBM_LAYER_BIT(L); }
         for (int s = 0; s < 2; ++s) {
             uint8_t k = a->key[s];
@@ -386,6 +421,13 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
         m->out_veh[k]  = bound[KBM_LAYER_VEHICLE][k] ? spec[KBM_LAYER_VEHICLE][k] : both[k];
         m->out_bike[k] = bound[KBM_LAYER_BIKE][k]    ? spec[KBM_LAYER_BIKE][k]    : both[k];
         m->out_air[k]  = bound[KBM_LAYER_AIR][k]     ? spec[KBM_LAYER_AIR][k]     : both[k];
+        /* v22 moto = vehicle base overridden by moto actions (lean etc.);
+         * passenger = both base only, never the driver table, so W/S can
+         * never inherit R2/L2.  A bound NONE action (spec 0) still counts
+         * as bound and blocks the fallback. */
+        m->out_moto[k] = bound[KBM_LAYER_MOTO][k]    ? spec[KBM_LAYER_MOTO][k]
+                       : bound[KBM_LAYER_VEHICLE][k] ? spec[KBM_LAYER_VEHICLE][k] : both[k];
+        m->out_passenger[k] = bound[KBM_LAYER_PASSENGER][k] ? spec[KBM_LAYER_PASSENGER][k] : both[k];
     }
 }
 
@@ -393,7 +435,8 @@ int kbm_profile_has_layers(const KbmProfile *p) {   /* KBM_LAYER_BIT() mask of v
     unsigned m = 0;
     for (int i = 0; i < p->n; ++i) {
         int L = p->a[i].layer;
-        if (L == KBM_LAYER_VEHICLE || L == KBM_LAYER_BIKE || L == KBM_LAYER_AIR) m |= KBM_LAYER_BIT(L);
+        if (L == KBM_LAYER_VEHICLE || L == KBM_LAYER_BIKE || L == KBM_LAYER_AIR ||
+            L == KBM_LAYER_MOTO || L == KBM_LAYER_PASSENGER) m |= KBM_LAYER_BIT(L);
     }
     return (int)m;
 }
@@ -492,6 +535,42 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
             repair_note(msg, n, "T virou Talk a pe; porta-malas segurar T so no carro");
         }
     }
+    /* v22: arrows are D-pad/phone, never movement.  RIGHT in particular
+     * was stuck on move_right (LS_RIGHT) after v21 unbound it from
+     * partner, breaking D-pad right on foot and steering the car.
+     * Strip arrows from move_* and RIGHT from partner actions (G hold
+     * is the only HOLD_DPAD_RIGHT) before merging dpad_right, so the
+     * new action can take RIGHT.  Deliberate WASD/ESDF remaps stay. */
+    {
+        static const struct { const char *id; uint8_t arrow; } MVAR[4] = {
+            {"move_up", KBM_KEY_UP}, {"move_down", KBM_KEY_DOWN},
+            {"move_left", KBM_KEY_LEFT}, {"move_right", KBM_KEY_RIGHT}};
+        for (int i = 0; i < 4; ++i) {
+            KbmAction *a = kbm_profile_action(p, MVAR[i].id);
+            if (!a) continue;
+            for (int sl = 0; sl < 2; ++sl)
+                if (a->key[sl] == MVAR[i].arrow) {
+                    a->key[sl] = 0; ++repairs;
+                    repair_note(msg, n, "setas viraram D-pad/celular, nao movimento (v22)");
+                }
+        }
+        static const char *partner_ids[] = {"partner", "veh_partner", "bike_partner",
+                                            "moto_partner", "pass_partner"};
+        for (size_t i = 0; i < sizeof(partner_ids) / sizeof(partner_ids[0]); ++i) {
+            KbmAction *a = kbm_profile_action(p, partner_ids[i]);
+            if (!a) continue;
+            for (int sl = 0; sl < 2; ++sl)
+                if (a->key[sl] == KBM_KEY_RIGHT) {
+                    a->key[sl] = 0; ++repairs;
+                    repair_note(msg, n, "G segurado exclusivo p/ parceiro; seta direita = D-pad (v22)");
+                }
+        }
+        KbmAction *dr = kbm_profile_action(p, "dpad_right");
+        if (dr && (dr->out != KBM_BTN_RIGHT || dr->layer != KBM_LAYER_FOOT)) {
+            dr->out = KBM_BTN_RIGHT; dr->layer = KBM_LAYER_FOOT; ++repairs;
+            repair_note(msg, n, "seta direita = D-pad direito toque curto (v22)");
+        }
+    }
     /* Old custom gta6 profile: merge actions it predates (scroll weapon,
      * numbers, radio, sub-options...) from the built-in.  Existing actions
      * keep the user's keys/output/layer exactly. */
@@ -507,16 +586,29 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
             a->out = d->a[i].out; a->layer = d->a[i].layer;
             a->key[0] = kbm_key_reserved(d->a[i].k1) ? 0 : d->a[i].k1;
             a->key[1] = kbm_key_reserved(d->a[i].k2) ? 0 : d->a[i].k2;
-            for (int sl = 0; sl < 2; ++sl)
-                if (a->key[sl] && key_taken_layer(p, a->key[sl], a->layer, a)) {
+            for (int sl = 0; sl < 2; ++sl) {
+                if (!a->key[sl] || !a->out) continue; /* NONE blockers keep their key */
+                /* A vehicle/moto/passenger/bike/air action intentionally
+                 * overrides a BOTH action on the same key (W accel over
+                 * W move); only an exact-layer clash clears the key. */
+                int clash = (a->layer == KBM_LAYER_FOOT || a->layer == KBM_LAYER_BOTH)
+                    ? key_taken_layer(p, a->key[sl], a->layer, a) : 0;
+                if (!clash && a->layer != KBM_LAYER_FOOT && a->layer != KBM_LAYER_BOTH)
+                    for (int q = 0; q < p->n && !clash; ++q) {
+                        const KbmAction *o = &p->a[q];
+                        if (o != a && o->layer == a->layer &&
+                            (o->key[0] == a->key[sl] || o->key[1] == a->key[sl])) clash = 1;
+                    }
+                if (clash) {
                     a->key[sl] = 0;
                     repair_note(msg, n, "acao nova entrou sem tecla (conflito no perfil antigo)");
                 }
+            }
             ++merged;
         }
         break;
     }
-    if (merged) { repairs += merged; repair_note(msg, n, "acoes novas do mapa v16 adicionadas ao perfil antigo"); }
+    if (merged) { repairs += merged; repair_note(msg, n, "acoes novas do mapa adicionadas ao perfil antigo (v22: moto/passageiro/D-pad)"); }
     if (p->n >= KBM_MAX_ACTIONS) repair_note(msg, n, "perfil antigo lotado: nem toda acao nova coube");
     /* v21 semantics: E = Triangle pure (no L1/Triangle/Cross/L2 macro),
      * F = Triangle only and never switches layer, T = Talk, M = map. */
@@ -733,6 +825,8 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "mouse_noise_milli")) prof->mouse_noise_milli = iv;
             else if (!strcmp(k, "invert_y")) prof->invert_y = iv;
             else if (!strcmp(k, "ads_pct")) prof->ads_pct = iv;
+            else if (!strcmp(k, "pedal_accel_ms")) prof->pedal_accel_ms = iv;
+            else if (!strcmp(k, "pedal_brake_ms")) prof->pedal_brake_ms = iv;
             else if (!strncmp(k, "key.", 4)) {
                 KbmAction *a = kbm_profile_action(prof, k + 4);
                 if (!a) continue;
@@ -856,14 +950,29 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
         }
         c->luna_v16_migrated = 1;
         c->luna_v18_migrated = 1;
-        if (g && !saw_v22 && g->sens == 16 && g->smooth_ms == 12 &&
-            g->deadzone == 14 && g->curve == 40 && g->anti_jitter == 0 &&
-            g->y_stabilize == 0) {
-            g->sens = 20; g->smooth_ms = 8; g->deadzone = 8; g->curve = 0;
-            c->input_repair_applied = 1;
-            repair_note(c->input_repair_msg, sizeof(c->input_repair_msg),
-                        "v22: sens analogica 20, filtros zerados, janela 8ms");
+        /* v22: GTA aim is forced on EVERY load/opening, whatever the
+         * saved config says (dirty anti_jitter=2, y_stabilize=50,
+         * deadzone=14, curve=40, smooth_ms=12, raw_cm360_x10=71,
+         * sens/sat/ads_pct=150 all lose; mouse_dpi informed is kept).
+         * Remaps, shift_mode,
+         * invert_y, language/theme/menu and pedal ramp survive.  A
+         * calibration/UI tweak during a session therefore does not
+         * carry to the next opening, by design. */
+        if (g) {
+            int dirty = g->raw_cm360_x10 != 250 || g->sens != 16 ||
+                        g->analog_sat_cps != 3000 ||
+                        g->ads_pct != 100 || g->anti_jitter || g->y_stabilize ||
+                        g->curve || g->deadzone || g->smooth_ms != 8 ||
+                        g->mouse_bias_x_milli || g->mouse_bias_y_milli ||
+                        g->mouse_noise_milli || g->yratio != 100;
+            kbm_profile_force_gta6_aim(g);
+            if (dirty) {
+                c->input_repair_applied = 1;
+                repair_note(c->input_repair_msg, sizeof(c->input_repair_msg),
+                            "gate1: mira GTA 25cm/360 no DPI informado, sens16/sat3000, filtros zerados (teclas e DPI preservados)");
+            }
         }
+        (void)saw_v22;
     c->luna_v20_migrated = 1;
         c->luna_v21_migrated = 1;
         c->luna_v22_migrated = 1;
@@ -897,8 +1006,8 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     for (int i = 0; i < c->n_profiles; ++i) {
         const KbmProfile *p = &c->p[i];
         if (!kbm_profile_modified(p)) continue;
-        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\n",
-             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\npedal_accel_ms=%d\npedal_brake_ms=%d\n",
+             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
         for (int a = 0; a < p->n; ++a)
             outf(&o, "key.%s=%s,%s\n", p->a[a].id, kn(p->a[a].key[0]), kn(p->a[a].key[1]));
     }
@@ -947,8 +1056,8 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
     kbm_json_raw(j, ",\"title_ids\":[");
     for (int t = 0; t < p->n_tids; ++t) { if (t) jput(j, ','); kbm_json_str(j, p->tids[t]); }
     jput(j, ']');
-    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"actions\":[",
-                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"pedal_accel_ms\":%d,\"pedal_brake_ms\":%d,\"actions\":[",
+                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
     for (int a = 0; a < p->n; ++a) {
         char d[96];
         if (a) jput(j, ',');

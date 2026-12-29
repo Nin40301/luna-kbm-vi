@@ -30,23 +30,14 @@ launcher/luna-kbm.payload
 pkg-staging/
 *.pkg
 build-notes/patch_ui_i18n.py
-# LUNA local export / release artifacts
-entrega/
-build-notes/
-.sdk/
-.sdk-launcher/
-Ghostcontrol-PS5-USB-Controller-Patcher/
-tools-pkg/LibProsperoPKG/
-tools-pkg/LunaPkgTool/bin/
-tools-pkg/LunaPkgTool/obj/
+
+# v22 binarios/build
+tests/test_guided
+tests/test_hidcompat
+tests/test_luna
 *.zip
-*.ffpkg
-*.ffpfsc
-*.prx
 *.payload
-*.orig
-*.bak
-*~
-.env
-.env.*
-!.env.example
+build-notes/
+tools-pkg/LibProsperoPKG/
+config_test.json
+entrega/

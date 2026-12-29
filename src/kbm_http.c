@@ -182,6 +182,46 @@ static int host_ok(const char *req) {
     return 1;
 }
 
+
+/* v22 /hud page: web/hud.html embedded as KBM_HUD_HTML by
+ * tools/embed_web.py (run by the build before compiling; the generated
+ * header is not edited here). KBM_HUD_USE_FALLBACK swaps in a minimal
+ * self-contained page that polls /api/hud_state, for builds where the
+ * embed step has not run yet. */
+#ifndef KBM_HUD_USE_FALLBACK
+#define KBM_HUD_PAGE KBM_HUD_HTML
+#define KBM_HUD_PAGE_LEN (sizeof(KBM_HUD_HTML) - 1)
+#else
+static const char KBM_HUD_FALLBACK_HTML[] =
+    "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<title>LUNA KBM VI - HUD</title><style>body{font:20px system-ui;background:#111;color:#eee;"
+    "max-width:900px;margin:24px auto;padding:0 16px}h1{font-size:44px}.warn{color:#fde68a;"
+    "border:2px solid #fde68a;border-radius:12px;padding:12px}li{margin:6px 0}code{color:#fc6}</style>"
+    "</head><body><h1 id=\"ctx\">A pe</h1><p id=\"meta\">conectando...</p>"
+    "<p class=\"warn\" id=\"manual\" hidden>Modo manual (END) ativo: confira se a camada bate "
+    "com o veiculo. END cicla; menu PS/desconexao voltam para a pe.</p>"
+    "<ul id=\"acts\"></ul><h2>Ajustes no GTA VI (uma vez)</h2><ul id=\"check\"></ul>"
+    "<p>Segunda tela: le <code>/api/hud_state</code>. Nao e icone nativo dentro do jogo.</p>"
+    "<script>const tok=new URLSearchParams(location.search).get('token')||'';"
+    "const names={foot:'A pe',car:'Carro',moto:'Moto',bike:'Bicicleta',air:'Aviao/helicoptero',"
+    "passenger:'Passageiro',ps_menu:'Menu PS',menu:'Menu do jogo',f7:'F7 modo stick'};"
+    "async function poll(){try{const r=await fetch('/api/hud_state'+(tok?'?token='+encodeURIComponent(tok):''),"
+    "{cache:'no-store'});const j=await r.json();"
+    "document.getElementById('ctx').textContent=names[j.context]||j.context;"
+    "document.getElementById('meta').textContent='camada '+j.layer_name+' - '+(j.manual_layer?'manual (END)':'automatica')"
+    "+(j.aiming?' - mirando':'')+(j.raw_active?' - mira 1:1':'');"
+    "document.getElementById('manual').hidden=!j.manual_layer;"
+    "document.getElementById('acts').innerHTML=(j.actions||[]).slice(0,24).map(a=>"
+    "'<li><b>'+a.keys.filter(Boolean).join(' / ')+'</b> '+a.id+'</li>').join('');"
+    "document.getElementById('check').innerHTML=(j.checklist||[]).map(c=>"
+    "'<li>'+c.label+' = <b>'+c.value+'</b></li>').join('');"
+    "}catch(e){document.getElementById('meta').textContent='sem conexao com a LUNA';}"
+    "setTimeout(poll,300);}poll();</script></body></html>";
+#define KBM_HUD_PAGE KBM_HUD_FALLBACK_HTML
+#define KBM_HUD_PAGE_LEN (sizeof(KBM_HUD_FALLBACK_HTML) - 1)
+#endif
+
 static void handle(int fd) {
     struct timeval tv = { 2, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -274,6 +314,8 @@ static void handle(int fd) {
         respond(fd, 200, "text/html; charset=utf-8", KBM_PLAY_HTML, sizeof(KBM_PLAY_HTML) - 1);
     } else if (!strcmp(target, "/test") || !strcmp(target, "/test.html")) {
         respond(fd, 200, "text/html; charset=utf-8", KBM_TEST_HTML, sizeof(KBM_TEST_HTML) - 1);
+    } else if (!strcmp(target, "/hud") || !strcmp(target, "/hud.html")) {
+        respond(fd, 200, "text/html; charset=utf-8", KBM_HUD_PAGE, KBM_HUD_PAGE_LEN);
     } else if (!strcmp(target, "/api/ping")) {
         /* v13 launcher handshake: identity only, no state/keys/token. Lets the
          * launcher tell "bridge already running" from "something else on 8099". */

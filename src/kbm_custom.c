@@ -176,13 +176,15 @@ static int layer_from(const char *s) {
     if (!*s || !strcmp(s, "foot")) return KBM_LAYER_FOOT;
     if (!strcmp(s, "vehicle") || !strcmp(s, "car")) return KBM_LAYER_VEHICLE;
     if (!strcmp(s, "both")) return KBM_LAYER_BOTH;
-    if (!strcmp(s, "bike")) return KBM_LAYER_BIKE;
+    if (!strcmp(s, "bike") || !strcmp(s, "bicycle") || !strcmp(s, "bicicleta")) return KBM_LAYER_BIKE;
     if (!strcmp(s, "air")) return KBM_LAYER_AIR;
-    if (s[0] >= '0' && s[0] <= '4' && !s[1]) return s[0] - '0';
+    if (!strcmp(s, "moto") || !strcmp(s, "motorbike") || !strcmp(s, "motorcycle")) return KBM_LAYER_MOTO;
+    if (!strcmp(s, "passenger") || !strcmp(s, "passageiro")) return KBM_LAYER_PASSENGER;
+    if (s[0] >= '0' && s[0] <= '6' && !s[1]) return s[0] - '0';
     return -1;
 }
 static const char *layer_name(int l) {
-    return l == KBM_LAYER_VEHICLE ? "vehicle" : l == KBM_LAYER_BOTH ? "both" : l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" : "foot";
+    return l == KBM_LAYER_VEHICLE ? "vehicle" : l == KBM_LAYER_BOTH ? "both" : l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" : l == KBM_LAYER_MOTO ? "moto" : l == KBM_LAYER_PASSENGER ? "passenger" : "foot";
 }
 static int key_from(const char *s, uint8_t *out) {
     *out = 0;
@@ -204,7 +206,7 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
     static char name[64], name_en[64], tmpl[KBM_ID_LEN], notes[2048], tips[2048], tips_en[2048];
     J j = { json, json + len, 0, {0} };
     char k[32], s[64];
-    int no_auto_move = 0, have_id = 0, first;
+    int no_auto_move = 0, have_id = 0, first, saw_pedal_accel = 0, saw_pedal_brake = 0;
     if (err && errn) err[0] = 0;
 
     memset(&np, 0, sizeof(np)); memset(txt, 0, sizeof(txt));
@@ -253,6 +255,8 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
         else if (!strcmp(k, "curve")) np.curve = (int)jnum(&j);
         else if (!strcmp(k, "invert_y")) np.invert_y = (int)jnum(&j);
         else if (!strcmp(k, "ads_pct")) np.ads_pct = (int)jnum(&j);
+        else if (!strcmp(k, "pedal_accel_ms")) { np.pedal_accel_ms = (int)jnum(&j); saw_pedal_accel = 1; }
+        else if (!strcmp(k, "pedal_brake_ms")) { np.pedal_brake_ms = (int)jnum(&j); saw_pedal_brake = 1; }
         else if (!strcmp(k, "no_auto_move")) no_auto_move = (int)jnum(&j);
         else if (!strcmp(k, "title_ids")) {
             int f2 = 1;
@@ -295,10 +299,12 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
                 if (!valid_id(a->id)) { snprintf(j.msg, sizeof(j.msg), "action %d: id must be a-z, 0-9, _", an); j.err = 1; break; }
                 for (int i = 0; i < np.n; ++i) if (!strcmp(np.a[i].id, a->id)) { snprintf(j.msg, sizeof(j.msg), "duplicate action id '%s'", a->id); j.err = 1; }
                 if (j.err) break;
-                a->out = kbm_out_parse(ps5);
-                if (!a->out) { snprintf(j.msg, sizeof(j.msg), "action '%s': unknown PS5 button '%.40s'", a->id, ps5); j.err = 1; break; }
+                /* v22: "NONE" (or empty) is a deliberate blocker action,
+                 * e.g. passenger WASD overriding movement with no output. */
+                a->out = (!ps5[0] || !strcmp(ps5, "NONE")) ? 0 : kbm_out_parse(ps5);
+                if (ps5[0] && strcmp(ps5, "NONE") && !a->out) { snprintf(j.msg, sizeof(j.msg), "action '%s': unknown PS5 button '%.40s'", a->id, ps5); j.err = 1; break; }
                 int L = layer_from(lay);
-                if (L < 0) { snprintf(j.msg, sizeof(j.msg), "action '%s': layer must be foot, vehicle, both, bike or air", a->id); j.err = 1; break; }
+                if (L < 0) { snprintf(j.msg, sizeof(j.msg), "action '%s': layer must be foot, vehicle, both, bike, air, moto or passenger", a->id); j.err = 1; break; }
                 a->layer = (uint8_t)L;
                 for (int sl = 0; sl < 2; ++sl) {
                     int r = key_from(pc[sl], &a->key[sl]);
@@ -360,7 +366,7 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
         }
     }
     /* one key -> one action per layer ('both' counts in every layer); stick-only actions may be overridden */
-    for (int L = 0; !j.err && L <= KBM_LAYER_AIR; ++L) {
+    for (int L = 0; !j.err && L <= KBM_LAYER_MAX; ++L) {
         if (L == KBM_LAYER_BOTH) continue;
         for (int x = 0; x < np.n && !j.err; ++x) {
             const KbmAction *a = &np.a[x];
@@ -404,6 +410,14 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
         return -1;
     }
     kbm_profile_clamp(&np);
+    if (!strcmp(np.id, "gta6")) {
+        /* v22: a custom GTA profile is still forced on load; pedal ramp
+         * defaults to 160/110 when the file does not set it (an explicit
+         * 0 = instant is honoured). */
+        kbm_profile_force_gta6_aim(&np);
+        if (!saw_pedal_accel) np.pedal_accel_ms = 160;
+        if (!saw_pedal_brake) np.pedal_brake_ms = 110;
+    }
     if (!strcmp(np.id, "gta6")) {
         char rmsg[192];
         int nr = kbm_profile_repair_gta6(&np, rmsg, sizeof(rmsg));
@@ -459,8 +473,8 @@ int kbm_profile_export(const KbmConfig *c, const KbmProfile *p, char *buf, size_
     }
     kbm_json_raw(&j, "]");
     kbm_json_fmt(&j, ",\n  \"mouse\": \"%s\",\n  \"sens\": %d,\n  \"raw_sens\": %d,\n  \"raw_cm360_x10\": %d,\n  \"shift_mode\": %d,\n  \"analog_sat_cps\": %d,\n  \"mouse_dpi\": %d,\n  \"yratio\": %d,\n  \"smooth_ms\": %d,\n  \"deadzone\": %d,\n"
-                 "  \"curve\": %d,\n  \"anti_jitter\": %d,\n  \"y_stabilize\": %d,\n  \"mouse_bias_x_milli\": %d,\n  \"mouse_bias_y_milli\": %d,\n  \"mouse_noise_milli\": %d,\n  \"invert_y\": %d,\n  \"ads_pct\": %d,\n  \"no_auto_move\": true",
-                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct);
+                 "  \"curve\": %d,\n  \"anti_jitter\": %d,\n  \"y_stabilize\": %d,\n  \"mouse_bias_x_milli\": %d,\n  \"mouse_bias_y_milli\": %d,\n  \"mouse_noise_milli\": %d,\n  \"invert_y\": %d,\n  \"ads_pct\": %d,\n  \"pedal_accel_ms\": %d,\n  \"pedal_brake_ms\": %d,\n  \"no_auto_move\": true",
+                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
     if (p->notes && *p->notes) { kbm_json_raw(&j, ",\n  \"notes\": "); kbm_json_str(&j, p->notes); }
     if ((p->tips && *p->tips) || (p->tips_en && *p->tips_en)) {
         kbm_json_raw(&j, ",\n  \"tips\": {\"es\": "); kbm_json_str(&j, p->tips);
@@ -474,7 +488,7 @@ int kbm_profile_export(const KbmConfig *c, const KbmProfile *p, char *buf, size_
         kbm_json_raw(&j, a ? ",\n    {\"id\": " : "\n    {\"id\": "); kbm_json_str(&j, x->id);
         kbm_json_raw(&j, ", \"label\": "); kbm_json_str(&j, x->label);
         kbm_json_raw(&j, ", \"label_en\": "); kbm_json_str(&j, x->label_en);
-        kbm_json_raw(&j, ", \"ps5\": "); kbm_json_str(&j, kbm_out_describe(x->out, d, sizeof(d)));
+        kbm_json_raw(&j, ", \"ps5\": "); kbm_json_str(&j, x->out ? kbm_out_describe(x->out, d, sizeof(d)) : "NONE");
         kbm_json_raw(&j, ", \"pc\": [");
         kbm_json_str(&j, x->key[0] ? kbm_key_name(x->key[0]) : "");
         kbm_json_raw(&j, ", ");

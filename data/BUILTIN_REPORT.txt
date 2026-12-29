@@ -20,7 +20,7 @@ concepts with game profile=94 with template=283 native=34
   god_of_war_2018          conf=3 actions=21 matched=1  ['God of War']
   god_of_war_ragnarok      conf=2 actions=22 matched=2  ['God of War Ragnarök', 'God of War Ragnarök']
   gta5                     conf=2 actions=64 matched=2  ['Grand Theft Auto V', 'Grand Theft Auto V']
-  gta6                     conf=2 actions=108 matched=1  ['Grand Theft Auto VI']
+  gta6                     conf=2 actions=127 matched=1  ['Grand Theft Auto VI']
   gta_trilogy_classic      conf=2 actions=49 matched=0  []
   gta_trilogy_de           conf=2 actions=49 matched=8  ['Grand Theft Auto: San Andreas – The Definitive Edition', 'Grand Theft Auto III – The Definitive Edition', 'Grand Theft Auto: Vice City – The Definitive Edition']
   helldivers2              conf=2 actions=30 matched=1  ['HELLDIVERS 2']

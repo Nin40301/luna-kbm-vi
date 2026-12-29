@@ -1,0 +1,3 @@
+custom profiles loaded: 0
+host_server listening on 18099
+../../../src/kbm_api.c:479:50: runtime error: shift exponent -1 is negative

@@ -199,6 +199,53 @@ static void run_v06(Sink *s, KbmUsbFs *u) {
     kbm_usbfs_teardown(u);
 }
 
+
+/* v22: the endpoint must be re-armed BEFORE on_report runs (the callback
+ * takes locks and does kernel_copyin; the next report must not wait for
+ * it), and the callback must receive a private copy, not the DMA buffer
+ * the re-armed transfer will overwrite. */
+typedef struct {
+    KbmUsbFs *u;
+    int calls;
+    int pending_at_callback;
+    int delivered_dx_after_mutation;
+} RearmProbe;
+static int rearm_report(void *user, int kind, const uint8_t *b, uint32_t n,
+                        uint64_t t_ns, const KbmReportMeta *meta) {
+    (void)kind; (void)n; (void)t_ns;
+    RearmProbe *r = user;
+    ++r->calls;
+    r->pending_at_callback = K.ep[meta->idx].pending;
+    /* Simulate the next transfer landing in the endpoint buffer while the
+     * callback is still processing: the delivered copy must not change. */
+    r->u->ep[meta->idx].buffer[1] = 0x7f;
+    r->delivered_dx_after_mutation = (int8_t)b[1];
+    return 1;
+}
+static void test_rearm_before_callback(void) {
+    k_reset();
+    static KbmUsbFs u;
+    RearmProbe r = { &u, 0, -1, 0 };
+    assert(kbm_usbfs_init(&u, 0, fake_ioctl, rearm_report, &r) == 0);
+    assert(kbm_usbfs_open_ep(&u, 0, 0x82, KBM_KIND_MOUSE) == 0);
+    assert(kbm_usbfs_arm(&u, 0) == 1);
+    const uint8_t m[4] = {0, 5, (uint8_t)-3, 0};
+    dev_push(0, m, 4);
+    k_tick();
+    assert(kbm_usbfs_service(&u, 1000000ull, 1) >= 0);
+    assert(r.calls == 1);
+    assert(r.pending_at_callback == 1);       /* already re-armed */
+    assert(r.delivered_dx_after_mutation == 5); /* private copy */
+    /* A second report queued during the callback is not lost. */
+    const uint8_t m2[4] = {0, 7, 1, 0};
+    dev_push(0, m2, 4);
+    k_tick();
+    assert(kbm_usbfs_service(&u, 2000000ull, 1) >= 0);
+    assert(r.calls == 2 && r.delivered_dx_after_mutation == 7);
+    assert(u.max_batch >= 1);
+    kbm_usbfs_teardown(&u);
+}
+
 int main(void) {
     Sink a, b; static KbmUsbFs u;
     run_legacy(&a);
@@ -223,12 +270,23 @@ int main(void) {
     /* the v0.5 logic must show the defect in the same model */
     assert(a.mouse_reports < sent / 2 || a.kb_phantom_release > 0 || a.w_held_ok < a.w_samples);
 
-    /* percentile helper */
+    test_rearm_before_callback();
+
+    /* percentile helper (peek must not consume) */
+    {
+        KbmSamples pk = {0}; uint32_t n2,p502,p952,p992,mx2;
+        for (uint32_t i = 1; i <= 100; ++i) kbm_samples_add(&pk, i * 10);
+        kbm_samples_peek(&pk, &n2, &p502, &p952, &p992, &mx2);
+        assert(n2 == 100 && p502 == 500 && p952 == 950 && mx2 == 1000);
+        assert(pk.n == 100);
+        kbm_samples_take(&pk, &n2, &p502, &p952, &p992, &mx2);
+        assert(n2 == 100 && pk.n == 0);
+    }
     KbmSamples sm = {0}; uint32_t n,p50,p95,p99,mx;
     for (uint32_t i = 1; i <= 100; ++i) kbm_samples_add(&sm, i);
     kbm_samples_take(&sm, &n, &p50, &p95, &p99, &mx);
     assert(n == 100 && p50 == 50 && p95 == 95 && p99 == 99 && mx == 100 && sm.n == 0);
 
-    puts("PASS: USB_FS completion routing (fake FreeBSD ugen model), v0.5 defect reproduced, percentiles");
+    puts("PASS: USB_FS completion routing (fake FreeBSD ugen model), v0.5 defect reproduced, percentiles, re-arm before callback");
     return 0;
 }

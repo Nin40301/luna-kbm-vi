@@ -62,7 +62,14 @@ static int fake_autostart(void *u, int on, char *msg, size_t n) {
 }
 
 static void fake_pointer(void *u, int on) { (void)u; rt.pointer_mode = on; }
-static void fake_layer(void *u, int l) { (void)u; rt.layer = l; }
+static void fake_layer(void *u, int l) {
+    (void)u; rt.layer = l;
+    snprintf(rt.layer_name, sizeof(rt.layer_name), "%s",
+             l == 1 ? "car" : l == 5 ? "moto" : l == 3 ? "bike" :
+             l == 4 ? "air" : l == 6 ? "passenger" : "foot");
+    rt.manual_layer = l != 0;
+    rt.gta6_vehicle = l != 0 ? 1 : 0;
+}
 static void fake_stick(void *u, int on) { (void)u; rt.stick_mode = on; }
 static void fake_pause(void *u, int on) { (void)u; rt.paused = on; }
 static int retakes = 0;
@@ -94,6 +101,27 @@ static void fake_sync_locked(void) {
     fake_test.paused = rt.paused;
     fake_test.physical_known = 1; fake_test.physical_seen = 1;
     fake_test.launch_auto_enabled = 1;
+    /* v22 deterministic HID/cave diagnostics for /api/test_state tests */
+    fake_test.hid.present = 1;
+    fake_test.hid.vid = 0x046d; fake_test.hid.pid = 0xc534;
+    fake_test.hid.protocol = 1;
+    snprintf(fake_test.hid.protocol_name, sizeof(fake_test.hid.protocol_name), "report");
+    fake_test.hid.bits_x = fake_test.hid.bits_y = fake_test.hid.xy_bits = 16;
+    fake_test.hid.b_interval = fake_test.hid.b_interval_ms = 1;
+    fake_test.hid.max_packet = 8; fake_test.hid.req_len = 8;
+    fake_test.hid.max_abs_dx = 500; fake_test.hid.max_abs_dy = 320;
+    fake_test.hid.clip_127_hits = 0;
+    fake_test.hid.polling_hz = 1000;
+    fake_test.hid.gap_us_p50 = 1000; fake_test.hid.gap_us_p95 = 1100;
+    fake_test.hid.gap_us_max = 2000; fake_test.hid.max_batch = 2;
+    fake_test.hid.reports = 12345;
+    fake_test.hid.fallback_reason[0] = 0;
+    fake_test.cave.frame_hits = 424242;
+    fake_test.cave.frame_hits_rate_hz_x10 = 600;
+    fake_test.cave.camtime_ms = 987654;
+    fake_test.cave.camtime_valid = 1;
+    fake_test.cave.cave_last_time_ms = 987600;
+    fake_test.cave.hook_live = 1;
     kbm_test_evaluate(&fake_test);
 }
 static int fake_launch_locked(int explicit_retry, char *msg, size_t n) {
@@ -190,6 +218,7 @@ int main(int argc, char **argv) {
     changed(NULL); changes = 0;
     rt.autostart_avail = 1; rt.etahen = 1;
     snprintf(rt.gta6, sizeof(rt.gta6), "off"); rt.gta6_vehicle = -1;
+    snprintf(rt.layer_name, sizeof(rt.layer_name), "foot");
     rt.firmware_major = 14; rt.firmware_minor = 23;
     if (getenv("KBM_FAKE_GTA_VERSION"))
         snprintf(rt.gta_version, sizeof(rt.gta_version), "%s", getenv("KBM_FAKE_GTA_VERSION"));
@@ -202,6 +231,7 @@ int main(int argc, char **argv) {
     }
     if (getenv("KBM_FAKE_GTA6")) {   /* GTA VI in a car with 1:1 aim (run with title PPSA38500) */
         snprintf(rt.gta6, sizeof(rt.gta6), "active"); rt.gta6_vehicle = 1; rt.gta6_class = 0x0a2df1d8; rt.layer = 1;
+        snprintf(rt.layer_name, sizeof(rt.layer_name), "car"); rt.raw_active = 1;
     }
     if (getenv("KBM_FAKE_STANDBY")) {   /* started by the GTAVI 60 FPS Patch bundle: F12 toggle, no virtual pad yet */
         snprintf(rt.status, sizeof(rt.status), "standby"); rt.vda = 0; rt.f12_toggle = 1;

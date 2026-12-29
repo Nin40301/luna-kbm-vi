@@ -36,7 +36,8 @@
 #define KBM_OUT_LS_LEFT  (1ull << 34)
 #define KBM_OUT_LS_RIGHT (1ull << 35)
 /* On key press: on foot <-> car (MODE_TOGGLE), or next mode in the cycle
- * on foot -> car -> bike -> aircraft (MODE_CYCLE, skips modes the profile lacks). */
+ * foot -> car -> moto -> passenger -> bicycle -> aircraft -> foot
+ * (MODE_CYCLE, skips modes the profile lacks). */
 #define KBM_OUT_MODE_TOGGLE (1ull << 36)
 #define KBM_OUT_MODE_CYCLE  (1ull << 37)
 /* v16 timed macros (engine sequences, not DualSense buttons): weapon-wheel
@@ -74,8 +75,11 @@
 #define KBM_LAYER_FOOT    0
 #define KBM_LAYER_VEHICLE 1   /* car (and anything driven like one) */
 #define KBM_LAYER_BOTH    2   /* action layer only: applies in every mode */
-#define KBM_LAYER_BIKE    3   /* bicycles */
+#define KBM_LAYER_BIKE    3   /* bicycles (PT-BR: bicicleta; never "moto") */
 #define KBM_LAYER_AIR     4   /* planes and helicopters */
+#define KBM_LAYER_MOTO    5   /* v22 motorbike: vehicle base + lean (Shift/Ctrl) */
+#define KBM_LAYER_PASSENGER 6 /* v22 passenger: WASD never R2/L2, LMB=R1 drive-by */
+#define KBM_LAYER_MAX     KBM_LAYER_PASSENGER
 #define KBM_LAYER_BIT(l)  (1u << (l))
 
 #define KBM_MOUSE_RING 64
@@ -89,6 +93,8 @@ typedef struct {
     uint64_t out[256];   /* input code -> output mask (on foot / only layer) */
     uint64_t out_veh[256]; /* same, car layer (used when has_layers) */
     uint64_t out_bike[256], out_air[256];
+    uint64_t out_moto[256];      /* v22: vehicle table overridden by moto actions */
+    uint64_t out_passenger[256]; /* v22: both table overridden by passenger actions */
     int has_layers;      /* profile defines vehicle actions */
     unsigned layers;     /* KBM_LAYER_BIT() of the vehicle modes it defines */
     int mouse_dpad; int ads_scroll_zoom; int end_manual_only; /* GTA VI v21: END manual, F/B never switch */      /* menus: mouse movement -> D-pad steps (pointer_sens = speed), no camera */
@@ -110,6 +116,8 @@ typedef struct {
     int y_stabilize;     /* 0..100 tiny-Y reduction while X dominates */
     int mouse_bias_x_milli, mouse_bias_y_milli;
     int mouse_noise_milli;
+    int pedal_accel_ms;  /* v22 GTA: W -> R2 ramp 75->255 in this many ms; 0 = instant */
+    int pedal_brake_ms;  /* v22 GTA: S -> L2 ramp 90->255 in this many ms; 0 = instant */
 } KbmMapping;
 
 typedef struct {
@@ -162,7 +170,8 @@ typedef struct {
     uint8_t macro_code;      /* key that started a hold macro (hold follows it) */
     int pending_kind, pending_slot; uint32_t pending_button; uint8_t pending_code;
     int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_start_ns; int run_active; /* notches / shift state */
-    int trig_l2_milli, trig_r2_milli; uint64_t trig_last_ns; /* v22 vehicle trigger ramp */
+    int trig_l2_milli, trig_r2_milli; uint64_t trig_last_ns; /* v22 pedal ramp state */
+    uint64_t trig_l2_start_ns, trig_r2_start_ns; /* 0 = pedal not held (ramp layers) */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);

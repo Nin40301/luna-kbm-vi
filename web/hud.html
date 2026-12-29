@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUNA KBM VI — HUD de teclas (v22)</title>
+<!--
+  LUNA KBM VI v22 — /hud (Parte C)
+  Legenda dinâmica de segunda tela / PiP ("Fixar ao lado"). NÃO é overlay
+  nativo dentro do jogo e NÃO substitui o prompt do GTA: isso segue sem
+  prova no FW 14.23 (ver diagnostico-v22/). Ícones SVG próprios,
+  clean-room, desenhados neste arquivo — nenhum asset Rockstar/Kenney,
+  nenhum CDN, nenhuma fonte externa.
+  Contrato consumido: GET /api/hud_state (agente http/api). Campos aceitos
+  de forma tolerante estão documentados em docs/hud-v22.md.
+-->
+<style>
+:root{color-scheme:dark;--bg:#0d0618;--panel:#1b102e;--panel2:#281743;--text:#fff7fb;--muted:#e6d5f5;--line:#8b5cf6;--accent:#a855f7;--accent2:#ec4899;--ok:#4ade80;--warn-bg:#3a2403;--warn:#fde68a;--bad:#fca5a5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-height:100vh}
+main{max-width:1600px;margin:0 auto;padding:20px clamp(12px,3vw,40px) 28px}
+:focus-visible{outline:4px solid var(--accent2);outline-offset:3px;border-radius:8px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;justify-content:space-between}
+h1{font-size:clamp(26px,3.4vw,48px);margin:0;line-height:1.1}
+#layerTitle{font-size:clamp(34px,5vw,72px);font-weight:900;line-height:1.05;margin:10px 0 4px}
+#statusLine{font-size:clamp(17px,2vw,24px);color:var(--muted);margin:0}
+#statusLine .dot{display:inline-block;width:.72em;height:.72em;border-radius:50%;background:var(--ok);margin-right:.4em;vertical-align:baseline}
+#statusLine.offline .dot{background:var(--bad)}
+#manualWarn{position:sticky;top:0;z-index:10;margin:14px 0;padding:14px 18px;border:3px solid var(--warn);border-radius:14px;background:var(--warn-bg);color:var(--warn);font-size:clamp(19px,2.4vw,30px);font-weight:850}
+#manualWarn[hidden]{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:16px}
+.card{display:flex;align-items:center;gap:14px;background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:14px 16px;min-height:92px}
+.card .lbl{font-size:clamp(20px,2.2vw,30px);font-weight:800;line-height:1.15}
+.card .sub{display:block;font-size:clamp(15px,1.6vw,20px);font-weight:600;color:var(--muted);margin-top:3px}
+.card svg{flex:0 0 auto}
+section.panel{margin-top:20px;background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:16px 20px}
+section.panel h2{font-size:clamp(22px,2.6vw,34px);margin:0 0 10px}
+details summary{cursor:pointer;font-size:clamp(20px,2.4vw,30px);font-weight:850;padding:6px 0}
+.check{list-style:none;margin:10px 0 4px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px 22px;font-size:clamp(18px,2vw,25px)}
+.check li{background:var(--panel2);border-radius:12px;padding:10px 14px}
+.check b{color:var(--warn)}
+.note{font-size:clamp(16px,1.9vw,22px);color:var(--muted);line-height:1.45}
+footer{margin-top:20px;font-size:clamp(15px,1.8vw,20px);color:var(--muted)}
+a{color:#f9a8d4;font-weight:800}
+@media(max-width:560px){ /* PiP / faixa lateral estreita */
+  main{padding:12px 10px 20px}
+  .grid{grid-template-columns:1fr 1fr;gap:9px}
+  .card{min-height:74px;padding:10px;gap:9px}
+  .card svg{width:52px;height:auto}
+  .check{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(forced-colors:active){.card,section.panel,#manualWarn{border:2px solid CanvasText}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>LUNA KBM VI — teclas agora</h1>
+  <p id="statusLine" role="status"><span class="dot" aria-hidden="true"></span><span id="statusText">Conectando à LUNA…</span></p>
+</header>
+
+<div id="manualWarn" role="alert" hidden>⚠ MODO MANUAL (END) ATIVO — confira se a camada bate com o veículo. END volta/cicla; menu PS, desconexão ou detecção automática voltam para a pé.</div>
+
+<p id="aimBanner" role="status" style="font-size:clamp(22px,3vw,38px);font-weight:900;margin:14px 0 2px;padding:12px 16px;border:3px solid var(--line);border-radius:14px;background:var(--panel)">Mira 1:1 INATIVA — aguardando</p>
+<p class="note" id="dpiLine">DPI informado: — · mira 25,0 cm/360 nesse DPI. Se mudar o DPI no mouse, atualize nos ajustes.</p>
+<p id="layerTitle" aria-live="polite">A pé</p>
+<p class="note" id="layerHint">Legenda da camada atual. Se o prompt do jogo mostrar botão do controle, use a tecla daqui.</p>
+
+<div class="grid" id="cards" aria-label="Teclas do contexto atual"></div>
+
+<section class="panel" aria-labelledby="checkTitle">
+  <details id="gameCheck">
+    <summary id="checkTitle">Ajustes dentro do GTA VI (uma vez)</summary>
+    <ul class="check">
+      <li>Targeting Mode = <b>Free Aim</b></li>
+      <li>Aim Assist Strength = <b>0</b></li>
+      <li>Shooting Assist = <b>Off</b></li>
+      <li>Drive-By Assist = <b>Off</b></li>
+      <li>Aim Response Curve = <b>Linear</b> (nunca Agressiva)</li>
+      <li>Look/Aim Acceleration: Mira 1:1 ATIVA = <b>0</b> · INATIVA (analógico) = <b>máximo</b></li>
+      <li>Sensibilidade visão/mira H/V: ATIVA = <b>não usa</b> (25 cm/360) · INATIVA = <b>máxima</b></li>
+      <li>Right Stick Deadzone = <b>mínimo</b> (sem drift)</li>
+      <li>Motion Blur = <b>0</b></li>
+      <li>Camera Shake = <b>Off</b></li>
+    </ul>
+    <p class="note">Sem editar save: é só no menu do jogo. Curva Agressiva + aceleração 0 + sensibilidade média fazem o analógico quase parar no meio e girar na borda quando a Mira 1:1 cai — confira o banner acima antes de mexer. Para não trocar ajuste toda hora: Linear + aceleração máxima + sensibilidade máxima servem ao fallback e a Mira 1:1 ignora esses três.</p>
+  </details>
+</section>
+
+<footer>
+  <p>Segunda tela / PiP: esta página lê <code>/api/hud_state</code> na rede local. Não é ícone nativo dentro do jogo (isso ainda não foi provado no 14.23 — ver diagnóstico v22). <a href="/test">Abrir diagnóstico /test</a></p>
+</footer>
+</main>
+<script>
+"use strict";
+/* Poll sequencial sem overlap: só agenda o próximo depois que o atual
+   termina (sucesso, erro ou timeout). Nunca dois fetch ao mesmo tempo. */
+const token = new URLSearchParams(location.search).get("token") || "";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---- ícones SVG próprios (clean-room, desenhados aqui) ---- */
+function keySvg(label){
+  const wide = label.length > 3;
+  const w = wide ? 118 : 76, fs = label.length > 6 ? 19 : label.length > 3 ? 23 : 32;
+  return `<svg width="${w}" height="64" viewBox="0 0 ${w} 64" role="img" aria-label="tecla ${esc(label)}">`
+    + `<rect x="3" y="3" width="${w-6}" height="54" rx="11" fill="#1e293b" stroke="#c4b5fd" stroke-width="3"/>`
+    + `<rect x="3" y="49" width="${w-6}" height="8" rx="4" fill="#475569"/>`
+    + `<text x="${w/2}" y="40" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${fs}" font-weight="800" fill="#ffffff">${esc(label)}</text></svg>`;
+}
+function mouseSvg(side){ /* side: left | right | wheel */
+  const hl = side === "left" ? "#facc15" : "#334155";
+  const hr = side === "right" ? "#facc15" : "#334155";
+  const hw = side === "wheel" ? "#facc15" : "#94a3b8";
+  const name = side === "left" ? "botão esquerdo do mouse" : side === "right" ? "botão direito do mouse" : "rodinha do mouse";
+  return `<svg width="62" height="84" viewBox="0 0 62 84" role="img" aria-label="${name}">`
+    + `<path d="M6 30 Q6 4 31 4 L31 40 L6 40 Z" fill="${hl}" stroke="#c4b5fd" stroke-width="3"/>`
+    + `<path d="M56 30 Q56 4 31 4 L31 40 L56 40 Z" fill="${hr}" stroke="#c4b5fd" stroke-width="3"/>`
+    + `<path d="M6 40 L56 40 L56 56 Q56 80 31 80 Q6 80 6 56 Z" fill="#1e293b" stroke="#c4b5fd" stroke-width="3"/>`
+    + `<rect x="26" y="12" width="10" height="22" rx="5" fill="${hw}" stroke="#0f172a" stroke-width="2"/></svg>`;
+}
+function wasdSvg(){
+  const k = (x,y,t) => `<rect x="${x}" y="${y}" width="34" height="30" rx="7" fill="#1e293b" stroke="#c4b5fd" stroke-width="3"/><text x="${x+17}" y="${y+22}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="19" font-weight="800" fill="#fff">${t}</text>`;
+  return `<svg width="118" height="70" viewBox="0 0 118 70" role="img" aria-label="teclas W A S D">${k(42,2,"W")}${k(4,36,"A")}${k(42,36,"S")}${k(80,36,"D")}</svg>`;
+}
+function iconFor(kind, label){
+  if (kind === "wasd") return wasdSvg();
+  if (kind === "lmb") return mouseSvg("left");
+  if (kind === "rmb") return mouseSvg("right");
+  if (kind === "wheel") return mouseSvg("wheel");
+  return keySvg(label);
+}
+
+/* ---- contextos: [ícone, tecla padrão, ação p/ remap da API, rótulo, sub] ----
+   Legenda de veículo mostra a função (Acelerar/Frear), nunca o gatilho
+   do controle: quem dirige aperta W/S, não o botão de atirar/mirar. */
+const CONTEXTS = {
+  foot: { title:"A pé", hint:"Andar, mirar e interagir. E interage; F entra/sai do veículo.", items:[
+    ["wasd","WASD",null,"Mover","W frente · S trás · A/D lados"],
+    ["key","Shift","sprint","Correr","modo do Shift nos ajustes"],
+    ["key","Espaço","jump","Pular","Enter confirma em menu"],
+    ["key","E","interact","Interagir / pegar",""],
+    ["key","F","vehicle","Entrar / sair do veículo","não troca a camada sozinho"],
+    ["lmb","LMB","fire","Atirar",""],
+    ["rmb","RMB","aim","Mirar","segurar"],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["wheel","Scroll","scroll","Trocar arma","mirando: zoom"],
+    ["key","R","reload","Recarregar",""],
+    ["key","V","melee","Ameaçar / golpe",""],
+    ["key","Ctrl","crouch","Agachar",""],
+    ["key","T","talk","Conversar","segurar"],
+    ["key","Q","cover","Cobertura",""],
+    ["key","C",null,"Olhar atrás","Mouse4 também"],
+    ["key","G",null,"Companheiro/explosivo","segurar"],
+    ["key","1–8",null,"Armas (slots)","scroll troca"],
+    ["key","M","map","Mapa / celular","segurar M = mapa"],
+    ["key","→","dpad_right","D-pad direita","a pé e no mapa (→ ou D = índice)"],
+  ]},
+  car: { title:"Carro", hint:"Dirigindo. W acelera e S freia — sem pensar em gatilho de tiro.", items:[
+    ["key","W","veh_accel","Acelerar",""],
+    ["key","S","veh_brake","Frear / ré",""],
+    ["key","A / D","steer","Direção",""],
+    ["key","Espaço","handbrake","Freio de mão",""],
+    ["key","F","vehicle","Sair do carro",""],
+    ["lmb","LMB","veh_fire","Atirar (drive-by)","RMB sem função no carro"],
+    ["key","Q","veh_weapon","Trocar arma",""],
+    ["key","E","horn","Buzina",""],
+    ["key","H","lights","Faróis","segurar: abaixar"],
+    ["key",", .","radio","Rádio","anterior / seguinte"],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","T","talk","Conversar","segurar"],
+    ["key","C",null,"Olhar atrás",""],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  moto: { title:"Moto", hint:"Moto é veículo motorizado — não é a camada da bicicleta.", items:[
+    ["key","W","veh_accel","Acelerar",""],
+    ["key","S","veh_brake","Frear / ré",""],
+    ["key","A / D","steer","Direção",""],
+    ["key","Shift","moto_lean_fwd","Inclinar p/ frente","empinar/abaixar: conferir"],
+    ["key","Ctrl","moto_lean_back","Inclinar p/ trás","luz/abaixar: conferir"],
+    ["key","Espaço","handbrake","Freio de mão",""],
+    ["key","F","vehicle","Descer da moto",""],
+    ["lmb","LMB","veh_fire","Atirar (drive-by)","RMB sem função na moto"],
+    ["key","Q","veh_weapon","Trocar arma","herdado do carro"],
+    ["key","E","horn","Buzina","herdado do carro"],
+    ["key","H","lights","Faróis","herdado do carro"],
+    ["key",", .","radio","Rádio","herdado do carro"],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  bike: { title:"Bicicleta", hint:"Bicicleta é pedal — camada separada da moto.", items:[
+    ["key","W","bike_pedal","Pedalar",""],
+    ["key","S","bike_brake","Frear",""],
+    ["key","A / D","steer","Direção",""],
+    ["key","Shift","bike_sprint","Pedalar forte","sprint: conferir no console"],
+    ["key","Espaço","bike_jump","Saltar (bunnyhop)","conferir no console"],
+    ["lmb","LMB","veh_fire","Atirar",""],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","E","horn","Campainha",""],
+    ["key","F","vehicle","Descer da bicicleta",""],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  air: { title:"Avião / helicóptero", hint:"No ar: W/S sobem e descem (ou aceleram/freiam), A/D guinam.", items:[
+    ["key","W","air_throttle","Acelerar / subir",""],
+    ["key","S","air_brake","Frear / descer",""],
+    ["key","A / D","air_yaw","Guinada","leme"],
+    ["key","Setas","air_pitch","Inclinar (pitch/roll)","conferir no console"],
+    ["key","F","vehicle","Sair da aeronave",""],
+    ["lmb","LMB","veh_fire","Atirar","se a aeronave tiver arma"],
+    ["key","G",null,"Trem de pouso","Shift também"],
+    ["key","E",null,"Interagir/contramedidas",""],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  passenger: { title:"Passageiro", hint:"Passageiro não dirige: W/S não aceleram nem atiram. Quem atira é o mouse.", items:[
+    ["lmb","LMB","fire","Atirar","RMB sem função como passageiro"],
+    ["key","W / S",null,"Sem função","não acelera, não atira, não mira"],
+    ["key","Ctrl","duck","Abaixar",""],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","R","reload","Recarregar",""],
+    ["key","Q","veh_weapon","Trocar arma",""],
+    ["key","F","vehicle","Sair do veículo",""],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  ps_menu: { title:"Menu PS", hint:"Menu do sistema: navegar e confirmar. Ao voltar, nada fica preso.", items:[
+    ["wasd","WASD",null,"Navegar","setas também"],
+    ["key","→","dpad_right","Direita",""],
+    ["key","Enter","confirm","Confirmar",""],
+    ["key","Esc","back","Voltar","Backspace também"],
+  ]},
+  menu: { title:"Mapa / menu do jogo", hint:"No mapa: → ou D abre o índice (D-pad direita de verdade). WASD e setas navegam.", items:[
+    ["key","→ ou D",null,"Abrir índice","D-pad direita"],
+    ["key","← ou A",null,"Voltar no índice","D-pad esquerda"],
+    ["wasd","WASD",null,"Navegar","setas também"],
+    ["key","Enter","confirm","Confirmar",""],
+    ["key","Esc","back","Voltar","Backspace também"],
+    ["wheel","Scroll","scroll","Zoom do mapa","não troca arma aqui"],
+  ]},
+  f7: { title:"F7 — modo stick (minigames)", hint:"Mouse vira analógico direito; WASD, o esquerdo. F7 volta.", items:[
+    ["wasd","WASD",null,"Analógico esquerdo",""],
+    ["rmb","Mouse",null,"Analógico direito","mover o mouse"],
+    ["key","Tab","wheel","Botão esquerdo (L1)",""],
+    ["key","Q","cover","Botão direito (R1)",""],
+    ["lmb","LMB","fire","Confirmar / ação",""],
+    ["key","F7",null,"Sair do modo stick",""],
+  ]},
+};
+const LAYER_ALIASES = { vehicle:"car", carro:"car", motorbike:"moto", motorcycle:"moto",
+  bicycle:"bike", bicicleta:"bike", plane:"air", helicopter:"air", heli:"air", aircraft:"air",
+  psmenu:"ps_menu", ps:"ps_menu", overlay:"ps_menu", stick:"f7", stick_mode:"f7" };
+
+function pick(obj, names){
+  if (!obj || typeof obj !== "object") return undefined;
+  for (const n of names) if (obj[n] !== undefined && obj[n] !== null && obj[n] !== "") return obj[n];
+  return undefined;
+}
+function normalizeLayer(raw, state){
+  let v = String(raw ?? "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+  v = LAYER_ALIASES[v] || v;
+  if (CONTEXTS[v]) return v;
+  if (state && (state.stick_mode === 1 || state.stick_mode === true)) return "f7";
+  return "foot"; /* dúvida = a pé, igual à regra da detecção */
+}
+/* Remaps vindos da API quando presentes: objeto ação->tecla ou lista
+   [{action,key|keys}]. Sem remap na API, vale a tecla padrão daqui. */
+function remapMap(state){
+  const src = pick(state, ["remaps","binds","keys","actions","keymap"]);
+  const out = {};
+  if (Array.isArray(src)) {
+    for (const a of src) {
+      if (!a || typeof a !== "object") continue;
+      const act = pick(a, ["action","id","name"]);
+      let key = pick(a, ["key","keys","pc","bind"]);
+      if (Array.isArray(key)) key = key[0];
+      if (act && key) out[String(act)] = String(key);
+    }
+  } else if (src && typeof src === "object") {
+    for (const [k,v] of Object.entries(src)) {
+      const key = Array.isArray(v) ? v[0] : (v && typeof v === "object" ? pick(v,["key","keys","pc"]) : v);
+      if (key) out[k] = String(Array.isArray(key) ? key[0] : key);
+    }
+  }
+  return out;
+}
+const KEY_LABEL = { SPACE:"Espaço", ENTER:"Enter", ESC:"Esc", ESCAPE:"Esc", CTRL:"Ctrl",
+  CONTROL:"Ctrl", SHIFT:"Shift", TAB:"Tab", RIGHT:"→", LEFT:"←", UP:"↑", DOWN:"↓",
+  MOUSE1:"LMB", MOUSE2:"RMB", LMB:"LMB", RMB:"RMB" };
+const keyLabel = k => KEY_LABEL[String(k).toUpperCase()] || String(k);
+
+let lastLayer = "", lastSig = "";
+function render(state){
+  const root = (state && (state.hud || state.input || state.runtime)) || state || {};
+  const layer = normalizeLayer(pick(root, ["layer","layer_name","context","mode"]) ?? pick(state, ["layer","layer_name","context"]), root);
+  const manual = !!(pick(root, ["manual_layer","manual","manual_mode"]) ?? pick(state, ["manual_layer","manual"]));
+  const remaps = remapMap(state && state.remaps !== undefined || state && state.binds !== undefined ? state : root);
+  const ctx = CONTEXTS[layer];
+  const aimLabel = pick(root, ["aim_label"]) ?? pick(state, ["aim_label"]) ?? "";
+  const aimReason = pick(root, ["aim_reason"]) ?? pick(state, ["aim_reason"]) ?? "";
+  const dpi = pick(root, ["dpi_informed","mouse_dpi"]) ?? pick(state, ["dpi_informed","mouse_dpi"]) ?? "";
+  if (aimLabel) {
+    $("aimBanner").textContent = aimLabel;
+    $("aimBanner").style.borderColor = aimReason === "ativa" ? "var(--ok)" : "var(--warn)";
+  }
+  if (dpi) $("dpiLine").textContent = "DPI informado: " + dpi + " · mira 25,0 cm/360 nesse DPI. Se mudar o DPI no mouse, atualize nos ajustes (o DPI informado fica salvo).";
+  const sig = layer + "|" + manual + "|" + aimReason + "|" + dpi + "|" + JSON.stringify(remaps);
+  $("manualWarn").hidden = !manual;
+  if (sig === lastSig) return;
+  lastSig = sig;
+  if (layer !== lastLayer) { lastLayer = layer; $("layerTitle").textContent = ctx.title; }
+  $("layerHint").textContent = ctx.hint + (manual ? " Camada manual (END)." : "");
+  $("cards").innerHTML = ctx.items.map(([kind, def, action, label, sub]) => {
+    const key = action && remaps[action] ? keyLabel(remaps[action]) : def;
+    const remapped = action && remaps[action] && key !== def;
+    return `<div class="card">${iconFor(kind, key)}<div><span class="lbl">${esc(label)}</span>`
+      + `<span class="sub">${esc(key)}${remapped ? " (remapeado)" : ""}${sub ? " · " + esc(sub) : ""}</span></div></div>`;
+  }).join("");
+}
+function setStatus(ok, text){
+  $("statusLine").classList.toggle("offline", !ok);
+  $("statusText").textContent = text;
+}
+let pollTimer = null;
+async function pollOnce(){
+  const ctrl = ("AbortController" in window) ? new AbortController() : null;
+  const killer = ctrl ? setTimeout(() => ctrl.abort(), 1800) : null;
+  try {
+    const url = "/api/hud_state" + (token ? "?token=" + encodeURIComponent(token) : "");
+    const r = await fetch(url, { cache:"no-store", signal: ctrl ? ctrl.signal : undefined });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    if (j && j.ok === false) throw new Error(j.error || "sem estado");
+    render(j);
+    setStatus(true, "Ao vivo · " + new Date().toLocaleTimeString("pt-BR"));
+  } catch (e) {
+    /* Falha visível, sem inventar contexto: mantém a última legenda. */
+    setStatus(false, "Sem conexão com a LUNA — mostrando a última legenda. Confira o IP/porta 8099.");
+  } finally {
+    if (killer) clearTimeout(killer);
+    pollTimer = setTimeout(pollOnce, 250); /* sequencial: agenda só no fim */
+  }
+}
+render({ layer:"foot" });
+pollOnce();
+</script>
+</body>
+</html>
