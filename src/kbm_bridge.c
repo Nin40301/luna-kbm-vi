@@ -1016,6 +1016,13 @@ static void api_activate(void *u) {   /* web UI: same as F12 in standby / F8 */
 }
 #define KBM_GEARSCAN_FILE KBM_CFG_DIR "/gearscan.bin"
 static int api_gearscan(void *u, int action, char *msg, size_t n) { (void)u; return gta6_gearscan(action, KBM_GEARSCAN_FILE, msg, n); }
+static int api_exf_command(void *u, const char *action, const char *scene,
+                           unsigned boot_id, char *msg, size_t n) {
+    (void)u; return gta6_exf_command(action, scene, boot_id, msg, n);
+}
+static int api_exf_json(void *u, int full, char *buf, size_t n) {
+    (void)u; return gta6_exf_json(full, buf, n);
+}
 static void mouse_calib_poll_locked(uint64_t now_ns) {
     if (!kbm_luna_mouse_calib_poll(&g_mouse_calib, now_ns)) {
         if (g_mouse_calib.active) {
@@ -4169,6 +4176,8 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
     g_api.mouse_calibrate = api_mouse_calibrate;
     g_api.test_state = api_test_state;
     g_api.test_command = api_test_command;
+    g_api.exf_command = api_exf_command;
+    g_api.exf_json = api_exf_json;
     g_api.test_token = g_test_token;
     /* Single instance: the settings port doubles as a lock. If it is taken,
      * another bridge (e.g. autostarted by etaHEN) already owns the receiver. */

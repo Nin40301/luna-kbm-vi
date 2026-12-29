@@ -131,6 +131,27 @@ try:
     s, pi = api("/api/prompt_icons_toggle?on=0")
     assert pi["v25"]["toggle_on"] == 0 and pi["v25"]["state"] == "off", pi  # kill switch
     assert pi["v25"]["write_allowed"] == 0, pi
+    # v25 pre-console E x F collection layer: honest defaults
+    exf = pi["exf_collect"]
+    assert exf["signal_source"] == "none" and exf["button_only_never_decides"] == 1, exf
+    assert exf["wizard_scenes"] == ["N", "E", "F", "V", "M"], exf
+    assert exf["coverage"]["target_e"] == 20 and exf["coverage"]["met"] == 0, exf
+    assert exf["text_prot"] == "unknown" and exf["signature"] == "refused_not_collected", exf
+    assert exf["would_show"] == "show_keep" and exf["renderer_ready"] == 0, exf
+    s, pi2 = api("/api/exf_collect_state")
+    assert s == 200 and pi2["exf_collect"]["collect_only"] == 1, pi2
+    # v25 scanner backend: status/export token-gated, capture host-refused
+    s, ex = api("/api/exf_scan?action=status")
+    assert s == 200 and ex["backend"] == "ps5_guarded_scanner", ex
+    assert ex["wizard"]["scene"] == "N" and ex["coverage"]["target_e"] == 20, ex
+    assert ex["renderer_ready"] == 0 and ex["collect_only"] == 1, ex
+    s, ex = api("/api/exf_export")
+    assert s == 200 and ex["export"] == "hashes_and_candidates_only_no_dump", ex
+    assert ex["candidates"] == [], ex
+    s, ex = api("/api/exf_scan?action=capture&scene=N&boot=1")
+    assert ex["ok"] is False, ex  # host: capture only on the PS5
+    s, ex = api("/api/exf_scan?action=reset")
+    assert s == 200 and ex["captures_accepted"] == 0, ex
 
     # v22 /hud page + /api/hud_state context legend
     s, h, body = get("/hud")

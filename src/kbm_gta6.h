@@ -90,3 +90,15 @@ int  gta6_gearscan(int action, const char *path, char *msg, size_t n);
 void gta6_note_input(int r2, int l2, int lx, int wheel_gear);
 /* Undo the hook (if the game is still alive) before the payload exits. */
 void gta6_shutdown(void);
+
+/* v25 E x F scanner backend (read-only). Captures one labelled scene
+ * (N/E/F/V/M) in a worker thread: vmmap classification by page-table
+ * walk + kernel_get_vmem_protection (XO/DEVICE excluded, never DMAP-
+ * read), then the guarded reader over the same CR3/DMAP primitives
+ * as the camera hook, identity revalidated per 64 KiB chunk. Only
+ * page hashes/candidates are kept; nothing is written to the game.
+ * action: "capture" (scene letter, boot_id), "cancel", "reset",
+ * "status". Returns 0 ok / -1 + msg. JSON via gta6_exf_json. */
+int gta6_exf_command(const char *action, const char *scene,
+                     unsigned boot_id, char *msg, size_t n);
+int gta6_exf_json(int full_export, char *buf, size_t n);

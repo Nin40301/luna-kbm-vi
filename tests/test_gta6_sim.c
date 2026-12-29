@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "../src/kbm_gta6.c"
 
 /* ------------------------------------------------------------- fake kernel */
@@ -39,6 +40,14 @@ int sysctl(const int *name, unsigned nl, void *old, size_t *len, const void *nw,
     k->ki_structsize = sizeof(*k); k->ki_pid = live_pid; strcpy(k->ki_comm, "eboot.bin");
     *len = sizeof(*k);
     return 0;
+}
+static uint64_t fake_text_lo, fake_text_hi;
+int kernel_get_vmem_protection(pid_t pid, intptr_t addr, size_t len) {
+    (void)len;
+    if (pid != live_pid) return -1;
+    uint64_t a = (uint64_t)addr;
+    if (a >= fake_text_lo && a < fake_text_hi) return 4; /* XO retail .text */
+    return 3;
 }
 int sceKernelGetAppInfo(pid_t pid, void *info) { (void)pid; memcpy((uint8_t *)info + 0x10, "PPSA38500", 9); return 0; }
 void ghostpad_status_log(const char *fmt, ...) { va_list a; va_start(a, fmt); printf("    log: "); vprintf(fmt, a); va_end(a); }
@@ -246,6 +255,61 @@ int main(void) {
     assert(gta6_set_wanted(1) == 1 && gstate()->enabled == 1);
     gta6_shutdown();
     assert(gstate()->enabled == 0 && !memcmp(map(game_base + HOOK_RVA), jump, HOOK_LEN));
+
+
+    puts("8) v25 scanner backend: vmmap XO excluded, guarded capture, candidates");
+    {
+        live_pid = -1; tick(0, 1, 0);
+        new_process(504, 0xc00000000ull);
+        fake_text_lo = game_base; fake_text_hi = game_base + 0x10000000ull;
+        settle(1);
+        assert(info().state == GTA6_ST_ATTACHED);
+        /* prompt-object page on the heap: value changes per scene */
+        uint64_t prompt_page = 0x400000000ull;
+        char msg[256]; char json[32768];
+        assert(gta6_exf_command("reset", NULL, 1, msg, sizeof msg) == 0);
+        /* Follow the wizard rotation: read requested scene from
+         * status JSON, set prompt page, capture. 24 = 3 rotations. */
+        for (int i = 0; i < 24; i++) {
+            assert(gta6_exf_json(0, json, sizeof json) > 0);
+            const char *wp = strstr(json, "\"wizard\":{\"scene\":\"");
+            assert(wp);
+            char scene[2] = { wp[19], 0 };
+            const char *val = scene[0] == 'E' ? "interact" :
+                              scene[0] == 'F' ? "vehicle" :
+                              scene[0] == 'V' ? "exit" :
+                              scene[0] == 'M' ? "menu" : "none";
+            memset(map(prompt_page), 0, 4096);
+            memcpy(map(prompt_page), val, strlen(val) + 1);
+            assert(gta6_exf_command("capture", scene, i >= 16 ? 2 : 1,
+                                    msg, sizeof msg) == 0);
+            int done = 0;
+            for (int t = 0; t < 500 && !done; t++) {
+                usleep(10000);
+                assert(gta6_exf_json(0, json, sizeof json) > 0);
+                done = strstr(json, "\"running\":0") != NULL;
+            }
+            assert(done);
+        }
+        assert(gta6_exf_json(1, json, sizeof json) > 0);
+        printf("    exf export: %.300s...\n", json);
+        assert(strstr(json, "\"text_prot\":\"xo_no_aob\""));
+        assert(strstr(json, "\"captures_accepted\":24"));
+        assert(strstr(json, "\"candidates_surviving\":") &&
+               !strstr(json, "\"candidates_surviving\":0"));
+        /* prompt page must be among candidates with E/F/N hashes */
+        char needle[64];
+        snprintf(needle, sizeof needle, "\"addr\":\"0x%llx\"",
+                 (unsigned long long)prompt_page);
+        assert(strstr(json, needle));
+        assert(strstr(json, "hashes_and_candidates_only_no_dump"));
+        /* invalid scene + cancel/reset paths */
+        assert(gta6_exf_command("capture", "X", 1, msg, sizeof msg) == -1);
+        assert(gta6_exf_command("cancel", NULL, 1, msg, sizeof msg) == 0);
+        assert(gta6_exf_command("reset", NULL, 1, msg, sizeof msg) == 0);
+        assert(gta6_exf_json(0, json, sizeof json) > 0);
+        assert(strstr(json, "\"captures_accepted\":0"));
+    }
 
     puts("PASS: GTA VI hook simulation (install, raw aim, vehicle class, cave clash, closed game, other version, restart)");
     return 0;

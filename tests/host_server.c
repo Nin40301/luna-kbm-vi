@@ -14,6 +14,7 @@
 #include "../src/kbm_netin.h"
 #include "../src/kbm_keys.h"
 #include "../src/kbm_profiles_io.h"
+#include "../src/kbm_gta6.h"
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static KbmConfig cfg;
@@ -157,6 +158,13 @@ static int fake_test_state(void *u, KbmTestState *state) {
     (void)u; pthread_mutex_lock(&mu); fake_sync_locked(); *state = fake_test;
     pthread_mutex_unlock(&mu); return 0;
 }
+static int fake_exf_command(void *u, const char *a, const char *sc,
+                            unsigned boot, char *m, size_t n) {
+    (void)u; return gta6_exf_command(a, sc, boot, m, n);
+}
+static int fake_exf_json(void *u, int full, char *b, size_t n) {
+    (void)u; return gta6_exf_json(full, b, n);
+}
 static int fake_test_command(void *u, const char *action, const KbmQuery *q, char *msg, size_t n) {
     (void)u; pthread_mutex_lock(&mu);
     int rc = -1;
@@ -259,7 +267,7 @@ int main(int argc, char **argv) {
         kbm_test_mouse_report(&fake_test, lmb, sizeof(lmb), base + 12);
         kbm_test_mouse_report(&fake_test, rmb, sizeof(rmb), base + 13);
     }
-    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token" };
+    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token", fake_exf_command, fake_exf_json };
     if (kbm_http_start(port, &api) != 0) { perror("kbm_http_start"); return 1; }
     {
         KbmNetInCb cb = { NULL, net_on, net_rep, net_conn };

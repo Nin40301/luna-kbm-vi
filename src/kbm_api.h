@@ -131,6 +131,11 @@ typedef struct {
     int  (*test_state)(void *user, KbmTestState *state);
     int  (*test_command)(void *user, const char *action, const KbmQuery *q, char *msg, size_t n);
     const char *test_token;
+    /* v25 E x F scanner: capture/cancel/reset/status + JSON export.
+     * Token-gated by kbm_api_command. lock NOT held. */
+    int  (*exf_command)(void *user, const char *action, const char *scene,
+                        unsigned boot_id, char *msg, size_t n);
+    int  (*exf_json)(void *user, int full_export, char *buf, size_t n);
 } KbmApi;
 
 /* Full state: {"runtime":{...},"config":{...},"keys":[...]}. Takes the lock.

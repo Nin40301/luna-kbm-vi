@@ -15,6 +15,7 @@
  * detection runs. Different game version = nothing is read or written.
  */
 #include "kbm_gta6.h"
+#include "kbm_exf_backend.h"
 #include "kbm_engine.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -259,10 +260,12 @@ static int alive(void) {
     return g_pid > 0 && proc_cr3(g_pid, NULL) == g_cr3;
 }
 
-static uint64_t v2p(uint64_t va, uint64_t *lim) {
-    uint64_t e = g_cr3 & 0x000ffffffffff000ull;
+/* CR3/DMAP primitives with explicit context: the v25 scanner worker
+ * snapshots identity and must not race g_cr3/g_dmap detach. */
+static uint64_t v2p_ctx(uint64_t cr3, uint64_t dmap, uint64_t va, uint64_t *lim) {
+    uint64_t e = cr3 & 0x000ffffffffff000ull;
     for (int sh = 39; sh >= 12; sh -= 9) {
-        e = (uint64_t)kernel_getlong((intptr_t)(g_dmap + e + ((va >> sh) & 0x1ff) * 8));
+        e = (uint64_t)kernel_getlong((intptr_t)(dmap + e + ((va >> sh) & 0x1ff) * 8));
         if (!(e & 1)) return (uint64_t)-1;
         if ((e & 0x80) || sh == 12) {
             e &= (1ull << 52) - (1ull << sh);
@@ -275,18 +278,23 @@ static uint64_t v2p(uint64_t va, uint64_t *lim) {
     return (uint64_t)-1;
 }
 
-static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
+static int phys_rw_ctx(uint64_t cr3, uint64_t dmap, uint64_t va, void *buf, size_t len, int wr) {
     uint8_t *p = buf;
     while (len) {
-        uint64_t lim = 0, pa = v2p(va, &lim);
+        uint64_t lim = 0, pa = v2p_ctx(cr3, dmap, va, &lim);
         if (pa == (uint64_t)-1) return -1;
         size_t c = (size_t)(lim - pa);
         if (c > len) c = len;
-        int r = wr ? kernel_copyin(p, (intptr_t)(g_dmap + pa), c) : kernel_copyout((intptr_t)(g_dmap + pa), p, c);
+        int r = wr ? kernel_copyin(p, (intptr_t)(dmap + pa), c) : kernel_copyout((intptr_t)(dmap + pa), p, c);
         if (r) return -1;
         va += c; p += c; len -= c;
     }
     return 0;
+}
+
+static uint64_t v2p(uint64_t va, uint64_t *lim) { return v2p_ctx(g_cr3, g_dmap, va, lim); }
+static int phys_rw(uint64_t va, void *buf, size_t len, int wr) {
+    return phys_rw_ctx(g_cr3, g_dmap, va, buf, len, wr);
 }
 
 /* State fields: one cached physical address (64 bytes, one page), one kernel call per access. */
@@ -690,6 +698,413 @@ void gta6_feed(int dx, int dy, int sens, int yratio, int ads_pct, int invert_y, 
     gta6_feed_milli(dx * 1000, dy * 1000, sens, yratio, ads_pct, invert_y, l2_held);
 }
 
+/* ------------------------------------------------ v25 E x F scanner backend
+ * Read-only scene capture. vmmap = page-table walk (present user pages,
+ * coalesced) classified by kernel_get_vmem_protection: prot==4 (XO
+ * retail .text) and DEVICE/cache-disabled ranges are excluded and are
+ * NEVER read through DMAP. The reader is the guarded policy from
+ * kbm_exf_collect over phys_rw_ctx (same CR3/DMAP primitives as the
+ * camera hook), identity revalidated per 64 KiB chunk. Only page
+ * hashes are retained. Worker thread; g_lock6 is never held while
+ * scanning, so poll/feed keep running. */
+static KbmExfSession g_exf;
+static int g_exf_init;
+static pthread_mutex_t g_exf_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile int g_exf_cancel;
+static pthread_t g_exf_thread;
+
+typedef struct {
+    KbmExfIdentity id;
+    uint64_t dmap;
+    KbmExfScene scene;
+    uint32_t boot_id;
+    KbmExfVma *vmas;
+    size_t vma_count;
+    KbmExfPageHash *pages;
+    size_t page_count, page_cap;
+    int truncated;
+    unsigned identity_checks;
+} ExfWork;
+
+static void exf_ensure_init_locked(void) {
+    if (!g_exf_init) { kbm_exf_session_init(&g_exf); g_exf_init = 1; }
+}
+
+/* Coalescing page-table walk. Leaf flags: RW=2, PCD=0x10 (device-ish),
+ * NX=1<<63. Ranges are emitted ascending; classification happens after. */
+typedef struct { uint64_t start, end; uint32_t flags; } ExfRange;
+#define EXF_MAX_RANGES 8192u
+#define EXF_MAX_TABLE_READS 4000000u
+
+static int exf_walk(ExfWork *w, ExfRange **out, size_t *out_n) {
+    ExfRange *ranges = calloc(EXF_MAX_RANGES, sizeof *ranges);
+    if (!ranges) return -1;
+    size_t n = 0;
+    uint64_t reads = 0;
+    /* Explicit stack: (table_pa, va_base, shift). User half only. */
+    typedef struct { uint64_t pa, va; int sh; } Frame;
+    Frame stack[1024];
+    int sp = 0;
+    stack[sp++] = (Frame){ w->id.cr3 & 0x000ffffffffff000ull, 0, 39 };
+    while (sp > 0) {
+        Frame f = stack[--sp];
+        for (int i = 0; i < 512; i++) {
+            if (g_exf_cancel || ++reads > EXF_MAX_TABLE_READS) {
+                free(ranges);
+                return -1;
+            }
+            uint64_t va = f.va | ((uint64_t)i << f.sh);
+            if (f.sh == 39 && i >= 256) break; /* kernel half: never */
+            uint64_t e = (uint64_t)kernel_getlong(
+                (intptr_t)(w->dmap + f.pa + (uint64_t)i * 8));
+            if (!(e & 1)) continue;            /* not present */
+            if (f.sh > 12 && !(e & 0x80)) {    /* table */
+                if (sp >= (int)(sizeof stack / sizeof stack[0])) {
+                    free(ranges);
+                    return -1;
+                }
+                stack[sp++] = (Frame){ e & 0x000ffffffffff000ull, va,
+                                       f.sh - 9 };
+                continue;
+            }
+            uint64_t len = 1ull << f.sh;
+            uint32_t flags = (e & 2) ? KBM_EXF_PROT_WRITE : 0;
+            if (!(e & (1ull << 63))) flags |= KBM_EXF_PROT_EXEC;
+            if (e & 0x10) flags |= 0x100;      /* PCD: device-ish */
+            if (n && ranges[n - 1].end == va &&
+                ranges[n - 1].flags == flags) {
+                ranges[n - 1].end = va + len;
+            } else {
+                if (n >= EXF_MAX_RANGES) { free(ranges); return -1; }
+                ranges[n++] = (ExfRange){ va, va + len, flags };
+            }
+        }
+    }
+    *out = ranges;
+    *out_n = n;
+    return 0;
+}
+
+static int cmp_vma_writable_first(const void *a, const void *b) {
+    const KbmExfVma *x = a, *y = b;
+    int xw = (x->prot & KBM_EXF_PROT_WRITE) != 0;
+    int yw = (y->prot & KBM_EXF_PROT_WRITE) != 0;
+    if (xw != yw) return yw - xw; /* heap/data before read-only image */
+    return x->start < y->start ? -1 : x->start > y->start;
+}
+
+/* Classify ranges into VMAs. Authoritative prot comes from
+ * kernel_get_vmem_protection (the vm_map_entry prot byte); a range
+ * whose entries disagree or cannot be probed is UNKNOWN = excluded.
+ * PCD ranges are DEVICE = excluded regardless of prot. */
+static int exf_classify(ExfWork *w) {
+    ExfRange *ranges = NULL;
+    size_t nr = 0;
+    if (exf_walk(w, &ranges, &nr)) return -1;
+    w->vmas = calloc(nr ? nr : 1, sizeof *w->vmas);
+    if (!w->vmas) { free(ranges); return -1; }
+    w->vma_count = nr;
+    for (size_t i = 0; i < nr; i++) {
+        KbmExfVma *v = &w->vmas[i];
+        v->start = ranges[i].start;
+        v->end = ranges[i].end;
+        v->is_text = (ranges[i].flags & KBM_EXF_PROT_EXEC) &&
+                     v->start < w->id.base + 0x10000000ull &&
+                     v->end > w->id.base;
+        if (ranges[i].flags & 0x100) {
+            v->type = KBM_EXF_VMA_DEVICE;
+            v->prot = 0;
+            continue;
+        }
+        int prot = kernel_get_vmem_protection(w->id.pid,
+                                              (intptr_t)v->start,
+                                              (size_t)(v->end - v->start));
+        if (prot < 0) {
+            /* Entries disagree across the range: probe first page;
+             * still failing = unclassified, excluded. */
+            prot = kernel_get_vmem_protection(w->id.pid,
+                                              (intptr_t)v->start, 4096);
+        }
+        if (prot < 0 || prot > 7) {
+            v->type = KBM_EXF_VMA_UNKNOWN;
+            v->prot = 0;
+        } else {
+            v->type = KBM_EXF_VMA_DEFAULT;
+            v->prot = (uint32_t)prot;
+        }
+    }
+    free(ranges);
+    qsort(w->vmas, w->vma_count, sizeof *w->vmas, cmp_vma_writable_first);
+    return 0;
+}
+
+static int exf_read(void *ctx, uint64_t addr, uint8_t *buf, size_t len) {
+    ExfWork *w = ctx;
+    /* Belt and braces: the guarded policy already filtered VMAs, but
+     * the reader itself refuses anything outside a readable VMA, so
+     * XO/DEVICE can never be DMAP-read even if classification lied. */
+    int inside = 0;
+    for (size_t i = 0; i < w->vma_count; i++) {
+        const KbmExfVma *v = &w->vmas[i];
+        if (addr >= v->start && addr + len <= v->end &&
+            kbm_exf_vma_readable(v)) { inside = 1; break; }
+    }
+    if (!inside) return -1;
+    if (phys_rw_ctx(w->id.cr3, w->dmap, addr, buf, len, 0)) return -1;
+    return (int)len;
+}
+
+static int exf_identity(void *ctx, KbmExfIdentity *out) {
+    ExfWork *w = ctx;
+    if (proc_cr3(w->id.pid, NULL) != w->id.cr3) return 0;
+    /* Title/base rechecked every 16 chunks (dynlib/title are pricier);
+     * CR3 is checked every chunk and pins the address space. */
+    if ((++w->identity_checks & 15) == 0) {
+        char tid[16];
+        if (title_of(w->id.pid, tid) || strcmp(tid, w->id.title_id))
+            return 0;
+        uint32_t h = 0;
+        if (kernel_dynlib_handle(w->id.pid, "eboot.bin", &h)) return 0;
+        if ((uint64_t)kernel_dynlib_mapbase_addr(w->id.pid, h) != w->id.base)
+            return 0;
+    }
+    *out = w->id;
+    return 1;
+}
+
+static uint64_t exf_now(void *ctx) {
+    (void)ctx;
+    return mono() / 1000000ull;
+}
+
+/* Capture drives the guarded scanner in page-sized slices so every
+ * chunk_fn call is exactly one page hash. Identity/cancel/time caps
+ * are enforced by the policy on every slice. */
+static void *exf_worker(void *arg) {
+    ExfWork *w = arg;
+    KbmExfCapture cap;
+    memset(&cap, 0, sizeof cap);
+    cap.scene = w->scene;
+    cap.boot_id = w->boot_id;
+    cap.at_ms = mono() / 1000000ull;
+    cap.identity = w->id;
+    snprintf(cap.reason, sizeof cap.reason, "vmmap_failed");
+
+    if (!exf_classify(w)) {
+        pthread_mutex_lock(&g_exf_lock);
+        kbm_exf_session_set_vmmap(&g_exf, w->vmas, w->vma_count);
+        pthread_mutex_unlock(&g_exf_lock);
+        RLOG("exf vmmap: %zu ranges, text_prot=%s\n", w->vma_count,
+             kbm_exf_text_prot_name(w->vmas, w->vma_count));
+
+        w->page_cap = KBM_EXF_MAX_PAGES_PER_CAPTURE;
+        w->pages = calloc(w->page_cap, sizeof *w->pages);
+        uint8_t *chunk = malloc(KBM_EXF_CHUNK_BYTES);
+        if (w->pages && chunk) {
+            /* Page-slice driver: temporarily cap each VMA window to
+             * one page so chunk hashes are page hashes. */
+            KbmExfScanLimits limits = { KBM_EXF_MAX_PAGES_PER_CAPTURE *
+                                        KBM_EXF_PAGE_BYTES,
+                                        KBM_EXF_MAX_MS, &g_exf_cancel };
+            uint64_t t0 = exf_now(NULL);
+            const char *reason = "ok";
+            for (size_t vi = 0; vi < w->vma_count; vi++) {
+                KbmExfVma v = w->vmas[vi];
+                if (!kbm_exf_vma_readable(&v)) { cap.vmas_refused++; continue; }
+                cap.vmas_scanned++;
+                for (uint64_t a = v.start; a < v.end; a += KBM_EXF_PAGE_BYTES) {
+                    if (g_exf_cancel) { reason = "cancelled"; goto done; }
+                    if (exf_now(NULL) - t0 > KBM_EXF_MAX_MS) {
+                        reason = "time_cap"; goto done;
+                    }
+                    if (w->page_count >= w->page_cap) {
+                        reason = "total_cap"; w->truncated = 1; goto done;
+                    }
+                    KbmExfVma one = v;
+                    one.start = a;
+                    one.end = a + KBM_EXF_PAGE_BYTES;
+                    if (one.end > v.end) one.end = v.end;
+                    /* chunk_fn records via a one-page shim below. */
+                    extern void exf_page_shim(void *, uint64_t, size_t, uint64_t);
+                    KbmExfScanResult r = kbm_exf_scan_guarded(
+                        &one, 1, &w->id, &limits, chunk,
+                        KBM_EXF_CHUNK_BYTES, exf_read, exf_identity,
+                        exf_now, exf_page_shim, w);
+                    if (!r.completed) { reason = r.reason; goto done; }
+                    cap.bytes_read += r.bytes_read;
+                    pthread_mutex_lock(&g_exf_lock);
+                    g_exf.progress_bytes = cap.bytes_read;
+                    g_exf.progress_pages = w->page_count;
+                    pthread_mutex_unlock(&g_exf_lock);
+                }
+            }
+        done:
+            snprintf(cap.reason, sizeof cap.reason, "%s", reason);
+            cap.truncated = w->truncated;
+            cap.pages = w->pages;
+            cap.page_count = w->page_count;
+            w->pages = NULL;
+        }
+        free(chunk);
+    }
+
+    size_t logged_pages = cap.page_count;
+    pthread_mutex_lock(&g_exf_lock);
+    int accepted = kbm_exf_session_accept(&g_exf, &cap);
+    g_exf.running = 0;
+    pthread_mutex_unlock(&g_exf_lock);
+    if (!accepted) free(cap.pages);
+    RLOG("exf capture %s: %s pages=%zu bytes=%llu accepted=%d\n",
+         kbm_exf_scene_name(w->scene), cap.reason, logged_pages,
+         (unsigned long long)cap.bytes_read, accepted);
+    free(w->pages);
+    free(w->vmas);
+    free(w);
+    return NULL;
+}
+
+/* One-page chunk callback: appends the page hash. */
+void exf_page_shim(void *ctx, uint64_t addr, size_t len, uint64_t hash) {
+    ExfWork *w = ctx;
+    (void)len;
+    if (w->page_count < w->page_cap) {
+        w->pages[w->page_count].addr = addr;
+        w->pages[w->page_count].hash = hash;
+        w->page_count++;
+    }
+}
+
+static KbmExfScene exf_parse_scene(const char *s, int *ok) {
+    *ok = 1;
+    if (s && s[0] && !s[1]) {
+        switch (s[0]) {
+        case 'N': return KBM_EXF_SCENE_N;
+        case 'E': return KBM_EXF_SCENE_E;
+        case 'F': return KBM_EXF_SCENE_F;
+        case 'V': return KBM_EXF_SCENE_V;
+        case 'M': return KBM_EXF_SCENE_M;
+        }
+    }
+    *ok = 0;
+    return KBM_EXF_SCENE_N;
+}
+
+int gta6_exf_command(const char *action, const char *scene,
+                     unsigned boot_id, char *msg, size_t n) {
+    pthread_mutex_lock(&g_exf_lock);
+    exf_ensure_init_locked();
+    if (action && !strcmp(action, "cancel")) {
+        g_exf_cancel = 1;
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n) snprintf(msg, n, "Coleta cancelada.");
+        return 0;
+    }
+    if (action && !strcmp(action, "reset")) {
+        if (g_exf.running) {
+            pthread_mutex_unlock(&g_exf_lock);
+            if (msg && n) snprintf(msg, n, "Coleta em andamento; cancele antes.");
+            return -1;
+        }
+        kbm_exf_session_reset(&g_exf);
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n) snprintf(msg, n, "Coleta reiniciada.");
+        return 0;
+    }
+    if (!action || strcmp(action, "capture")) {
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n) snprintf(msg, n, "status");
+        return 0;
+    }
+    if (g_exf.running) {
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n) snprintf(msg, n, "Ja existe uma coleta em andamento.");
+        return -1;
+    }
+    int ok = 0;
+    KbmExfScene sc = exf_parse_scene(scene, &ok);
+    if (!ok) {
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n) snprintf(msg, n, "Cena invalida (N/E/F/V/M).");
+        return -1;
+    }
+    pthread_mutex_unlock(&g_exf_lock);
+
+    /* Snapshot identity read-only: attached process if we have one,
+     * else find the GTA process without installing anything. */
+    ExfWork *w = calloc(1, sizeof *w);
+    if (!w) return -1;
+    w->scene = sc;
+    w->boot_id = boot_id ? boot_id : 1;
+    pthread_mutex_lock(&g_lock6);
+    if (g_pid > 0 && alive()) {
+        w->id.pid = g_pid;
+        w->id.base = g_base;
+        w->id.cr3 = g_cr3;
+        w->dmap = g_dmap;
+        snprintf(w->id.title_id, sizeof w->id.title_id, "%s", GTA6_TITLE_ID);
+    }
+    pthread_mutex_unlock(&g_lock6);
+    if (!w->id.pid) {
+        pid_t pid = find_gta();
+        uint32_t h = 0;
+        intptr_t b = 0;
+        uint64_t dmap = 0, cr3 = 0;
+        if (pid > 0 && !kernel_dynlib_handle(pid, "eboot.bin", &h))
+            b = kernel_dynlib_mapbase_addr(pid, h);
+        if (b > 0) cr3 = proc_cr3(pid, &dmap);
+        if (!cr3) {
+            free(w);
+            if (msg && n)
+                snprintf(msg, n, "GTA nao encontrado ou sem acesso as "
+                                 "page tables neste firmware.");
+            return -1;
+        }
+        w->id.pid = pid;
+        w->id.base = (uint64_t)b;
+        w->id.cr3 = cr3;
+        w->dmap = dmap;
+        snprintf(w->id.title_id, sizeof w->id.title_id, "%s", GTA6_TITLE_ID);
+    }
+
+    pthread_mutex_lock(&g_exf_lock);
+    if (g_exf.running) {
+        pthread_mutex_unlock(&g_exf_lock);
+        free(w);
+        if (msg && n) snprintf(msg, n, "Ja existe uma coleta em andamento.");
+        return -1;
+    }
+    g_exf_cancel = 0;
+    g_exf.running = 1;
+    g_exf.running_scene = sc;
+    g_exf.progress_bytes = g_exf.progress_pages = 0;
+    if (pthread_create(&g_exf_thread, NULL, exf_worker, w) != 0) {
+        g_exf.running = 0;
+        pthread_mutex_unlock(&g_exf_lock);
+        free(w);
+        if (msg && n) snprintf(msg, n, "Nao foi possivel iniciar a coleta.");
+        return -1;
+    }
+    pthread_detach(g_exf_thread);
+    pthread_mutex_unlock(&g_exf_lock);
+    RLOG("exf capture started scene=%s pid=%d base=0x%llx\n",
+         kbm_exf_scene_name(sc), w->id.pid,
+         (unsigned long long)w->id.base);
+    if (msg && n)
+        snprintf(msg, n, "Coletando cena %s (somente leitura, hashes).",
+                 kbm_exf_scene_name(sc));
+    return 0;
+}
+
+int gta6_exf_json(int full_export, char *buf, size_t n) {
+    pthread_mutex_lock(&g_exf_lock);
+    exf_ensure_init_locked();
+    int r = full_export ? kbm_exf_session_export_json(&g_exf, buf, n)
+                        : kbm_exf_session_status_json(&g_exf, buf, n);
+    pthread_mutex_unlock(&g_exf_lock);
+    return r;
+}
+
+
 void gta6_shutdown(void) {
     pthread_mutex_lock(&g_lock6);
     scan_stop_locked("payload exit");
@@ -717,6 +1132,30 @@ int gta6_gearscan(int action, const char *path, char *msg, size_t n) {
     if (action >= 0) g_fake_scan = action;
     if (msg && n) snprintf(msg, n, "%s|0|0|%s|-1|00000000", g_fake_scan ? "on" : "off", gta6_state_name(g_fake_state));
     return g_fake_scan;
+}
+/* host: session/status/export work; capture needs the console. */
+static KbmExfSession g_exf_host;
+static int g_exf_host_init;
+int gta6_exf_command(const char *action, const char *scene,
+                     unsigned boot_id, char *msg, size_t n) {
+    (void)scene; (void)boot_id;
+    if (!g_exf_host_init) { kbm_exf_session_init(&g_exf_host); g_exf_host_init = 1; }
+    if (action && !strcmp(action, "reset")) {
+        kbm_exf_session_reset(&g_exf_host);
+        if (msg && n) snprintf(msg, n, "Coleta reiniciada.");
+        return 0;
+    }
+    if (action && !strcmp(action, "capture")) {
+        if (msg && n) snprintf(msg, n, "Coleta disponivel apenas no PS5 com o GTA aberto.");
+        return -1;
+    }
+    if (msg && n) snprintf(msg, n, "status");
+    return 0;
+}
+int gta6_exf_json(int full_export, char *buf, size_t n) {
+    if (!g_exf_host_init) { kbm_exf_session_init(&g_exf_host); g_exf_host_init = 1; }
+    return full_export ? kbm_exf_session_export_json(&g_exf_host, buf, n)
+                       : kbm_exf_session_status_json(&g_exf_host, buf, n);
 }
 /* host tests: learned table lookup */
 int gta6_test_learned(uint32_t vt) { pthread_mutex_lock(&g_lock6); int l = learned_locked(vt); pthread_mutex_unlock(&g_lock6); return l; }

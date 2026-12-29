@@ -7,6 +7,7 @@
 #include "kbm_prompt_icons.h"
 #include "kbm_v24.h"
 #include "kbm_v25.h"
+#include "kbm_exf_collect.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
 #endif
@@ -804,6 +805,10 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     KbmV24Gate v24g={ev.title_id,ev.game_version,ev.firmware,ev.signature_unique,
       ev.prompt_signal_ok,ev.backup_verified,ev.user_approved,ev.kill_switch_ready,0}; /* rollback v23: arquivo preservado na VM, nao provado no console */
     KbmV24GateDecision v24d=kbm_v24_gate_decide(&v24g);
+    /* v25 pre-console E x F collection: honest defaults until the
+     * console collector fills them; would_show stays keep. */
+    KbmExfProvenance exf = kbm_exf_provenance_default();
+    KbmExfWizard exf_wiz; kbm_exf_wizard_init(&exf_wiz);
     /* No prompt signal collected yet: triangle stays ambiguous, no F claim. */
     const KbmV24Action *tri_f = ev.prompt_signal_ok == 1
         ? kbm_v24_resolve_prompt(KBM_V24_CTX_FOOT,"triangle","vehicle_enter_exit") : NULL;
@@ -839,7 +844,22 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"renderer_ready\":0,"
       "\"known_profile\":\"PPSA38500 01.002.001 fw14.00-14.42\","
       "\"compat\":\"other_version_edition_firmware_collect_only_experimental_strict_gate\","
-      "\"unknown\":\"never_writes\"}}",
+      "\"unknown\":\"never_writes\"}"
+      ",\"exf_collect\":{\"signal_source\":\"%s\","
+      "\"signal_sources\":[\"token\",\"control_id\",\"caller\",\"button_only\",\"none\"],"
+      "\"button_only_never_decides\":1,"
+      "\"tuple_fields\":[\"generation\",\"prompt_count\",\"hold_ring\",\"combo_mask\"],"
+      "\"scanner\":\"guarded_read_only_64kib_chunks_identity_revalidated\","
+      "\"differential\":\"aba_n_e_f_v_m\","
+      "\"wizard_scenes\":[\"N\",\"E\",\"F\",\"V\",\"M\"],"
+      "\"wizard_next_scene\":\"%s\",\"wizard_instruction_pt\":\"%s\","
+      "\"coverage\":{\"labelled_e\":%u,\"labelled_f\":%u,\"labelled_neg\":%u,"
+      "\"target_e\":%u,\"target_f\":%u,\"target_neg\":%u,\"boots\":%u,"
+      "\"divergences\":%u,\"permille\":%u,\"met\":%d},"
+      "\"text_prot\":\"%s\",\"signature\":\"%s\","
+      "\"would_show\":\"%s\",\"would_reason\":\"%s\","
+      "\"renderer_ready\":0,\"collect_only\":1,"
+      "\"provenance\":\"pre_console_not_collected\"}}",
       mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
       d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
       ev.game_version,
@@ -858,7 +878,17 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       v25cls.profile ? v25cls.profile->profile_id : "",
       v25cls.reason, v25_profiles, kbm_v25_state_name(v25d.state),
       v25d.write_allowed, v25d.collect_only, v25d.triangle_f,
-      v25d.experimental, v25d.reason, v25d.missing_pt, v25key);
+      v25d.experimental, v25d.reason, v25d.missing_pt, v25key,
+      kbm_exf_source_name(exf.signal_source),
+      kbm_exf_scene_name(exf_wiz.scene),
+      kbm_exf_scene_instruction_pt(exf_wiz.scene),
+      exf.coverage.labelled_e, exf.coverage.labelled_f,
+      exf.coverage.labelled_neg, KBM_EXF_TARGET_E, KBM_EXF_TARGET_F,
+      KBM_EXF_TARGET_NEG, exf.coverage.boots, exf.coverage.divergences,
+      kbm_exf_coverage_permille(&exf.coverage),
+      kbm_exf_coverage_met(&exf.coverage),
+      exf.text_prot, kbm_exf_signature_name(exf.signature),
+      kbm_prompt_render_show_name(exf.would_show), exf.would_reason);
     if (api->unlock) api->unlock(api->user);
     return (len<0||(size_t)len>=n)?-1:len;
 }
@@ -874,7 +904,8 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         int n2 = kbm_api_test_state_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
-    if (!strcmp(path, "/api/prompt_icons_state")) {
+    if (!strcmp(path, "/api/prompt_icons_state") ||
+        !strcmp(path, "/api/exf_collect_state")) {
         int n2 = kbm_api_prompt_icons_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
@@ -892,6 +923,26 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (api->config_changed) api->config_changed(api->user);
         if (api->unlock) api->unlock(api->user);
         int n2 = kbm_api_prompt_icons_json(api, out, n);
+        return n2 < 0 ? 500 : 200;
+    }
+    if (!strcmp(path, "/api/exf_scan") || !strcmp(path, "/api/exf_export")) {
+        /* v25 scanner: session data (hashes/candidates), token-gated
+         * like other mutations; capture is read-only on the game. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        if (!api->exf_json) return reply(out, n, 0, "scanner E x F nao disponivel", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!strcmp(path, "/api/exf_scan") && action && strcmp(action, "status")) {
+            if (!api->exf_command) return reply(out, n, 0, "scanner E x F nao disponivel", NULL, NULL);
+            int boot = 1; get_int(q, "boot", &boot);
+            char msg[256] = {0};
+            int rc = api->exf_command(api->user, action,
+                                      kbm_query_get(q, "scene"),
+                                      boot > 0 ? (unsigned)boot : 1,
+                                      msg, sizeof msg);
+            if (rc != 0) return reply(out, n, 0, msg[0] ? msg : "falhou", NULL, NULL);
+        }
+        int n2 = api->exf_json(api->user, !strcmp(path, "/api/exf_export"), out, n);
         return n2 < 0 ? 500 : 200;
     }
     if (!strcmp(path, "/api/hud_state")) {
