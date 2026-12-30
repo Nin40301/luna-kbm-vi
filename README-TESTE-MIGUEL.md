@@ -1,19 +1,20 @@
-# LUNA KBM VI v30 — teste do Miguel (TV + HID, coleta igual à v29)
+# LUNA KBM VI v31 — teste do Miguel (compatibilidade + teclas, coleta igual)
 
-Não é a v100 e ainda não troca ícone. A v30 melhora a tela pra TV
-(fonte maior, foco visível, botões A−/A+) e o suporte a mouse/teclado
-genérico (botões MOUSE6–8, roda horizontal, teclas ABNT2). A coleta
-E×F continua igual à v29 — é ela que libera o primeiro ícone real.
+Não é a v100 e ainda não troca ícone. A v31 arruma a matriz de
+compatibilidade (só o seu combo PPSA38500 01.002.001 FW 14.23 é
+"conhecido"; qualquer outra versão/firmware é só coleta, nunca
+escreve) e completa o inventário de ações (161 ações, incluindo
+natação e paraquedas declarados). A coleta E×F continua igual à
+v29/v30 — é ela que libera o primeiro ícone real.
 
 ## Instalar
 1. Backup do save. Desbloqueio normal e esperar
    `FPKG patch installed successfully`.
-2. Excluir a LUNA antiga, instalar só este PKG (Jogos, 01.030.000),
+2. Excluir a LUNA antiga, instalar só este PKG (Jogos, 01.031.000),
    abrir sem PSN. Ficar no GTA 01.002.001 offline.
-3. Confirmar que a tela guiada sobe (sem tela preta) e dá pra ler
-   da distância que você joga. Enter abre o GTA.
+3. Confirmar que a tela guiada sobe (sem tela preta). Enter abre o GTA.
 
-## Coletar (igual à v29)
+## Coletar (igual à v29/v30)
 1. No GTA, F10/F11 → seção "Coleta automática E×F". Boot = 1.
 2. Seguir a cena pedida: **N** sem prompt → **E** interagir longe
    de veículo → **N** → **F** a pé na porta do carro (não entrar)
@@ -26,6 +27,6 @@ E×F continua igual à v29 — é ela que libera o primeiro ícone real.
    `luna-exf-hashes-candidatos.json` + foto da tela de progresso.
 
 ## Se travar
-Foto do erro + reboot. Rollback: excluir a v30 e reinstalar o PKG
-v29 guardado. A coleta é somente leitura: não escreve no jogo nem
+Foto do erro + reboot. Rollback: excluir a v31 e reinstalar o PKG
+v30 guardado. A coleta é somente leitura: não escreve no jogo nem
 no save.

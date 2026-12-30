@@ -1,5 +1,13 @@
 # Changelog — LUNA KBM VI
 
+## v31 — compatibilidade Fase 0 + inventário de ações completo
+
+- Matriz completa 3 titles × 5 versões como dados; firmware discreto (14.30 e outros fora da lista recusam — a faixa antiga aceitava); KNOWN só o combo exato provado PPSA38500 01.002.001 FW 14.23, outro FW vira compat só-coleta.
+- Decisão v31 é a autoridade de `write_allowed`: compat/recusado/desconhecido nunca escrevem (caminho experimental de escrita removido); known só com chave de perfil completa (instalação/modelo/kstuff/elfldr) + evidências + renderer.
+- Coleta E×F enxerga qualquer title da família só-leitura e grava o title real; hook de mira continua PPSA38500-only. Ambíguo (2 processos) recusa.
+- Inventário action-first 112→161 ações, 16→18 contextos (natação, paraquedas novos; carro/barco/passageiro/telefone/mapa/aéreo completados); divergências tabela×perfil corrigidas (pedal R2, yaw quadrado/círculo, farol círculo, porta-malas D-pad esq. segurar). Cobertura medida na API.
+- Coleta E×F intacta. PKG Jogos 01.031.000, KBM 0.49.0, imports idênticos aos da v30.
+
 ## v30 — interface TV-first + HID amplo
 
 - MOUSE6–8 funcionam (engine lê 8 botões), roda horizontal vira WHEEL_LEFT/RIGHT bindável, teclas ABNT2/ISO/JIS/F13–F24/MUTE/VOL bindáveis por nome.

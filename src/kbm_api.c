@@ -7,6 +7,7 @@
 #include "kbm_prompt_icons.h"
 #include "kbm_v24.h"
 #include "kbm_v25.h"
+#include "kbm_v31.h"
 #include "kbm_exf_collect.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -859,6 +860,25 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     /* No prompt signal collected yet: triangle stays ambiguous, no F claim. */
     const KbmV24Action *tri_f = ev.prompt_signal_ok == 1
         ? kbm_v24_resolve_prompt(KBM_V24_CTX_FOOT,"triangle","vehicle_enter_exit") : NULL;
+    /* v31: full compatibility matrix + discrete firmware + coverage.
+     * Classification display only; the v25 gate above still decides
+     * activation, and v31 never loosens it (known = exact proven
+     * combo, everything else collect-only). */
+    KbmV31Classification v31cls =
+        kbm_v31_classify(ev.title_id, ev.game_version, ev.firmware);
+    size_t v31_rows = 0; (void)kbm_v31_matrix(&v31_rows);
+    KbmV31Coverage v31cov = kbm_v31_action_coverage();
+    char v31key[256]; int v31key_complete = 0;
+    KbmV31GateInput v31in = { api->cfg->prompt_icons_enabled,
+        api->cfg->prompt_icons_experimental, ev.prompt_signal_ok,
+        ev.signature_unique, -1, -1, ev.backup_verified,
+        ev.kill_switch_ready, 0 /* renderer_ready: not proven */ };
+    if (kbm_v31_profile_key(v31key, sizeof v31key, ev.firmware,
+                            ev.title_id, ev.game_version, "", "", "", "",
+                            &v31key_complete) < 0)
+        v31key[0] = 0;
+    /* v31 decision is the authoritative write_allowed for icons. */
+    KbmV31Decision v31d = kbm_v31_decide(&v31cls, v31key_complete, &v31in);
     int len=snprintf(buf,n,"{\"ok\":true,\"mode\":%d,\"stage\":%d,\"stage_name\":\"%s\","
       "\"ps_prompt\":\"%s\",\"pc_key\":\"%s\",\"action\":\"%s\",\"allowed\":%d,"
       "\"collect_only\":%d,\"reason\":\"%s\",\"missing\":\"%s\",\"missing_mask\":%u,"
@@ -889,9 +909,18 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"aob\":\"unique_plus_expected_bytes_required\","
       "\"memory\":\"writable_proof_required_xo_retail_aborts_no_ptrace\","
       "\"renderer_ready\":0,"
-      "\"known_profile\":\"PPSA38500 01.002.001 fw14.00-14.42\","
+      "\"known_profile\":\"PPSA38500 01.002.001 fw14.23 exact (v31 matrix)\","
       "\"compat\":\"other_version_edition_firmware_collect_only_experimental_strict_gate\","
       "\"unknown\":\"never_writes\"}"
+      ",\"v31\":{\"matrix_rows\":%zu,\"profile_class\":\"%s\","
+      "\"class_reason\":\"%s\",\"class_reason_pt\":\"%s\","
+      "\"collect_only\":%d,\"write_may_be_gated\":%d,\"state\":\"%s\",\"write_allowed\":%d,\"decision_reason\":\"%s\","
+      "\"firmware_listed\":%d,\"firmware_stack\":\"%s\","
+      "\"profile_key\":\"%s\",\"profile_key_complete\":%d,"
+      "\"known_exact\":\"PPSA38500 01.002.001 fw14.23\","
+      "\"coverage\":{\"actions\":%zu,\"contexts\":%zu,"
+      "\"thin_contexts\":%zu,\"ambiguous_prompts\":%zu,"
+      "\"missing_contexts_pt\":\"%s\"}}"
       ",\"exf_collect\":{\"signal_source\":\"%s\","
       "\"signal_sources\":[\"token\",\"control_id\",\"caller\",\"button_only\",\"none\"],"
       "\"button_only_never_decides\":1,"
@@ -930,6 +959,14 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       v25cls.reason, v25_profiles, kbm_v25_state_name(v25d.state),
       v25d.write_allowed, v25d.collect_only, v25d.triangle_f,
       v25d.experimental, v25d.reason, v25d.missing_pt, v25key,
+      v31_rows, kbm_v31_class_name(v31cls.cls), v31cls.reason,
+      v31cls.reason_pt, v31d.collect_only, v31cls.write_may_be_gated,
+      v31d.state, v31d.write_allowed, v31d.reason,
+      kbm_v31_fw_listed(ev.firmware), kbm_v31_fw_stack(ev.firmware),
+      v31key, v31key_complete,
+      v31cov.total_actions, v31cov.contexts_present,
+      v31cov.thin_contexts, v31cov.ambiguous_prompts,
+      kbm_v31_missing_contexts_pt(),
       kbm_exf_source_name(exf.signal_source),
       kbm_exf_scene_name(exf_sum.scene),
       kbm_exf_scene_instruction_pt(exf_sum.scene),

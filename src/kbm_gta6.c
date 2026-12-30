@@ -16,6 +16,7 @@
  */
 #include "kbm_gta6.h"
 #include "kbm_exf_backend.h"
+#include "kbm_v31.h"
 #include "kbm_engine.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -270,6 +271,44 @@ static pid_t find_gta(void) {
     }
     free(buf);
     return found;
+}
+
+/* v31: read-only collection may see any GTA VI family title
+ * (PPSA01547/PPSA29660 included); the hook path above stays
+ * PPSA38500-only. More than one family process = ambiguous: refuse
+ * instead of guessing. Returns pid and the real title read. */
+static pid_t find_gta_family_collect(char tid_out[16]) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
+    size_t sz = 0;
+    if (sysctl(mib, 4, NULL, &sz, NULL, 0) || !sz) return -1;
+    sz += sz / 4;
+    uint8_t *buf = malloc(sz);
+    if (!buf) return -1;
+    if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
+    KbmV31Candidate cands[8];
+    char tids[8][16];
+    size_t nc = 0;
+    for (uint8_t *p = buf; p < buf + sz && nc < 8;) {
+        struct kinfo_proc *ki = (struct kinfo_proc *)p;
+        if (ki->ki_structsize <= 0) break;
+        p += ki->ki_structsize;
+        if (ki->ki_pid <= 0 || strncmp(ki->ki_comm, "eboot.bin", 9)) continue;
+        if (title_of(ki->ki_pid, tids[nc])) continue;
+        if (!kbm_v31_is_family_title(tids[nc])) continue;
+        cands[nc].pid = (int)ki->ki_pid;
+        cands[nc].title_id = tids[nc];
+        nc++;
+    }
+    int pid = kbm_v31_select_candidate(cands, nc, 1);
+    if (pid > 0 && tid_out) {
+        for (size_t i = 0; i < nc; i++)
+            if (cands[i].pid == pid) {
+                snprintf(tid_out, 16, "%s", tids[i]);
+                break;
+            }
+    }
+    free(buf);
+    return (pid_t)pid;
 }
 
 static uint64_t proc_cr3(pid_t pid, uint64_t *dmap) {
@@ -1264,7 +1303,8 @@ int gta6_exf_command(const char *action, const char *scene,
     }
     pthread_mutex_unlock(&g_lock6);
     if (!w->id.pid) {
-        pid_t pid = find_gta();
+        char collect_tid[16] = "";
+        pid_t pid = find_gta_family_collect(collect_tid);
         uint32_t h = 0;
         intptr_t b = 0;
         uint64_t dmap = 0, cr3 = 0;
@@ -1282,7 +1322,10 @@ int gta6_exf_command(const char *action, const char *scene,
         w->id.base = (uint64_t)b;
         w->id.cr3 = cr3;
         w->dmap = dmap;
-        snprintf(w->id.title_id, sizeof w->id.title_id, "%s", GTA6_TITLE_ID);
+        /* Real title read from the process, never hardcoded: a
+         * PPSA01547 collection must record PPSA01547. */
+        snprintf(w->id.title_id, sizeof w->id.title_id, "%s",
+                 collect_tid[0] ? collect_tid : GTA6_TITLE_ID);
     }
 
     pthread_mutex_lock(&g_exf_lock);

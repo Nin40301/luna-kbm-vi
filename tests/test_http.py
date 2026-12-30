@@ -138,6 +138,15 @@ try:
     s, pi = api("/api/prompt_icons_toggle?on=0")
     assert pi["v25"]["toggle_on"] == 0 and pi["v25"]["state"] == "off", pi  # kill switch
     assert pi["v25"]["write_allowed"] == 0, pi
+    # v31: full matrix, discrete FW, authoritative write_allowed=0
+    v31 = pi["v31"]
+    assert v31["matrix_rows"] == 15 and v31["write_allowed"] == 0, pi
+    assert v31["collect_only"] == 1 and v31["profile_key_complete"] == 0, pi
+    assert "install=?" in v31["profile_key"], pi
+    assert "fw14.23" in pi["v25"]["known_profile"], pi
+    assert "14.00-14.42" not in pi["v25"]["known_profile"], pi
+    assert v31["coverage"]["actions"] >= 161, pi
+    assert v31["coverage"]["contexts"] >= 18, pi
     # v25 pre-console E x F collection layer: honest defaults
     exf = pi["exf_collect"]
     assert exf["signal_source"] == "none" and exf["button_only_never_decides"] == 1, exf
