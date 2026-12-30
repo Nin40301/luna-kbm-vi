@@ -12,6 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "kbm_v27.h"
+#include "kbm_v28.h"
 
 #define GTA6_TITLE_ID "PPSA38500"   /* only title with proven raw-aim hook */
 /* All known GTA VI editions get the gta6 profile/manual layers; the hook
@@ -125,3 +126,6 @@ void gta6_shutdown(void);
 int gta6_exf_command(const char *action, const char *scene,
                      unsigned boot_id, char *msg, size_t n);
 int gta6_exf_json(int full_export, char *buf, size_t n);
+/* v28: real summary + persistence at /data/ps5-control-hub/
+ * exf-session.bin (hashes only), resumed automatically. */
+void gta6_exf_summary(KbmV28Summary *out);

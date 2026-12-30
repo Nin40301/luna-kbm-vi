@@ -69,7 +69,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.45.0"
+#define KBM_VERSION "0.46.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -1093,6 +1093,9 @@ static int api_exf_command(void *u, const char *action, const char *scene,
 }
 static int api_exf_json(void *u, int full, char *buf, size_t n) {
     (void)u; return gta6_exf_json(full, buf, n);
+}
+static void api_exf_summary(void *u, KbmV28Summary *out) {
+    (void)u; gta6_exf_summary(out);
 }
 static void mouse_calib_poll_locked(uint64_t now_ns) {
     if (!kbm_luna_mouse_calib_poll(&g_mouse_calib, now_ns)) {
@@ -4396,6 +4399,7 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
     g_api.test_command = api_test_command;
     g_api.exf_command = api_exf_command;
     g_api.exf_json = api_exf_json;
+    g_api.exf_summary = api_exf_summary;
     g_api.test_token = g_test_token;
     /* Single instance: the settings port doubles as a lock. If it is taken,
      * another bridge (e.g. autostarted by etaHEN) already owns the receiver. */

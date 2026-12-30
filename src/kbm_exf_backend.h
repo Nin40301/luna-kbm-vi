@@ -66,6 +66,22 @@ typedef struct {
     const char *reason;
 } KbmExfPageCandidate;
 
+/* v28: one accepted capture, for undo + persistence. */
+#define KBM_EXF_HISTORY_MAX 128u
+typedef struct {
+    KbmExfScene scene;
+    uint32_t boot_id;
+    int wizard_advanced;    /* coverage was incremented for it */
+} KbmExfHistoryEntry;
+
+/* v28: shadow log-only counters (would_show, draws nothing). */
+typedef struct {
+    unsigned long long events, keep, show_e, show_f;
+    unsigned long long stale, button_only, no_tuple, gate_closed;
+    char last_reason[40];
+    char last_source[16];
+} KbmExfShadowStats;
+
 typedef struct {
     KbmExfWizard wizard;
     KbmExfCapture captures[KBM_EXF_SCENE_COUNT][KBM_EXF_MAX_CAPTURES_PER_SCENE];
@@ -76,6 +92,13 @@ typedef struct {
     int running;            /* a capture scan is in flight */
     KbmExfScene running_scene;
     uint64_t progress_bytes, progress_pages;
+    /* v28 coleta estavel */
+    KbmExfHistoryEntry history[KBM_EXF_HISTORY_MAX];
+    unsigned history_count;
+    KbmExfShadowStats shadow;
+    int resumed;            /* restored from persisted blob */
+    int persisted;          /* last save to disk succeeded */
+    char persist_reason[32];
 } KbmExfSession;
 
 void kbm_exf_session_init(KbmExfSession *s);

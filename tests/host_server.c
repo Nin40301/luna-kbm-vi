@@ -165,6 +165,9 @@ static int fake_exf_command(void *u, const char *a, const char *sc,
 static int fake_exf_json(void *u, int full, char *b, size_t n) {
     (void)u; return gta6_exf_json(full, b, n);
 }
+static void fake_exf_summary(void *u, KbmV28Summary *out) {
+    (void)u; gta6_exf_summary(out);
+}
 static int fake_test_command(void *u, const char *action, const KbmQuery *q, char *msg, size_t n) {
     (void)u; pthread_mutex_lock(&mu);
     int rc = -1;
@@ -267,7 +270,7 @@ int main(int argc, char **argv) {
         kbm_test_mouse_report(&fake_test, lmb, sizeof(lmb), base + 12);
         kbm_test_mouse_report(&fake_test, rmb, sizeof(rmb), base + 13);
     }
-    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token", fake_exf_command, fake_exf_json };
+    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token", fake_exf_command, fake_exf_json, fake_exf_summary };
     if (kbm_http_start(port, &api) != 0) { perror("kbm_http_start"); return 1; }
     {
         KbmNetInCb cb = { NULL, net_on, net_rep, net_conn };

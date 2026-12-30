@@ -281,11 +281,12 @@ footer{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;color:
     <div class="controls" style="margin-top:8px">
       <button id="exfCaptureBtn" class="good">Estou na cena — coletar</button>
       <button id="exfCancelBtn" class="secondary">Cancelar</button>
+      <button id="exfUndoBtn" class="secondary">Desfazer última (cena errada)</button>
       <button id="exfResetBtn" class="secondary">Reiniciar coleta</button>
       <button id="exfExportBtn" class="secondary">Exportar hashes/candidatos</button>
       <label>Boot <input id="exfBoot" type="number" min="1" max="99" value="1" style="width:56px"></label>
     </div>
-    <small>Você só fica parado na cena pedida e aperta coletar. A LUNA classifica a memória (XO/DEVICE fora), lê só páginas legíveis em chunks guardados e guarda hashes — sem dump e sem escrever no jogo. Repita seguindo as cenas; no 2º boot do console, mude Boot para 2.</small>
+    <small>Você só fica parado na cena pedida e aperta coletar. A LUNA classifica a memória (XO/DEVICE fora), lê só páginas legíveis em chunks guardados e guarda hashes — sem dump e sem escrever no jogo. Repita seguindo as cenas; no 2º boot do console, mude Boot para 2. A coleta é salva no console a cada captura e retomada sozinha ao reabrir/reiniciar — não precisa fazer tudo de uma vez. Errou a cena? Desfazer última e refazer, sem perder o resto.</small>
   </div>
   <small>Toggle salvo no console. OFF = kill switch/rollback imediato (também Ctrl+Alt+I no jogo ou reboot). Perfil conhecido: PPSA38500 01.002.001. Outra versão/edição/firmware = compatibilidade (só coleta; experimental só com assinatura única + backup + kill switch). Desconhecido nunca escreve. Nenhuma versão é prometida sem prova no console.</small>
   </span></div>
@@ -321,18 +322,18 @@ footer{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;color:
   var exfScene=document.getElementById('exfScene'),exfProg=document.getElementById('exfProgress'),
       exfVm=document.getElementById('exfVmmap'),exfCap=document.getElementById('exfCaptureBtn'),
       exfCan=document.getElementById('exfCancelBtn'),exfRes=document.getElementById('exfResetBtn'),
-      exfExp=document.getElementById('exfExportBtn'),exfBoot=document.getElementById('exfBoot'),exfCur=null;
+      exfExp=document.getElementById('exfExportBtn'),exfUndo=document.getElementById('exfUndoBtn'),exfBoot=document.getElementById('exfBoot'),exfCur=null;
   function exfRender(d){exfCur=d;var w=d.wizard||{},c=d.coverage||{},m=d.vmmap||{};
     exfScene.textContent='cena pedida: '+(w.scene||'?')+' — '+(w.instruction_pt||'');
     exfProg.textContent='progresso: E '+c.labelled_e+'/'+c.target_e+' · F '+c.labelled_f+'/'+c.target_f+
       ' · negativos '+c.labelled_neg+'/'+c.target_neg+' · boots '+c.boots+'/2 · '+
       Math.round((c.permille||0)/10)+'%'+(d.running?' · COLETANDO '+d.running_scene+' ('+d.progress_pages+' páginas)':'')+
       ' · candidatos '+(d.candidates_surviving||0)+' sobreviventes/'+(d.candidates_total||0)+
-      ' · último: '+(d.last_reason||'-');
+      ' · último: '+(d.last_reason||'-')+(d.resumed?' · RETOMADA DO DISCO':'')+(d.persisted?' · salva no console':' · ainda não salva')+((d.shadow&&d.shadow.events)?' · sombra só-log: '+d.shadow.events+' eventos, keep '+d.shadow.keep:'');
     exfVm.textContent=m.valid?('vmmap: '+m.vma_readable+' legíveis · '+m.vma_xo+' XO fora · '+
       m.vma_device+' DEVICE fora · '+m.vma_unknown+' desconhecidas fora · text='+m.text_prot):'vmmap: ainda não classificado';
     exfCap.disabled=!tok||!!d.running;exfCan.disabled=!tok||!d.running;
-    exfRes.disabled=!tok||!!d.running;exfExp.disabled=!tok;}
+    exfRes.disabled=!tok||!!d.running;exfExp.disabled=!tok;exfUndo.disabled=!tok||!!d.running||!d.undo_available;}
   function exfPoll(){fetch('/api/exf_scan?action=status&token='+encodeURIComponent(tok))
     .then(function(r){return r.json();}).then(exfRender)
     .catch(function(){exfScene.textContent='cena: nao consegui ler /api/exf_scan';});}
@@ -343,6 +344,7 @@ footer{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;color:
     exfSend('capture',{scene:exfCur.wizard.scene,boot:exfBoot.value||'1'});};
   exfCan.onclick=function(){exfSend('cancel');};
   exfRes.onclick=function(){exfSend('reset');};
+  exfUndo.onclick=function(){exfSend('undo');};
   exfExp.onclick=function(){fetch('/api/exf_export?token='+encodeURIComponent(tok))
     .then(function(r){return r.text();}).then(function(t){
       var a=document.createElement('a');

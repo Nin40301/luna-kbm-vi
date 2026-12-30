@@ -835,10 +835,27 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     KbmV24Gate v24g={ev.title_id,ev.game_version,ev.firmware,ev.signature_unique,
       ev.prompt_signal_ok,ev.backup_verified,ev.user_approved,ev.kill_switch_ready,0}; /* rollback v23: arquivo preservado na VM, nao provado no console */
     KbmV24GateDecision v24d=kbm_v24_gate_decide(&v24g);
-    /* v25 pre-console E x F collection: honest defaults until the
-     * console collector fills them; would_show stays keep. */
+    /* v28: real collection session summary (coverage, wizard scene,
+     * text_prot, resumed/persisted, shadow counters). would_show
+     * stays keep until a tuple is proven on the console. */
     KbmExfProvenance exf = kbm_exf_provenance_default();
-    KbmExfWizard exf_wiz; kbm_exf_wizard_init(&exf_wiz);
+    KbmV28Summary exf_sum;
+    memset(&exf_sum, 0, sizeof exf_sum);
+    exf_sum.scene = KBM_EXF_SCENE_N;
+    snprintf(exf_sum.text_prot, sizeof exf_sum.text_prot, "unknown");
+    snprintf(exf_sum.shadow.last_reason,
+             sizeof exf_sum.shadow.last_reason, "not_collected");
+    snprintf(exf_sum.shadow.last_source,
+             sizeof exf_sum.shadow.last_source, "none");
+    if (api->exf_summary) api->exf_summary(api->user, &exf_sum);
+    exf.coverage = exf_sum.coverage;
+    exf.text_prot = exf_sum.text_prot;
+    if (exf_sum.captures_accepted)
+        exf.would_reason = exf_sum.shadow.last_reason;
+    const char *exf_provenance = exf_sum.resumed
+        ? "resumed_from_disk_collecting"
+        : exf_sum.captures_accepted ? "collecting_on_console"
+                                    : "not_collected_yet";
     /* No prompt signal collected yet: triangle stays ambiguous, no F claim. */
     const KbmV24Action *tri_f = ev.prompt_signal_ok == 1
         ? kbm_v24_resolve_prompt(KBM_V24_CTX_FOOT,"triangle","vehicle_enter_exit") : NULL;
@@ -888,8 +905,12 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"divergences\":%u,\"permille\":%u,\"met\":%d},"
       "\"text_prot\":\"%s\",\"signature\":\"%s\","
       "\"would_show\":\"%s\",\"would_reason\":\"%s\","
+      "\"resumed\":%d,\"persisted\":%d,\"history\":%u,"
+      "\"captures_accepted\":%u,"
+      "\"shadow\":{\"events\":%llu,\"keep\":%llu,\"show_e\":%llu,"
+      "\"show_f\":%llu,\"draws_nothing\":1,\"alters_input\":0},"
       "\"renderer_ready\":0,\"collect_only\":1,"
-      "\"provenance\":\"pre_console_not_collected\"}}",
+      "\"provenance\":\"%s\"}}",
       mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
       d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
       ev.game_version,
@@ -910,15 +931,19 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       v25d.write_allowed, v25d.collect_only, v25d.triangle_f,
       v25d.experimental, v25d.reason, v25d.missing_pt, v25key,
       kbm_exf_source_name(exf.signal_source),
-      kbm_exf_scene_name(exf_wiz.scene),
-      kbm_exf_scene_instruction_pt(exf_wiz.scene),
+      kbm_exf_scene_name(exf_sum.scene),
+      kbm_exf_scene_instruction_pt(exf_sum.scene),
       exf.coverage.labelled_e, exf.coverage.labelled_f,
       exf.coverage.labelled_neg, KBM_EXF_TARGET_E, KBM_EXF_TARGET_F,
       KBM_EXF_TARGET_NEG, exf.coverage.boots, exf.coverage.divergences,
       kbm_exf_coverage_permille(&exf.coverage),
       kbm_exf_coverage_met(&exf.coverage),
       exf.text_prot, kbm_exf_signature_name(exf.signature),
-      kbm_prompt_render_show_name(exf.would_show), exf.would_reason);
+      kbm_prompt_render_show_name(exf.would_show), exf.would_reason,
+      exf_sum.resumed, exf_sum.persisted, exf_sum.history_count,
+      exf_sum.captures_accepted,
+      exf_sum.shadow.events, exf_sum.shadow.keep,
+      exf_sum.shadow.show_e, exf_sum.shadow.show_f, exf_provenance);
     if (api->unlock) api->unlock(api->user);
     return (len<0||(size_t)len>=n)?-1:len;
 }

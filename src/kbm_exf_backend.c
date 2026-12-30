@@ -55,6 +55,10 @@ void kbm_exf_session_init(KbmExfSession *s) {
     kbm_exf_wizard_init(&s->wizard);
     snprintf(s->last_reason, sizeof s->last_reason, "idle");
     snprintf(s->vmmap.text_prot, sizeof s->vmmap.text_prot, "unknown");
+    snprintf(s->shadow.last_reason, sizeof s->shadow.last_reason,
+             "not_collected");
+    snprintf(s->shadow.last_source, sizeof s->shadow.last_source, "none");
+    snprintf(s->persist_reason, sizeof s->persist_reason, "not_saved_yet");
 }
 
 void kbm_exf_session_reset(KbmExfSession *s) {
@@ -134,9 +138,23 @@ int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap) {
              kbm_exf_scene_name(s->captures[cap->scene][slot].scene));
     /* Wizard only advances when the capture is the scene it asked
      * for; out-of-order manual captures still store evidence. */
-    if (s->captures[cap->scene][slot].scene == s->wizard.scene)
+    int advanced =
+        s->captures[cap->scene][slot].scene == s->wizard.scene;
+    if (advanced)
         kbm_exf_wizard_record(&s->wizard,
                               s->captures[cap->scene][slot].boot_id);
+    /* v28: history for undo/persistence. Ring: drop oldest entry;
+     * coverage counts stay (they are the acceptance record). */
+    if (s->history_count >= KBM_EXF_HISTORY_MAX) {
+        memmove(&s->history[0], &s->history[1],
+                sizeof(KbmExfHistoryEntry) * (KBM_EXF_HISTORY_MAX - 1));
+        s->history_count = KBM_EXF_HISTORY_MAX - 1;
+    }
+    s->history[s->history_count].scene = s->captures[cap->scene][slot].scene;
+    s->history[s->history_count].boot_id =
+        s->captures[cap->scene][slot].boot_id;
+    s->history[s->history_count].wizard_advanced = advanced;
+    s->history_count++;
     return 1;
 }
 
@@ -305,6 +323,19 @@ static void status_body(const KbmExfSession *s, Jw *j, int full) {
         }
         jw(j, "]");
     }
+    jw(j, ",\"resumed\":%d,\"persisted\":%d,\"persist_reason\":\"%s\","
+          "\"history\":%u,\"undo_available\":%d,"
+          "\"shadow\":{\"events\":%llu,\"keep\":%llu,\"show_e\":%llu,"
+          "\"show_f\":%llu,\"stale\":%llu,\"button_only\":%llu,"
+          "\"no_tuple\":%llu,\"gate_closed\":%llu,"
+          "\"last_reason\":\"%s\",\"last_source\":\"%s\","
+          "\"draws_nothing\":1,\"alters_input\":0}",
+       s->resumed, s->persisted, s->persist_reason, s->history_count,
+       s->history_count > 0,
+       s->shadow.events, s->shadow.keep, s->shadow.show_e,
+       s->shadow.show_f, s->shadow.stale, s->shadow.button_only,
+       s->shadow.no_tuple, s->shadow.gate_closed,
+       s->shadow.last_reason, s->shadow.last_source);
     jw(j, ",\"export\":\"hashes_and_candidates_only_no_dump\","
           "\"renderer_ready\":0,\"collect_only\":1}");
 }

@@ -1,40 +1,32 @@
-# v27 zoom/ADS medido — Miguel (NÃO é a v100, ícone ainda não troca)
+# LUNA KBM VI v28 — teste do Miguel (coleta E×F estável)
 
-**O que mudou:** mirando (ADS) e no scope, a velocidade da mira agora
-segue o zoom do próprio jogo (medido da câmera, uma fonte só): quanto
-mais zoom, mais lenta a mira na tela — igual PC. Antes ADS/scope
-girava na mesma velocidade do hip (rápido demais na tela). Se o zoom
-medido não for confiável, cai no comportamento da v26 e o log diz o
-motivo (`CAMERA-ZOOM ... source=fallback reason=...`).
-
-Sensibilidades separadas e **salvas de verdade** agora: hip (cm/360),
-ADS %, scope %, veículo % e Y %. Os % são preferência sua (100 =
-neutro), aplicados uma vez só sobre o zoom do jogo — não empilha.
-Na primeira abertura da v27 elas voltam ao padrão atual (25 cm/360,
-100%) uma única vez; depois o que você ajustar fica.
-
-**O que NÃO mudou:** ícone de PC dentro do GTA ainda não existe
-(gate/coletor da v25 intactos, toggle OFF). Histerese/um dono da v26
-intactos. Mapeamento igual.
+Não é a v100 e ainda não troca ícone. A v28 faz a coleta completa
+ser possível: ela salva no console a cada captura e retoma sozinha
+ao reabrir/reiniciar. É essa coleta que libera a sombra (v29) e o
+primeiro ícone real (v30).
 
 ## Instalar
-1. Backup do save. Desbloqueio normal, GTA 01.002.001 offline.
-2. Excluir a LUNA antiga, instalar só este PKG (Jogos, **01.027.000**),
-   abrir sem PSN, seguir a tela guiada; Enter abre o GTA.
-3. Se der tela preta/LUNA-E04 de novo: foto + reboot e me manda.
+1. Backup do save. Desbloqueio normal e esperar
+   `FPKG patch installed successfully`.
+2. Excluir a LUNA antiga, instalar só este PKG (Jogos, 01.028.000),
+   abrir sem PSN. Ficar no GTA 01.002.001 offline.
+3. Confirmar que a tela guiada sobe (sem tela preta). Enter abre o GTA.
 
-## Testar o zoom (2 minutos)
-1. Pan lento constante a pé (hip), depois mirando (RMB), depois no
-   scope com zoom máximo (scroll mirando): a velocidade **na tela**
-   tem que ficar parecida nos três, sem acelerar no zoom.
-2. Flick no scope: para onde mirou, sem passar do alvo.
-3. Veículo: olhar em volta com o mouse, velocidade normal.
-4. Se quiser, ajuste ADS/scope/veículo/Y % na página de ajustes,
-   feche e reabra a LUNA: tem que continuar como você deixou.
+## Coletar (você só fica parado na cena e aperta coletar)
+1. No GTA, F10/F11 → seção "Coleta automática E×F". Boot = 1.
+2. Seguir a cena pedida: **N** sem prompt → **E** interagir longe
+   de veículo → **N** → **F** a pé na porta do carro (não entrar)
+   → **N** → **V** dentro do veículo → **N** → **M** menu/mapa.
+   Repetir seguindo o wizard (meta: E 20 · F 20 · negativos 10).
+3. Errou a cena? Botão **"Desfazer última"** e refazer — não perde
+   o resto.
+4. Pode fechar a LUNA e continuar depois: a coleta fica salva e a
+   tela mostra "RETOMADA DO DISCO".
+5. Reiniciar o console, repetir o roteiro com **Boot = 2**.
+6. Botão **"Exportar hashes/candidatos"** → mandar o arquivo
+   `luna-exf-hashes-candidatos.json` + foto da tela de progresso.
 
-## Mandar de volta
-Vídeo curto se a mira no ADS/scope ainda estiver rápida/lenta demais,
-dizendo em qual passo. O log `CAMERA-ZOOM 5s` (zoom, escala, fonte,
-motivo de fallback) fica no log da LUNA para eu ler depois — ele
-prova se o zoom medido é o zoom de verdade no seu console.
-Rollback: excluir esta LUNA e reinstalar o PKG anterior guardado.
+## Se travar
+Foto do erro + reboot. Rollback: excluir a v28 e reinstalar o PKG
+v27 guardado. A coleta é somente leitura: não escreve no jogo nem
+no save.

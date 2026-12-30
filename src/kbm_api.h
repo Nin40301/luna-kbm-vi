@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "kbm_config.h"
 #include "kbm_test.h"
+#include "kbm_v28.h"
 
 typedef struct {
     int n;
@@ -145,6 +146,8 @@ typedef struct {
     int  (*exf_command)(void *user, const char *action, const char *scene,
                         unsigned boot_id, char *msg, size_t n);
     int  (*exf_json)(void *user, int full_export, char *buf, size_t n);
+    /* v28: real collection summary for prompt-icons API. lock NOT held. */
+    void (*exf_summary)(void *user, KbmV28Summary *out);
 } KbmApi;
 
 /* Full state: {"runtime":{...},"config":{...},"keys":[...]}. Takes the lock.

@@ -1,5 +1,13 @@
 # Changelog — LUNA KBM VI
 
+## v28 — coleta/sombra E×F estável (persistência entre boots)
+
+- Sessão de coleta E×F salva no console a cada captura aceita (`/data/ps5-control-hub/exf-session.bin`, hashes apenas, checksum+validação) e retomada automaticamente ao reabrir/reiniciar/reinstalar — a coleta de 2 boots deixa de apagar no reboot.
+- Desfazer última captura (UI + API `undo`): cena errada não conta, coverage/boots recalculados, wizard repede a cena.
+- Sombra só-log: contadores `would_show` E/F/keep por captura, sem desenhar nada e sem alterar input; sem tupla provada, keep/button_only.
+- API de ícones mostra a sessão real (coverage/cena/resumed/persisted/sombra), não defaults fixos.
+- Nenhum import novo no payload (conjunto idêntico ao da v27). PKG Jogos 01.028.000. Ícone real segue bloqueado até coleta+sombra provadas (v29/v30).
+
 ## v27 — zoom/ADS medido, uma fonte de escala, sensibilidades persistidas
 
 - Zoom do jogo medido (`[rbx+0x30]/[rbx+0x34]`, amostrado a 16 ms) é a única escala de zoom: `escala = zoom × preferência/100`. ADS/scope desacelera na tela como PC; cave intacta, escala no produtor por eixo.

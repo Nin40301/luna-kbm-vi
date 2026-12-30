@@ -825,6 +825,57 @@ static pthread_mutex_t g_exf_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile int g_exf_cancel;
 static pthread_t g_exf_thread;
 
+/* v28: session persistence (hashes only) so the 2-boot collection
+ * survives closing LUNA / rebooting / reinstalling the PKG. */
+static const char *exf_session_path(void) {
+    /* Hardcoded: getenv would be a new payload import (E04 lesson). */
+    return "/data/ps5-control-hub/exf-session.bin";
+}
+static void exf_persist_locked(void) {
+    size_t cap = kbm_v28_session_blob_size(&g_exf);
+    if (!cap) {
+        g_exf.persisted = 0;
+        snprintf(g_exf.persist_reason, sizeof g_exf.persist_reason,
+                 "save_refused:too_big");
+        return;
+    }
+    uint8_t *blob = malloc(cap);
+    if (!blob) {
+        g_exf.persisted = 0;
+        snprintf(g_exf.persist_reason, sizeof g_exf.persist_reason,
+                 "save_failed:oom");
+        return;
+    }
+    int len = kbm_v28_session_serialize(&g_exf, blob, cap);
+    char tmp[300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", exf_session_path());
+    FILE *f = len > 0 ? fopen(tmp, "wb") : NULL;
+    int ok = f && fwrite(blob, 1, (size_t)len, f) == (size_t)len;
+    if (f) ok = fclose(f) == 0 && ok;
+    if (ok) ok = rename(tmp, exf_session_path()) == 0;
+    if (!ok) unlink(tmp);
+    free(blob);
+    g_exf.persisted = ok;
+    snprintf(g_exf.persist_reason, sizeof g_exf.persist_reason, "%s",
+             ok ? "saved_to_disk" : "save_failed:io");
+}
+static void exf_load_locked(void) {
+    /* open/read/close: already in the proven import set; fread is not. */
+    int fd = open(exf_session_path(), O_RDONLY);
+    if (fd < 0) return;
+    uint8_t *blob = malloc(KBM_V28_MAX_BLOB);
+    if (!blob) { close(fd); return; }
+    size_t len = 0;
+    while (len < KBM_V28_MAX_BLOB) {
+        ssize_t r = read(fd, blob + len, KBM_V28_MAX_BLOB - len);
+        if (r <= 0) break;
+        len += (size_t)r;
+    }
+    close(fd);
+    if (len) kbm_v28_session_deserialize(&g_exf, blob, len);
+    free(blob);
+}
+
 typedef struct {
     KbmExfIdentity id;
     uint64_t dmap;
@@ -839,7 +890,11 @@ typedef struct {
 } ExfWork;
 
 static void exf_ensure_init_locked(void) {
-    if (!g_exf_init) { kbm_exf_session_init(&g_exf); g_exf_init = 1; }
+    if (!g_exf_init) {
+        kbm_exf_session_init(&g_exf);
+        exf_load_locked(); /* v28: resume 2-boot collection */
+        g_exf_init = 1;
+    }
 }
 
 /* Coalescing page-table walk. Leaf flags: RW=2, PCD=0x10 (device-ish),
@@ -1063,6 +1118,19 @@ static void *exf_worker(void *arg) {
     size_t logged_pages = cap.page_count;
     pthread_mutex_lock(&g_exf_lock);
     int accepted = kbm_exf_session_accept(&g_exf, &cap);
+    if (accepted) {
+        /* v28 shadow log-only: no tuple is proven yet, so the honest
+         * decision is keep/button_only; counters only, no draw. */
+        KbmExfEvent ev;
+        memset(&ev, 0, sizeof ev);
+        ev.source = KBM_EXF_SRC_BUTTON_ONLY;
+        KbmPrGate gate;
+        memset(&gate, 0, sizeof gate);
+        KbmExfShadow sh = kbm_exf_shadow_decide(
+            &ev, NULL, 0, &gate, mono() / 1000000ull, 0);
+        kbm_v28_shadow_log(&g_exf, &sh);
+        exf_persist_locked();
+    }
     g_exf.running = 0;
     pthread_mutex_unlock(&g_exf_lock);
     if (!accepted) free(cap.pages);
@@ -1118,9 +1186,25 @@ int gta6_exf_command(const char *action, const char *scene,
             return -1;
         }
         kbm_exf_session_reset(&g_exf);
+        unlink(exf_session_path());
         pthread_mutex_unlock(&g_exf_lock);
         if (msg && n) snprintf(msg, n, "Coleta reiniciada.");
         return 0;
+    }
+    if (action && !strcmp(action, "undo")) {
+        if (g_exf.running) {
+            pthread_mutex_unlock(&g_exf_lock);
+            if (msg && n) snprintf(msg, n, "Coleta em andamento; cancele antes.");
+            return -1;
+        }
+        int undone = kbm_v28_session_undo_last(&g_exf);
+        if (undone) exf_persist_locked();
+        pthread_mutex_unlock(&g_exf_lock);
+        if (msg && n)
+            snprintf(msg, n, "%s", undone
+                     ? "Ultima captura desfeita; refaca a cena."
+                     : "Nada para desfazer.");
+        return undone ? 0 : -1;
     }
     if (!action || strcmp(action, "capture")) {
         pthread_mutex_unlock(&g_exf_lock);
@@ -1216,6 +1300,13 @@ int gta6_exf_json(int full_export, char *buf, size_t n) {
     return r;
 }
 
+void gta6_exf_summary(KbmV28Summary *out) {
+    pthread_mutex_lock(&g_exf_lock);
+    exf_ensure_init_locked();
+    kbm_v28_session_summary(&g_exf, out);
+    pthread_mutex_unlock(&g_exf_lock);
+}
+
 
 void gta6_shutdown(void) {
     pthread_mutex_lock(&g_lock6);
@@ -1260,6 +1351,14 @@ int gta6_exf_command(const char *action, const char *scene,
         if (msg && n) snprintf(msg, n, "Coleta reiniciada.");
         return 0;
     }
+    if (action && !strcmp(action, "undo")) {
+        int undone = kbm_v28_session_undo_last(&g_exf_host);
+        if (msg && n)
+            snprintf(msg, n, "%s", undone
+                     ? "Ultima captura desfeita; refaca a cena."
+                     : "Nada para desfazer.");
+        return undone ? 0 : -1;
+    }
     if (action && !strcmp(action, "capture")) {
         if (msg && n) snprintf(msg, n, "Coleta disponivel apenas no PS5 com o GTA aberto.");
         return -1;
@@ -1271,6 +1370,10 @@ int gta6_exf_json(int full_export, char *buf, size_t n) {
     if (!g_exf_host_init) { kbm_exf_session_init(&g_exf_host); g_exf_host_init = 1; }
     return full_export ? kbm_exf_session_export_json(&g_exf_host, buf, n)
                        : kbm_exf_session_status_json(&g_exf_host, buf, n);
+}
+void gta6_exf_summary(KbmV28Summary *out) {
+    if (!g_exf_host_init) { kbm_exf_session_init(&g_exf_host); g_exf_host_init = 1; }
+    kbm_v28_session_summary(&g_exf_host, out);
 }
 /* host tests: learned table lookup */
 int gta6_test_learned(uint32_t vt) { pthread_mutex_lock(&g_lock6); int l = learned_locked(vt); pthread_mutex_unlock(&g_lock6); return l; }
