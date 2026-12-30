@@ -11,6 +11,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "kbm_v27.h"
 
 #define GTA6_TITLE_ID "PPSA38500"   /* only title with proven raw-aim hook */
 /* All known GTA VI editions get the gta6 profile/manual layers; the hook
@@ -51,16 +52,29 @@ typedef struct {
     int hook_live;
     int hook_age_ms;        /* ms since frame_hits last advanced, -1 unknown */
     int camtime_age_ms;     /* ms since g_camtime_ms last advanced, -1 unknown/invalid */
-    /* v24 Etapa 1 (Claude): [rbx+0x30]/[rbx+0x34] multiplier pair x1000.
-     * Hypothesis: zoom/FOV. Logged/sampled only; mouse is NOT multiplied
-     * by it until hip/ADS/scope logs prove what it is. */
+    /* v24: [rbx+0x30]/[rbx+0x34] multiplier pair x1000 (zoom/FOV
+     * hypothesis). v27: sampled every 16 ms and used as the ONE zoom
+     * scale when plausible+fresh (kbm_v27 gates); otherwise declared
+     * fallback. zoom_* below describe the last feed decision. */
     int zoom_x_milli, zoom_y_milli, zoom_valid;
+    int zoom_age_ms;        /* sample age, -1 unknown */
+    int zoom_usable;        /* pair passed every v27 gate */
+    int zoom_scale_x_milli, zoom_scale_y_milli; /* effective scale */
+    int zoom_user_pct;      /* preference applied exactly once */
+    int zoom_context;       /* KbmV27Context */
+    int zoom_source;        /* KbmV27Source */
+    int zoom_reason;        /* KbmV27Reason (fallback reason) */
 } Gta6Info;
 
 /* Call often (inject thread). Attaches / detaches by itself; cheap when nothing changes. */
 void gta6_poll(uint64_t now_ns, int is_gta6_title, int hooks_allowed);
 /* want = every condition for raw aim is met except the hook itself. Returns 1 when raw aim is on. */
 int  gta6_set_wanted(int want);
+/* v26 hysteresis form: hold_silent=1 keeps the cave enabled through a
+ * silent hook while the bridge still owns the mouse for raw (the
+ * buffered accumulator flushes when frames return). mouse_recent
+ * drives the vehicle look-around hold. */
+int  gta6_set_wanted_ex(int want, int hold_silent, int mouse_recent);
 void gta6_info(Gta6Info *out);
 const char *gta6_state_name(int st);
 /* Mouse report from the owning mouse; only does anything while raw aim is on.
@@ -74,6 +88,15 @@ void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_p
  * only when cm360/dpi are invalid. */
 void gta6_feed_cm360(int dx_milli, int dy_milli, int cm360_x10, int dpi,
                      int yratio, int ads_pct, int invert_y, int ads_active);
+/* v27: separate persisted preferences per context (ADS/scope/vehicle,
+ * %; 100 = neutral). The measured game zoom is the only zoom scale;
+ * the preference is applied exactly once on top of it (kbm_v27). */
+void gta6_feed_cm360_ex(int dx_milli, int dy_milli, int cm360_x10, int dpi,
+                        int yratio, int ads_pct, int scope_pct,
+                        int vehicle_pct, int invert_y, int ads_active);
+/* v27: take the 5 s CAMERA-ZOOM log window. Returns 1 and fills buf
+ * when there was feed activity, else 0. */
+int gta6_zoom_log_take(char *buf, size_t n);
 /* Remember the KBM layer the player picked for the current vehicle class. */
 void gta6_learn_layer(uint32_t vehicle_class, int layer);
 /* Load / save the learned vehicle classes (watch loop, not the inject thread). */

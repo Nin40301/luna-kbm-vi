@@ -40,7 +40,7 @@ typedef struct {
 } KbmAction;
 
 typedef struct {               /* what "Restore factory keys" goes back to */
-    int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y, ads_pct, curve;
+    int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y, ads_pct, scope_pct, vehicle_pct, curve;
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
     int pedal_accel_ms, pedal_brake_ms; /* v22: W/S trigger ramp, 0 = instant */
     uint8_t key[KBM_MAX_ACTIONS][2];
@@ -53,7 +53,9 @@ typedef struct {
     const char *name, *name_en;     /* built-in or custom-pool strings (Spanish / English) */
     int sens, raw_sens, raw_cm360_x10, shift_mode, analog_sat_cps, mouse_dpi, yratio, smooth_ms, deadzone, invert_y;
     int curve;            /* 0..100 small-movement boost (0 = linear) */
-    int ads_pct;          /* sensitivity % while aiming (L2 held) */
+    int ads_pct;          /* v27: user preference % while aiming (game zoom is the scale) */
+    int scope_pct;        /* v27: user preference % in deep zoom/scope, default 100 */
+    int vehicle_pct;      /* v27: user preference % vehicle look-around, default 100 */
     int anti_jitter, y_stabilize, mouse_bias_x_milli, mouse_bias_y_milli, mouse_noise_milli;
     int pedal_accel_ms;   /* v22: accel ramp ms (GTA VI 160; 0 = instant) */
     int pedal_brake_ms;   /* v22: brake ramp ms (GTA VI 110; 0 = instant) */
@@ -89,7 +91,8 @@ typedef struct {
     int luna_v18_migrated; /* one-shot v18 interaction semantics migration done */
     int luna_v20_migrated; /* one-shot v20 GTA V logical map migration done */
     int luna_v21_migrated; /* one-shot v21: raw cm/360, shift mode, filters off */
-    int luna_v22_migrated; /* v22 seen; GTA aim is re-forced on EVERY config load, flag is informational */
+    int luna_v22_migrated; /* v22 seen; GTA aim filters re-forced on load, flag informational */
+    int luna_v27_migrated; /* v27 one-shot: sens set (hip cm/360, ADS/scope/vehicle/Y %) reset to the v26 forced baseline once, then persisted */
     int sens_migration_applied; /* runtime only: log/notify once */
     int input_repair_applied;   /* runtime only: v16 repaired a known bad bind */
     char input_repair_msg[192]; /* runtime only: what was repaired (for log/notify) */
@@ -191,18 +194,16 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m);
 int kbm_profile_repair_gta6(KbmProfile *p, char *msg, size_t n);
 int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_shot, int v18_one_shot);
 void kbm_profile_clamp(KbmProfile *p);
-/* v22: force the GTA VI aim set (raw_cm360_x10=250, mouse_dpi=800,
- * ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8,
- * bias/noise=0, yratio=100) over whatever was saved, preserving every
- * key.* remap, shift_mode, invert_y, sens/raw_sens, analog_sat_cps and
- * pedal_*_ms.  Called by kbm_config_defaults, by kbm_config_parse on
- * every load (not one-shot: a 360 calibration or UI tweak made during
- * a session does not survive the next opening), and for a custom
- * profile whose id is "gta6".  No-op for other profiles. */
+/* v27: baseline=1 resets the GTA sens set (hip raw_cm360_x10=250,
+ * ads/scope/vehicle/yratio=100, analog sens=16/sat=3000) -- used by
+ * defaults and the one-shot v27 migration only. baseline=0 forces
+ * only the aim filters (anti_jitter/y_stabilize/curve/deadzone=0,
+ * smooth_ms=8, bias/noise=0) and preserves the persisted sens set.
+ * Remaps, shift_mode, invert_y, informed DPI and pedal_*_ms always
+ * survive. No-op for other profiles. */
 void kbm_profile_force_gta6_aim(KbmProfile *p);
-/* baseline=1 also forces sens=16/analog_sat=3000 (every opening);
- * baseline=0 is an in-session API save: explicit sens/sat/DPI the user
- * just set must not become a dead control. */
+/* baseline=1: sens-set reset (defaults / v27 migration).
+ * baseline=0: API save / post-migration load; user sens persists. */
 void kbm_profile_force_gta6_aim_ex(KbmProfile *p, int baseline);
 int  kbm_profile_has_layers(const KbmProfile *p);   /* has vehicle-layer actions */
 

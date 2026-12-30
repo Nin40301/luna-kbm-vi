@@ -75,6 +75,15 @@ typedef struct {
     char aim_reason[32];    /* gate1 B1 single reason code */
     char aim_label[96];     /* gate1 PT-BR "Mira 1:1 ATIVA/INATIVA - motivo" */
     int raw_active;
+    char camera_state[16];  /* v26 hysteresis: raw|hold|fallback */
+    char camera_reason[32]; /* v26 last fall/block reason code */
+    int zoom_x_milli, zoom_y_milli, zoom_valid; /* v27 measured pair */
+    int zoom_age_ms, zoom_usable;
+    int zoom_scale_x_milli, zoom_scale_y_milli; /* v27 effective scale */
+    int zoom_user_pct;      /* v27 preference applied once */
+    char zoom_context[12];  /* hip|ads|scope|vehicle */
+    char zoom_source[16];   /* game_zoom|fallback|lock_zero */
+    char zoom_reason[24];   /* v27 fallback reason code */
     int settings_open;
     int focus_app, game_app;
     char gta_version[16];   /* exact GTA version if proven/detected, "" = unknown */

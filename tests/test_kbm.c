@@ -278,6 +278,7 @@ static void test_config_roundtrip(void) {
     a.open_settings_on_launch = 0;
     assert(a.f12_toggle == 0);
     a.f12_toggle = 1;
+    a.luna_v27_migrated = 1; /* as after load_config/migration */
     int n = kbm_config_write(&a, buf, sizeof(buf));
     assert(n > 0);
     kbm_config_defaults(&b);
@@ -1816,10 +1817,13 @@ static void test_v22_part_a(void) {
     assert(c.lang == KBM_LANG_PT && c.menu_hotkey == KBM_MENU_HOTKEY_F11);
     KbmProfile *re = kbm_config_profile(&c, "re2r");
     assert(re->sens == 33 && re->smooth_ms == 44 && re->deadzone == 20 && re->curve == 30);
-    /* Forced again on the next opening, even after an in-session tweak. */
+    /* v27: after the one-shot migration the sens set persists across
+     * openings; filters are still forced, DPI informed survives. */
     g->raw_cm360_x10 = 285; g->anti_jitter = 2; g->mouse_dpi = 3200;
-    kbm_config_parse(&c, "");
-    assert(g->raw_cm360_x10 == 250 && !g->anti_jitter && g->mouse_dpi == 3200); /* DPI informado sobrevive */
+    kbm_config_parse(&c, "[global]\nluna_v15_migrated=1\nluna_v16_migrated=1\n"
+                         "luna_v18_migrated=1\nluna_v20_migrated=1\n"
+                         "luna_v21_migrated=1\nluna_v22_migrated=1\nluna_v27_migrated=1\n");
+    assert(g->raw_cm360_x10 == 285 && !g->anti_jitter && g->mouse_dpi == 3200);
     assert(g->n <= KBM_MAX_ACTIONS);
     assert(kbm_profile_has_layers(g) == (int)(KBM_LAYER_BIT(KBM_LAYER_VEHICLE) |
         KBM_LAYER_BIT(KBM_LAYER_MOTO) | KBM_LAYER_BIT(KBM_LAYER_PASSENGER) |
@@ -1944,7 +1948,7 @@ static void test_v22_part_a(void) {
         }
     }
     /* Custom profiles: moto/passenger/NONE/pedal round-trip; a custom
-     * gta6 is forced too, explicit pedal 0 honoured. */
+     * gta6 keeps its file sens set (v27), explicit pedal 0 honoured. */
     {
         static KbmConfig cc; kbm_config_defaults(&cc);
         char err[128]; static char exp[65536];
@@ -1967,7 +1971,7 @@ static void test_v22_part_a(void) {
             "\"actions\":[{\"id\":\"fire\",\"label\":\"Disparar\",\"ps5\":\"R2\",\"pc\":[\"MOUSE1\",\"\"],\"layer\":\"foot\"}]}";
         assert(kbm_custom_load(&cc, gj, strlen(gj), err, sizeof(err)) >= 0);
         KbmProfile *cg = kbm_config_profile(&cc, "gta6");
-        assert(cg->raw_cm360_x10 == 250 && cg->mouse_dpi == 1600 && cg->sens == 16);
+        assert(cg->raw_cm360_x10 == 71 && cg->mouse_dpi == 1600 && cg->sens == 16); /* v27: file sens persists */
         assert(cg->pedal_accel_ms == 160 && cg->pedal_brake_ms == 110);
         assert(kbm_profile_action(cg, "dpad_right") &&
                kbm_profile_action(cg, "mode_moto") && kbm_profile_action(cg, "mode_passenger"));

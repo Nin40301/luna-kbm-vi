@@ -211,6 +211,19 @@ static uint32_t g_last_hits, g_reset_seq;
 static uint32_t g_tel_hits, g_tel_camtime, g_tel_cave_last;
 static int g_tel_camtime_valid, g_tel_rate_x10;
 static float g_tel_zoom_x, g_tel_zoom_y; static int g_tel_zoom_valid;
+static uint64_t g_tel_zoom_ns;              /* v27: zoom sample time */
+static KbmV27Lock g_zoom_lock;              /* v27 look-lock streak */
+static KbmV27Stats g_zoom_stats;            /* v27 CAMERA-ZOOM window */
+static KbmV27Decision g_zoom_last;          /* v27 last feed decision */
+static int g_zoom_last_valid;
+/* float -> milli without UB on NaN/huge: out-of-range sentinel keeps
+ * the kbm_v27 range gate as the single place that rejects it. */
+static int zoom_milli(float z) {
+    if (z != z) return 99999;               /* NaN */
+    if (z > 10.0f) return 99999;
+    if (z < -10.0f) return -99999;
+    return (int)(z * 1000.0f);
+}
 static uint32_t g_tel_prev_hits;
 static uint64_t g_tel_prev_ns;
 static uint32_t g_tel_prev_camtime;
@@ -336,6 +349,7 @@ static void detach_locked(const char *why) {
     g_pid = -1; g_base = g_cr3 = g_state_pa = 0;
     g_hooked = 0; g_enabled_val = 0; g_hook_live = 0;
     g_tel_camtime_valid = 0; g_tel_rate_x10 = 0; g_tel_prev_ns = 0; g_tel_zoom_valid = 0;
+    g_tel_zoom_ns = 0; kbm_v27_lock_init(&g_zoom_lock); g_zoom_last_valid = 0;
     g_in_vehicle = -1; g_vclass = 0; g_veh = 0; g_last_mouse_ns = 0;
     g_state = GTA6_ST_WAITING;
 }
@@ -536,11 +550,15 @@ int gta6_gearscan(int action, const char *path, char *msg, size_t n) {
 
 void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
     pthread_mutex_lock(&g_lock6);
-    /* v22 adaptive return: while the camera hook is not live (menu/map/
-     * weapon wheel just closed) poll fast so raw aim comes back in ~50 ms
-     * instead of up to 150 ms; steady gameplay keeps the cheap cadence.
-     * The body only does bounded read-only sampling under g_lock6. */
-    uint64_t call_gate = g_hook_live ? 50000000ull : 16000000ull;
+    /* v26: frame_hits telemetry every 16 ms while hooked, so hook_age
+     * (the hysteresis input) is quantized by ~16 ms instead of the old
+     * 150 ms poll -- a 250 ms hitch is now measured, not guessed.
+     * Vehicle/camtime/zoom/scan keep the v22 cadence (150 ms live,
+     * 50 ms returning) via slow_due below. Bounded read-only sampling
+     * under g_lock6; the report path no longer syscalls per report
+     * (v26 accumulator flushes at injector rate), so net calls drop. */
+    uint64_t call_gate = g_hooked ? 16000000ull
+                                  : (g_hook_live ? 50000000ull : 16000000ull);
     if (now - g_last_call_ns < call_gate) { pthread_mutex_unlock(&g_lock6); return; }
     g_last_call_ns = now;
     g_hooks_allowed = hooks_allowed;
@@ -560,21 +578,26 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
         pthread_mutex_unlock(&g_lock6);
         return;
     }
-    if (now - g_last_poll_ns < (g_hook_live ? 150000000ull : 50000000ull)) { pthread_mutex_unlock(&g_lock6); return; }
-    g_last_poll_ns = now;
+    int slow_due = now - g_last_poll_ns >= (g_hook_live ? 150000000ull : 50000000ull);
+    if (!slow_due && !g_hooked) { pthread_mutex_unlock(&g_lock6); return; }
+    if (slow_due) g_last_poll_ns = now;
     if (!alive()) { detach_locked("game closed"); pthread_mutex_unlock(&g_lock6); return; }
 
-    /* Setting changed while attached */
-    if (hooks_allowed && !g_hooked && g_state == GTA6_ST_DETECT) g_state = try_hook_locked();
-    if (hooks_allowed && g_hooked && g_state == GTA6_ST_DETECT) g_state = GTA6_ST_ATTACHED;
-    if (!hooks_allowed && g_hooked) {
-        set_enabled_locked(0);   /* the cave then runs the game's own three instructions: same as unhooked */
-        if (g_state == GTA6_ST_ATTACHED || g_state == GTA6_ST_ACTIVE) g_state = GTA6_ST_DETECT;
+    /* Setting changed while attached (slow cadence, as v22) */
+    if (slow_due) {
+        if (hooks_allowed && !g_hooked && g_state == GTA6_ST_DETECT) g_state = try_hook_locked();
+        if (hooks_allowed && g_hooked && g_state == GTA6_ST_DETECT) g_state = GTA6_ST_ATTACHED;
+        if (!hooks_allowed && g_hooked) {
+            set_enabled_locked(0);   /* the cave then runs the game's own three instructions: same as unhooked */
+            if (g_state == GTA6_ST_ATTACHED || g_state == GTA6_ST_ACTIVE) g_state = GTA6_ST_DETECT;
+        }
     }
 
     if (g_hooked) {
-        /* frame_hits (0x18) .. last_time (0x24) in one read; telemetry only. */
-        uint32_t tel[4] = {0, 0, 0, 0};
+        /* frame_hits (0x18) .. zoom_y (0x34) in one read. v27: the
+         * zoom pair rides the 16 ms telemetry cadence (was 150 ms),
+         * so the scale decision is never a stale ADS transition. */
+        uint32_t tel[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         if (state_rw(0x18, tel, sizeof(tel), 0)) { detach_locked("state unreadable"); pthread_mutex_unlock(&g_lock6); return; }
         uint32_t hits = tel[0];
         g_tel_hits = hits;
@@ -582,25 +605,37 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
         if (g_tel_prev_ns && now > g_tel_prev_ns) {
             uint64_t dh = hits - g_tel_prev_hits;   /* unsigned wrap-safe */
             uint64_t dt_ms = (now - g_tel_prev_ns) / 1000000ull;
-            if (dt_ms) g_tel_rate_x10 = (int)(dh * 10000ull / dt_ms);
-        }
-        g_tel_prev_hits = hits;
-        g_tel_prev_ns = now;
-        /* g_camtime_ms: read-only sample of the known RVA; failure just
-         * marks the value invalid, it never blocks detection/raw aim. */
-        uint32_t ct = 0;
-        g_tel_camtime_valid = phys_rw(g_base + CAMTIME_RVA, &ct, 4, 0) == 0;
-        if (g_tel_camtime_valid) {
-            g_tel_camtime = ct;
-            if (ct != g_tel_prev_camtime) { g_tel_prev_camtime = ct; g_camtime_change_ns = now; }
-        }
-        {   /* v24 Etapa 1: zoom/FOV multiplier pair, read-only sample */
-            float z[2] = {0, 0};
-            g_tel_zoom_valid = state_rw(0x30, z, sizeof(z), 0) == 0;
-            if (g_tel_zoom_valid) { g_tel_zoom_x = z[0]; g_tel_zoom_y = z[1]; }
+            if (dt_ms >= 50) {   /* v26: rate only on a stable window */
+                g_tel_rate_x10 = (int)(dh * 10000ull / dt_ms);
+                g_tel_prev_hits = hits;
+                g_tel_prev_ns = now;
+            }
+        } else { g_tel_prev_hits = hits; g_tel_prev_ns = now; }
+        if (slow_due) {
+            /* g_camtime_ms: read-only sample of the known RVA; failure just
+             * marks the value invalid, it never blocks detection/raw aim. */
+            uint32_t ct = 0;
+            g_tel_camtime_valid = phys_rw(g_base + CAMTIME_RVA, &ct, 4, 0) == 0;
+            if (g_tel_camtime_valid) {
+                g_tel_camtime = ct;
+                if (ct != g_tel_prev_camtime) { g_tel_prev_camtime = ct; g_camtime_change_ns = now; }
+            }
         }
         if (hits != g_last_hits) { g_last_hits = hits; g_hit_change_ns = now; }
-        g_hook_live = g_hit_change_ns && now - g_hit_change_ns < 350000000ull;
+        {   /* v27 zoom sample from the same read (tel[6..7] = 0x30/0x34) */
+            float z[2];
+            memcpy(z, &tel[6], sizeof(z));
+            g_tel_zoom_x = z[0]; g_tel_zoom_y = z[1];
+            g_tel_zoom_valid = 1;
+            g_tel_zoom_ns = now;
+            int hook_age = g_hit_change_ns
+                ? (int)((now - g_hit_change_ns) / 1000000ull) : -1;
+            kbm_v27_lock_feed(&g_zoom_lock, 1, zoom_milli(z[0]),
+                              zoom_milli(z[1]), 0, hook_age);
+        }
+        /* v26: menu/idle is declared only after 500 ms of silence
+         * (hysteresis holds raw ownership through it; see kbm_v26). */
+        g_hook_live = g_hit_change_ns && now - g_hit_change_ns < 500000000ull;
         if (now - g_last_cave_ns >= 1000000000ull) {   /* someone overwrote the cave? */
             g_last_cave_ns = now;
             uint8_t chk[sizeof(CAVE_BYTES)];
@@ -612,17 +647,28 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
             }
         }
     }
-    read_vehicle_locked();
-    scan_step_locked(now);
+    if (slow_due) {
+        read_vehicle_locked();
+        scan_step_locked(now);
+    }
     pthread_mutex_unlock(&g_lock6);
 }
 
-int gta6_set_wanted(int want) {
+int gta6_set_wanted(int want) { return gta6_set_wanted_ex(want, 0, 0); }
+
+/* v26: hold_silent=1 is the bridge hysteresis saying raw still owns
+ * the mouse through a silent hook (<=500 ms); the cave stays enabled
+ * so the buffered flush lands when frames return, with no reset
+ * bump. mouse_recent drives the vehicle look-around hold (reports
+ * now land in the accumulator, not directly in feed). */
+int gta6_set_wanted_ex(int want, int hold_silent, int mouse_recent) {
     pthread_mutex_lock(&g_lock6);
-    int on = want && g_hooked && g_hooks_allowed && g_hook_live;
+    int on = want && g_hooked && g_hooks_allowed && (g_hook_live || hold_silent);
     uint32_t en = 0;
     if (on) {
-        int hold = g_in_vehicle == 1 && g_last_mouse_ns && mono() - g_last_mouse_ns < VEH_HOLD_NS;
+        int hold = g_in_vehicle == 1 &&
+                   (mouse_recent ||
+                    (g_last_mouse_ns && mono() - g_last_mouse_ns < VEH_HOLD_NS));
         en = hold ? 2u : 1u;
     }
     if (on && g_enabled_val == 0) bump_reset_locked();   /* resync: no jump from deltas made while off */
@@ -646,9 +692,18 @@ void gta6_info(Gta6Info *o) {
     o->camtime_valid = g_hooked && g_tel_camtime_valid;
     o->cave_last_time_ms = g_tel_cave_last;
     o->hook_live = g_hook_live;
-    o->zoom_x_milli = g_tel_zoom_valid ? (int)(g_tel_zoom_x * 1000.0f) : 0;
-    o->zoom_y_milli = g_tel_zoom_valid ? (int)(g_tel_zoom_y * 1000.0f) : 0;
+    o->zoom_x_milli = g_tel_zoom_valid ? zoom_milli(g_tel_zoom_x) : 0;
+    o->zoom_y_milli = g_tel_zoom_valid ? zoom_milli(g_tel_zoom_y) : 0;
     o->zoom_valid = g_hooked && g_tel_zoom_valid;
+    o->zoom_age_ms = g_tel_zoom_ns
+        ? (int)((mono() - g_tel_zoom_ns) / 1000000ull) : -1;
+    o->zoom_usable = g_zoom_last_valid ? g_zoom_last.zoom_usable : 0;
+    o->zoom_scale_x_milli = g_zoom_last_valid ? g_zoom_last.scale_x_milli : 1000;
+    o->zoom_scale_y_milli = g_zoom_last_valid ? g_zoom_last.scale_y_milli : 1000;
+    o->zoom_user_pct = g_zoom_last_valid ? g_zoom_last.user_pct : 100;
+    o->zoom_context = g_zoom_last_valid ? (int)g_zoom_last.context : KBM_V27_CTX_HIP;
+    o->zoom_source = g_zoom_last_valid ? (int)g_zoom_last.source : KBM_V27_SRC_FALLBACK;
+    o->zoom_reason = g_zoom_last_valid ? (int)g_zoom_last.reason : KBM_V27_REASON_NO_SAMPLE;
     {
         uint64_t now = mono();
         o->hook_age_ms = g_hit_change_ns ? (int)((now - g_hit_change_ns) / 1000000ull) : -1;
@@ -659,11 +714,36 @@ void gta6_info(Gta6Info *o) {
 }
 
 static void feed_rad_locked(int dx_milli, int dy_milli, double rad_per_count,
-                            int yratio, int ads_pct, int invert_y, int ads_active) {
+                            int yratio, int ads_pct, int scope_pct,
+                            int vehicle_pct, int invert_y, int ads_active) {
     if (yratio < 25) yratio = 25; else if (yratio > 400) yratio = 400;
-    if (ads_pct < 25) ads_pct = 25; else if (ads_pct > 400) ads_pct = 400;
-    double rx = rad_per_count * (ads_active ? ads_pct / 100.0 : 1.0);
-    double ry = rx * yratio / 100.0;
+    /* v27: one zoom source. The measured game zoom (when plausible
+     * and fresh) scales the delta; the context preference is applied
+     * exactly once on top. Fallback/lock are declared in the decision
+     * and counted for the CAMERA-ZOOM log. */
+    uint64_t now = mono();
+    KbmV27Input zin;
+    memset(&zin, 0, sizeof(zin));
+    zin.zoom_valid = g_hooked && g_tel_zoom_valid;
+    zin.zoom_x_milli = zoom_milli(g_tel_zoom_x);
+    zin.zoom_y_milli = zoom_milli(g_tel_zoom_y);
+    zin.sample_age_ms = g_tel_zoom_ns
+        ? (int)((now - g_tel_zoom_ns) / 1000000ull) : -1;
+    zin.hook_age_ms = g_hit_change_ns
+        ? (int)((now - g_hit_change_ns) / 1000000ull) : -1;
+    zin.zero_streak = g_zoom_lock.zero_streak;
+    zin.ads_active = ads_active;
+    zin.in_vehicle = g_in_vehicle == 1;
+    zin.ads_pct = ads_pct;
+    zin.scope_pct = scope_pct;
+    zin.vehicle_pct = vehicle_pct;
+    KbmV27Decision zd = kbm_v27_decide(&zin);
+    g_zoom_last = zd;
+    g_zoom_last_valid = 1;
+    kbm_v27_stats_flush(&g_zoom_stats, &zin, &zd, dx_milli, dy_milli);
+    if (zd.source == KBM_V27_SRC_LOCK_ZERO) return; /* look lock: sum nothing */
+    double rx = rad_per_count * (zd.scale_x_milli / 1000.0);
+    double ry = rad_per_count * (zd.scale_y_milli / 1000.0) * yratio / 100.0;
     g_acc_yaw -= dx_milli / 1000.0 * rx;
     g_acc_pitch += (invert_y ? dy_milli : -dy_milli) / 1000.0 * ry;
     if (fabs(g_acc_yaw) > 1000.0 || fabs(g_acc_pitch) > 1000.0) {
@@ -688,12 +768,19 @@ void gta6_feed_milli(int dx_milli, int dy_milli, int sens, int yratio, int ads_p
     if (!g_hooked || !g_enabled_val) { pthread_mutex_unlock(&g_lock6); return; }
     g_last_mouse_ns = mono();
     if (sens < 1) sens = 1; else if (sens > 50) sens = 50;
-    feed_rad_locked(dx_milli, dy_milli, SENS_SCALE * sens, yratio, ads_pct, invert_y, l2_held);
+    feed_rad_locked(dx_milli, dy_milli, SENS_SCALE * sens, yratio, ads_pct, 100, 100, invert_y, l2_held);
     pthread_mutex_unlock(&g_lock6);
 }
 
 void gta6_feed_cm360(int dx_milli, int dy_milli, int cm360_x10, int dpi,
                      int yratio, int ads_pct, int invert_y, int ads_active) {
+    gta6_feed_cm360_ex(dx_milli, dy_milli, cm360_x10, dpi, yratio,
+                       ads_pct, 100, 100, invert_y, ads_active);
+}
+
+void gta6_feed_cm360_ex(int dx_milli, int dy_milli, int cm360_x10, int dpi,
+                        int yratio, int ads_pct, int scope_pct,
+                        int vehicle_pct, int invert_y, int ads_active) {
     if (!dx_milli && !dy_milli) return;
     pthread_mutex_lock(&g_lock6);
     if (!g_hooked || !g_enabled_val) { pthread_mutex_unlock(&g_lock6); return; }
@@ -705,12 +792,22 @@ void gta6_feed_cm360(int dx_milli, int dy_milli, int cm360_x10, int dpi,
     } else {
         rad = SENS_SCALE * 8;   /* legacy fallback, documented */
     }
-    feed_rad_locked(dx_milli, dy_milli, rad, yratio, ads_pct, invert_y, ads_active);
+    feed_rad_locked(dx_milli, dy_milli, rad, yratio, ads_pct, scope_pct, vehicle_pct, invert_y, ads_active);
     pthread_mutex_unlock(&g_lock6);
 }
 
 void gta6_feed(int dx, int dy, int sens, int yratio, int ads_pct, int invert_y, int l2_held) {
     gta6_feed_milli(dx * 1000, dy * 1000, sens, yratio, ads_pct, invert_y, l2_held);
+}
+
+int gta6_zoom_log_take(char *buf, size_t n) {
+    pthread_mutex_lock(&g_lock6);
+    KbmV27Stats win;
+    kbm_v27_stats_window_take(&g_zoom_stats, &win);
+    pthread_mutex_unlock(&g_lock6);
+    if (!kbm_v27_stats_window_active(&win)) return 0;
+    kbm_v27_format_log(buf, n, &win);
+    return 1;
 }
 
 /* ------------------------------------------------ v25 E x F scanner backend
@@ -1135,10 +1232,13 @@ void gta6_shutdown(void) {
 static int g_fake_state = GTA6_ST_OFF;
 void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) { (void)now; (void)hooks_allowed; g_fake_state = is_gta6 ? GTA6_ST_WAITING : GTA6_ST_OFF; }
 int  gta6_set_wanted(int want) { (void)want; return 0; }
-void gta6_info(Gta6Info *o) { memset(o, 0, sizeof(*o)); o->state = g_fake_state; o->in_vehicle = -1; o->in_menu = -1; o->vehicle_class = 0; o->learned_layer = -1; o->hook_age_ms = -1; o->camtime_age_ms = -1; }
+int  gta6_set_wanted_ex(int want, int hold_silent, int mouse_recent) { (void)want; (void)hold_silent; (void)mouse_recent; return 0; }
+void gta6_info(Gta6Info *o) { memset(o, 0, sizeof(*o)); o->state = g_fake_state; o->in_vehicle = -1; o->in_menu = -1; o->vehicle_class = 0; o->learned_layer = -1; o->hook_age_ms = -1; o->camtime_age_ms = -1; o->zoom_age_ms = -1; o->zoom_scale_x_milli = 1000; o->zoom_scale_y_milli = 1000; o->zoom_user_pct = 100; o->zoom_source = KBM_V27_SRC_FALLBACK; o->zoom_reason = KBM_V27_REASON_NO_SAMPLE; }
 void gta6_feed(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
 void gta6_feed_milli(int dx, int dy, int s, int y, int a, int i, int l) { (void)dx; (void)dy; (void)s; (void)y; (void)a; (void)i; (void)l; }
 void gta6_feed_cm360(int dx, int dy, int c, int d, int y, int a, int i, int l) { (void)dx; (void)dy; (void)c; (void)d; (void)y; (void)a; (void)i; (void)l; }
+void gta6_feed_cm360_ex(int dx, int dy, int c, int d, int y, int a, int s, int v, int i, int l) { (void)dx; (void)dy; (void)c; (void)d; (void)y; (void)a; (void)s; (void)v; (void)i; (void)l; }
+int gta6_zoom_log_take(char *buf, size_t n) { (void)buf; (void)n; return 0; }
 void gta6_shutdown(void) {}
 void gta6_note_input(int r2, int l2, int lx, int g) { (void)r2; (void)l2; (void)lx; (void)g; }
 static int g_fake_scan;

@@ -22,6 +22,8 @@ void kbm_mapping_defaults(KbmMapping *m) {
     m->invert_y = 0;
     m->wheel_ms = 80;
     m->ads_pct = 100;
+    m->scope_pct = 100;   /* v27 neutral preference; game zoom is the scale */
+    m->vehicle_pct = 100; /* v27 neutral preference */
     m->pointer_sens = 10;
     m->anti_jitter = 0;
     m->y_stabilize = 0;
@@ -226,6 +228,19 @@ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
 }
 
 int kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns) {
+    return kbm_mouse_i32_ex(e, owner, buttons, dx, dy, wheel, t_ns, 0);
+}
+
+void kbm_clear_mouse_ring(KbmEngine *e) {
+    if (!e) return;
+    e->ring_n = 0;
+    e->ring_head = 0;
+    e->stick_carry_x_milli = e->stick_carry_y_milli = 0;
+    e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
+    e->jitter.stab_held_y_milli = 0;
+}
+
+int kbm_mouse_i32_ex(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns, int suppress_motion) {
     if (owner < 0) return 0;
     if (e->mouse_owner >= 0 && e->mouse_owner != owner) {
         int any = (buttons & 0x1f) || dx || dy || wheel;
@@ -236,13 +251,22 @@ int kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t 
         int d = (buttons >> b) & 1;
         if (d != e->down[KBM_KEY_MOUSE1 + b]) press_edge(e, (uint8_t)(KBM_KEY_MOUSE1 + b), d);
     }
-    if ((dx || dy) && e->map.mouse_dpad && !e->pointer_mode) {
+    if ((dx || dy) && e->map.mouse_dpad && !e->pointer_mode && !suppress_motion) {
         e->dpad_ax += dx; e->dpad_ay += dy;
         e->dpad_last_move = t_ns;
     }
     {
         int fx_milli, fy_milli;
-        if (e->pointer_mode || e->map.mouse_dpad) {
+        if (suppress_motion) {
+            /* v26: raw aim owns dx/dy. Buttons/wheel above/below still
+             * count; the analog ring and jitter state stay clean. */
+            fx_milli = fy_milli = 0;
+            e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
+            e->jitter.stab_held_y_milli = 0;
+            e->jitter.prev_x_milli = e->jitter.prev_y_milli = 0;
+            e->jitter.prev_sign_x = e->jitter.prev_sign_y = 0;
+            e->jitter.last_move_ns = e->jitter.last_y_ns = 0;
+        } else if (e->pointer_mode || e->map.mouse_dpad) {
             fx_milli = dx * 1000; fy_milli = dy * 1000;
             e->jitter.held_x_milli = e->jitter.held_y_milli = 0;
             e->jitter.stab_held_y_milli = 0;
@@ -815,7 +839,11 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
      * any L2 (T talk, S brake in a car, macros). */
     if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
         (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2))
-        sens_pct = sens_pct * clampi(e->map.ads_pct, 25, 400) / 100;
+        sens_pct = sens_pct * clampi(e->map.ads_pct, 10, 400) / 100;
+    else if (e->layer != KBM_LAYER_FOOT && e->layer != KBM_LAYER_BOTH)
+        /* v27: vehicle preference in the analog fallback too, once.
+         * No game zoom exists on this path, so nothing stacks. */
+        sens_pct = sens_pct * clampi(e->map.vehicle_pct ? e->map.vehicle_pct : 100, 10, 400) / 100;
     int dz = clampi(e->map.deadzone, 0, 90);
     /* Keep milli-stick precision through Y scaling and radial shaping.
      * Truncating X/Y to whole stick units first made slow diagonal mouse

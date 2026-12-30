@@ -66,6 +66,13 @@ try:
     assert api("/api/profile?id=gta6&anti_jitter=2&y_stabilize=50")[1]["ok"]
     gp = prof("gta6")
     assert gp["anti_jitter"] == 0 and gp["y_stabilize"] == 0  # v22 forced, API cannot re-enable filters
+    # v27: separate sens preferences persist via API (not forced back)
+    assert api("/api/profile?id=gta6&ads_pct=85&scope_pct=60&vehicle_pct=130&yratio=90&raw_cm360_x10=320")[1]["ok"]
+    gp = prof("gta6")
+    assert gp["ads_pct"] == 85 and gp["scope_pct"] == 60 and gp["vehicle_pct"] == 130
+    assert gp["yratio"] == 90 and gp["raw_cm360_x10"] == 320
+    rt = api("/api/state")[1]["runtime"]
+    assert rt["zoom_source"] in ("game_zoom", "fallback", "lock_zero") and "zoom_scale_x_milli" in rt
     acts = {a["id"]: a for a in gp["actions"]}
     assert acts["move_down"]["keys"][0] == "S" and acts["crouch"]["keys"] == ["LCTRL", ""] and acts["look_back"]["keys"][0] == "C", acts["crouch"]
     assert acts["weapon_next"]["keys"][0] == "WHEEL_UP" and acts["weapon_prev"]["keys"][0] == "WHEEL_DOWN"
@@ -174,7 +181,8 @@ try:
     assert acc["raw_value"] == "0" and acc["fallback_value"] == "maximo", acc
     curve = [c for c in hud["checklist"] if c["id"] == "aim_curve"][0]
     assert "Linear" in curve["value"] and "Agressiva" in curve["value"], curve
-    assert hud["dpi_informed"] == hud["mouse_dpi"] and hud["raw_cm360_x10"] == 250
+    assert hud["dpi_informed"] == hud["mouse_dpi"] and hud["raw_cm360_x10"] == 320  # v27 persisted
+    assert hud["scope_pct"] == 60 and hud["vehicle_pct"] == 130 and "zoom_source" in hud
     assert hud["toast_icon"]["supported"] == 0 and hud["toast_icon"]["icon_uri"] is None
     # remaps are reflected live, then restored
     assert api("/api/bind?profile=gta6&action=aim&slot=0&key=R")[1]["ok"]

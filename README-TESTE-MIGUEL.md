@@ -1,42 +1,40 @@
-# Coleta v25 — Miguel (pacote de coleta, NÃO é a v25 completa)
+# v27 zoom/ADS medido — Miguel (NÃO é a v100, ícone ainda não troca)
 
-**O que é:** PKG único com toggle Ícones reais ON/OFF (padrão OFF),
-coletor automático E×F + wizard de cenas + scanner somente leitura.
-**Ícone trocado dentro do jogo ainda NÃO existe** — esta coleta é o que
-falta para provar o sinal E×F e a assinatura. Nada é escrito no jogo;
-a LUNA guarda só hashes/candidatos, sem dump.
+**O que mudou:** mirando (ADS) e no scope, a velocidade da mira agora
+segue o zoom do próprio jogo (medido da câmera, uma fonte só): quanto
+mais zoom, mais lenta a mira na tela — igual PC. Antes ADS/scope
+girava na mesma velocidade do hip (rápido demais na tela). Se o zoom
+medido não for confiável, cai no comportamento da v26 e o log diz o
+motivo (`CAMERA-ZOOM ... source=fallback reason=...`).
 
-## Instalar (um boot por vez)
-1. Backup do save. Desbloqueio normal, esperar
-   "FPKG patch installed successfully". Ficar no GTA 01.002.001 offline.
-2. Excluir a LUNA antiga, instalar só este PKG (Jogos, **01.025.000**),
+Sensibilidades separadas e **salvas de verdade** agora: hip (cm/360),
+ADS %, scope %, veículo % e Y %. Os % são preferência sua (100 =
+neutro), aplicados uma vez só sobre o zoom do jogo — não empilha.
+Na primeira abertura da v27 elas voltam ao padrão atual (25 cm/360,
+100%) uma única vez; depois o que você ajustar fica.
+
+**O que NÃO mudou:** ícone de PC dentro do GTA ainda não existe
+(gate/coletor da v25 intactos, toggle OFF). Histerese/um dono da v26
+intactos. Mapeamento igual.
+
+## Instalar
+1. Backup do save. Desbloqueio normal, GTA 01.002.001 offline.
+2. Excluir a LUNA antiga, instalar só este PKG (Jogos, **01.027.000**),
    abrir sem PSN, seguir a tela guiada; Enter abre o GTA.
-3. Dentro do GTA: **F10/F11** → seção "Coleta automática E×F
-   (somente leitura)". Boot = **1**.
+3. Se der tela preta/LUNA-E04 de novo: foto + reboot e me manda.
 
-## Cenas — só ficar parado e apertar "Estou na cena — coletar"
-O wizard pede nesta ordem, repetindo: **N → E → N → F → N → V → N → M**
-- **N** — sem prompt nenhum na tela (longe de carro/item).
-- **E** — prompt de interagir/pegar visível, longe de veículo.
-- **F** — a pé ao lado da porta do carro, prompt de entrar visível.
-  Não entrar ainda.
-- **V** — dentro do veículo.
-- **M** — menu/mapa/roda de armas aberto.
-Esperar cada coleta terminar antes de mudar de cena. Meta da tela:
-20× E, 20× F, 10 negativos. Se errar a cena, Cancelar e repetir;
-captura errada não conta como evidência.
-
-## Segundo boot
-Reiniciar o console, repetir o roteiro com Boot = **2** (mesmas cenas).
-Só com 2 boots o candidato é aceito.
+## Testar o zoom (2 minutos)
+1. Pan lento constante a pé (hip), depois mirando (RMB), depois no
+   scope com zoom máximo (scroll mirando): a velocidade **na tela**
+   tem que ficar parecida nos três, sem acelerar no zoom.
+2. Flick no scope: para onde mirou, sem passar do alvo.
+3. Veículo: olhar em volta com o mouse, velocidade normal.
+4. Se quiser, ajuste ADS/scope/veículo/Y % na página de ajustes,
+   feche e reabra a LUNA: tem que continuar como você deixou.
 
 ## Mandar de volta
-1. Botão **"Exportar hashes/candidatos"** → arquivo
-   `luna-exf-hashes-candidatos.json` — mandar esse arquivo.
-2. Foto da tela F10/F11 com progresso/coverage e vmmap.
-3. Só se travar: foto do erro.
-
-## Se travar / rollback
-Foto + reboot. Rollback: excluir esta LUNA e reinstalar o PKG v24
-guardado (`app-v24/entrega/v24/`). Toggle OFF / Ctrl+Alt+I desliga
-na hora; a coleta nunca escreve no jogo.
+Vídeo curto se a mira no ADS/scope ainda estiver rápida/lenta demais,
+dizendo em qual passo. O log `CAMERA-ZOOM 5s` (zoom, escala, fonte,
+motivo de fallback) fica no log da LUNA para eu ler depois — ele
+prova se o zoom medido é o zoom de verdade no seu console.
+Rollback: excluir esta LUNA e reinstalar o PKG anterior guardado.

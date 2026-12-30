@@ -110,7 +110,9 @@ typedef struct {
     int curve;           /* 0..100 boost for small movements (0 = linear) */
     int invert_y;
     int wheel_ms;        /* how long a wheel notch "holds" its output */
-    int ads_pct;         /* 25..400 % of sens while aiming (any key mapped to L2 held) */
+    int ads_pct;         /* v27: 10..400 % user preference while aiming; zoom itself comes from the game (kbm_v27), never stacked */
+    int scope_pct;       /* v27: 10..400 % user preference in deep zoom (scope), default 100 */
+    int vehicle_pct;     /* v27: 10..400 % user preference for vehicle look-around, default 100 */
     int pointer_sens;    /* 1..50 cursor speed in pointer mode */
     int anti_jitter;     /* 0 off, 1 light, 2 strong (oscillation filter) */
     int y_stabilize;     /* 0..100 tiny-Y reduction while X dominates */
@@ -181,6 +183,14 @@ int  kbm_keyboard(KbmEngine *e, int owner, const uint8_t *report, size_t n);
 int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
 /* v21 int32 mouse path: no int8 truncation/carry before engine or raw aim. */
 int  kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns);
+/* v26 one-owner mouse: suppress_motion=1 processes buttons/wheel but
+ * keeps dx/dy out of the analog ring and dpad accumulator (raw aim
+ * owns the motion; nothing is left to replay on a fall). */
+int  kbm_mouse_i32_ex(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns, int suppress_motion);
+/* v26: clear only the analog mouse ring + stick carry (macros, wheel
+ * and held keys survive). Called on raw acquire/fall and every tick
+ * raw owns the mouse, so the ring is always clean under raw. */
+void kbm_clear_mouse_ring(KbmEngine *e);
 void kbm_disconnect(KbmEngine *e, int owner);
 void kbm_release_all(KbmEngine *e); /* anti-stuck: release every key/button/motion */
 /* v21 context change: held inputs are suppressed until released and

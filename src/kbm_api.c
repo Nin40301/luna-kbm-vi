@@ -148,6 +148,15 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
     kbm_json_raw(j, ",\"aim_label\":"); kbm_json_str(j, r->aim_label[0] ? r->aim_label : "Mira 1:1 INATIVA");
     kbm_json_fmt(j, ",\"raw_active\":%d,\"settings_open\":%d,\"focus_app\":%d,\"game_app\":%d",
                  r->raw_active, r->settings_open, r->focus_app, r->game_app);
+    kbm_json_raw(j, ",\"camera_state\":"); kbm_json_str(j, r->camera_state[0] ? r->camera_state : "fallback");
+    kbm_json_raw(j, ",\"camera_reason\":"); kbm_json_str(j, r->camera_reason[0] ? r->camera_reason : "hook_unknown");
+    kbm_json_fmt(j, ",\"zoom_x_milli\":%d,\"zoom_y_milli\":%d,\"zoom_valid\":%d,\"zoom_age_ms\":%d,\"zoom_usable\":%d,\"zoom_scale_x_milli\":%d,\"zoom_scale_y_milli\":%d,\"zoom_user_pct\":%d,\"zoom_context\":",
+                 r->zoom_x_milli, r->zoom_y_milli, r->zoom_valid, r->zoom_age_ms,
+                 r->zoom_usable, r->zoom_scale_x_milli, r->zoom_scale_y_milli,
+                 r->zoom_user_pct ? r->zoom_user_pct : 100);
+    kbm_json_str(j, r->zoom_context[0] ? r->zoom_context : "hip");
+    kbm_json_raw(j, ",\"zoom_source\":"); kbm_json_str(j, r->zoom_source[0] ? r->zoom_source : "fallback");
+    kbm_json_raw(j, ",\"zoom_reason\":"); kbm_json_str(j, r->zoom_reason[0] ? r->zoom_reason : "no_sample");
     kbm_json_raw(j, ",\"mouse_jitter_state\":"); kbm_json_str(j, r->mouse_jitter_state[0] ? r->mouse_jitter_state : "stable");
     kbm_json_fmt(j, ",\"mouse_deadband_milli\":%d,\"mouse_noise_ema_milli\":%d,\"mouse_oscillations\":%u,\"mouse_calib_state\":",
                  r->mouse_deadband_milli, r->mouse_noise_ema_milli, r->mouse_oscillations);
@@ -364,12 +373,13 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
         kbm_json_str(&j, kbm_lang_code(api->cfg ? kbm_lang_effective(api->cfg, api->rt ? api->rt->sys_lang : 0) : KBM_LANG_EN));
         kbm_json_raw(&j, ",\"profile\":");
         kbm_json_str(&j, prof ? prof->id : (api->rt ? api->rt->profile : ""));
-        kbm_json_fmt(&j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"cm360_x100\":%d,\"ads_pct\":%d,\"yratio\":%d,\"aim_mode\":",
+        kbm_json_fmt(&j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"cm360_x100\":%d,\"ads_pct\":%d,\"scope_pct\":%d,\"vehicle_pct\":%d,\"yratio\":%d,\"aim_mode\":",
                      prof ? prof->sens : 0, prof ? prof->raw_sens : 0,
                      prof ? prof->raw_cm360_x10 : 0, prof ? prof->shift_mode : 1,
                      prof ? prof->analog_sat_cps : 3000, prof ? prof->mouse_dpi : 0,
                      prof ? prof->raw_cm360_x10 * 10 : 0,
-                     prof ? prof->ads_pct : 0, prof ? prof->yratio : 0);
+                     prof ? prof->ads_pct : 0, prof ? prof->scope_pct : 100,
+                     prof ? prof->vehicle_pct : 100, prof ? prof->yratio : 0);
         kbm_json_str(&j, api->rt && api->rt->aim_mode[0] ? api->rt->aim_mode : "analog_raw_not_active");
         kbm_json_raw(&j, ",\"aim_reason\":");
         kbm_json_str(&j, api->rt && api->rt->aim_reason[0] ? api->rt->aim_reason : "aguardando");
@@ -456,11 +466,20 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     }
     kbm_json_fmt(&j, "},\"cave\":{\"frame_hits\":%u,\"frame_hits_rate_hz_x10\":%d,"
                      "\"camtime_ms\":%u,\"camtime_valid\":%d,\"cave_last_time_ms\":%u,"
-                     "\"hook_live\":%d,\"zoom_x_milli\":%d,\"zoom_y_milli\":%d,\"zoom_valid\":%d}",
+                     "\"hook_live\":%d,\"zoom_x_milli\":%d,\"zoom_y_milli\":%d,\"zoom_valid\":%d,"
+                     "\"zoom_age_ms\":%d,\"zoom_usable\":%d,\"zoom_scale_x_milli\":%d,"
+                     "\"zoom_scale_y_milli\":%d,\"zoom_user_pct\":%d,\"zoom_context\":\"%s\","
+                     "\"zoom_source\":\"%s\",\"zoom_reason\":\"%s\"}",
                  s.cave.frame_hits, s.cave.frame_hits_rate_hz_x10,
                  s.cave.camtime_ms, s.cave.camtime_valid,
                  s.cave.cave_last_time_ms, s.cave.hook_live,
-                 s.cave.zoom_x_milli, s.cave.zoom_y_milli, s.cave.zoom_valid);
+                 s.cave.zoom_x_milli, s.cave.zoom_y_milli, s.cave.zoom_valid,
+                 s.cave.zoom_age_ms, s.cave.zoom_usable,
+                 s.cave.zoom_scale_x_milli, s.cave.zoom_scale_y_milli,
+                 s.cave.zoom_user_pct ? s.cave.zoom_user_pct : 100,
+                 s.cave.zoom_context[0] ? s.cave.zoom_context : "hip",
+                 s.cave.zoom_source[0] ? s.cave.zoom_source : "fallback",
+                 s.cave.zoom_reason[0] ? s.cave.zoom_reason : "no_sample");
     kbm_json_raw(&j, ",\"devices\":[");
     int first = 1;
     for (int i = 0; i < KBM_TEST_MAX_DEVICES; ++i) {
@@ -598,6 +617,17 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
                  r->paused, prof ? prof->mouse_dpi : 0, prof ? prof->mouse_dpi : 0,
                  prof ? prof->raw_cm360_x10 : 250, prof ? prof->sens : 16,
                  prof ? prof->analog_sat_cps : 3000);
+    kbm_json_fmt(&j, ",\"ads_pct\":%d,\"scope_pct\":%d,\"vehicle_pct\":%d,\"yratio\":%d,"
+                     "\"zoom_x_milli\":%d,\"zoom_y_milli\":%d,\"zoom_valid\":%d,\"zoom_usable\":%d,"
+                     "\"zoom_scale_x_milli\":%d,\"zoom_scale_y_milli\":%d,\"zoom_user_pct\":%d,\"zoom_context\":",
+                 prof ? prof->ads_pct : 100, prof ? prof->scope_pct : 100,
+                 prof ? prof->vehicle_pct : 100, prof ? prof->yratio : 100,
+                 r->zoom_x_milli, r->zoom_y_milli, r->zoom_valid, r->zoom_usable,
+                 r->zoom_scale_x_milli, r->zoom_scale_y_milli,
+                 r->zoom_user_pct ? r->zoom_user_pct : 100);
+    kbm_json_str(&j, r->zoom_context[0] ? r->zoom_context : "hip");
+    kbm_json_raw(&j, ",\"zoom_source\":"); kbm_json_str(&j, r->zoom_source[0] ? r->zoom_source : "fallback");
+    kbm_json_raw(&j, ",\"zoom_reason\":"); kbm_json_str(&j, r->zoom_reason[0] ? r->zoom_reason : "no_sample");
     kbm_json_raw(&j, ",\"profile\":"); kbm_json_str(&j, prof ? prof->id : r->profile);
     kbm_json_raw(&j, ",\"title\":"); kbm_json_str(&j, r->title);
     kbm_json_raw(&j, ",\"detection_mode\":");
@@ -1117,6 +1147,8 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         get_int(q, "curve", &p->curve);
         get_int(q, "invert_y", &p->invert_y);
         get_int(q, "ads_pct", &p->ads_pct);
+        get_int(q, "scope_pct", &p->scope_pct);
+        get_int(q, "vehicle_pct", &p->vehicle_pct);
         get_int(q, "anti_jitter", &p->anti_jitter);
         get_int(q, "y_stabilize", &p->y_stabilize);
         get_int(q, "mouse_bias_x_milli", &p->mouse_bias_x_milli);
@@ -1125,7 +1157,7 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         get_int(q, "pedal_accel_ms", &p->pedal_accel_ms);
         get_int(q, "pedal_brake_ms", &p->pedal_brake_ms);
         kbm_profile_clamp(p);
-        kbm_profile_force_gta6_aim_ex(p, 0); /* gate1: cm360/filtros forcados; sens/sat/DPI da sessao valem */
+        kbm_profile_force_gta6_aim_ex(p, 0); /* v27: filtros forcados; sensibilidades persistidas valem */
         api->config_changed(api->user);
         code = reply(out, n, 1, NULL, NULL, NULL);
     } else if (!strcmp(path, "/api/bind")) {

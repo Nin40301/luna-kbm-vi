@@ -214,6 +214,7 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
     KbmMapping m; kbm_mapping_defaults(&m);
     np.sens = m.sens; np.yratio = m.yratio; np.smooth_ms = m.smooth_ms; np.deadzone = m.deadzone;
     np.invert_y = m.invert_y; np.curve = m.curve; np.ads_pct = m.ads_pct;
+    np.scope_pct = m.scope_pct; np.vehicle_pct = m.vehicle_pct;
     np.custom = 1; np.builtin = -1;
 
     if (len && (unsigned char)json[0] == 0xEF && len >= 3) j.s += 3;    /* UTF-8 BOM */
@@ -255,6 +256,8 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
         else if (!strcmp(k, "curve")) np.curve = (int)jnum(&j);
         else if (!strcmp(k, "invert_y")) np.invert_y = (int)jnum(&j);
         else if (!strcmp(k, "ads_pct")) np.ads_pct = (int)jnum(&j);
+        else if (!strcmp(k, "scope_pct")) np.scope_pct = (int)jnum(&j);
+        else if (!strcmp(k, "vehicle_pct")) np.vehicle_pct = (int)jnum(&j);
         else if (!strcmp(k, "pedal_accel_ms")) { np.pedal_accel_ms = (int)jnum(&j); saw_pedal_accel = 1; }
         else if (!strcmp(k, "pedal_brake_ms")) { np.pedal_brake_ms = (int)jnum(&j); saw_pedal_brake = 1; }
         else if (!strcmp(k, "no_auto_move")) no_auto_move = (int)jnum(&j);
@@ -411,10 +414,11 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
     }
     kbm_profile_clamp(&np);
     if (!strcmp(np.id, "gta6")) {
-        /* v22: a custom GTA profile is still forced on load; pedal ramp
-         * defaults to 160/110 when the file does not set it (an explicit
-         * 0 = instant is honoured). */
-        kbm_profile_force_gta6_aim(&np);
+        /* v27: a custom GTA profile keeps the sens set written in the
+         * file (explicit user choice, persisted); only filters are
+         * forced. Pedal ramp defaults to 160/110 when unset. */
+        kbm_profile_force_gta6_aim_ex(&np, 0);
+        np.sens = 16; np.analog_sat_cps = 3000;
         if (!saw_pedal_accel) np.pedal_accel_ms = 160;
         if (!saw_pedal_brake) np.pedal_brake_ms = 110;
     }
@@ -473,8 +477,8 @@ int kbm_profile_export(const KbmConfig *c, const KbmProfile *p, char *buf, size_
     }
     kbm_json_raw(&j, "]");
     kbm_json_fmt(&j, ",\n  \"mouse\": \"%s\",\n  \"sens\": %d,\n  \"raw_sens\": %d,\n  \"raw_cm360_x10\": %d,\n  \"shift_mode\": %d,\n  \"analog_sat_cps\": %d,\n  \"mouse_dpi\": %d,\n  \"yratio\": %d,\n  \"smooth_ms\": %d,\n  \"deadzone\": %d,\n"
-                 "  \"curve\": %d,\n  \"anti_jitter\": %d,\n  \"y_stabilize\": %d,\n  \"mouse_bias_x_milli\": %d,\n  \"mouse_bias_y_milli\": %d,\n  \"mouse_noise_milli\": %d,\n  \"invert_y\": %d,\n  \"ads_pct\": %d,\n  \"pedal_accel_ms\": %d,\n  \"pedal_brake_ms\": %d,\n  \"no_auto_move\": true",
-                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
+                 "  \"curve\": %d,\n  \"anti_jitter\": %d,\n  \"y_stabilize\": %d,\n  \"mouse_bias_x_milli\": %d,\n  \"mouse_bias_y_milli\": %d,\n  \"mouse_noise_milli\": %d,\n  \"invert_y\": %d,\n  \"ads_pct\": %d,\n  \"scope_pct\": %d,\n  \"vehicle_pct\": %d,\n  \"pedal_accel_ms\": %d,\n  \"pedal_brake_ms\": %d,\n  \"no_auto_move\": true",
+                 p->mouse_dpad ? "dpad" : "camera", p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->scope_pct, p->vehicle_pct, p->pedal_accel_ms, p->pedal_brake_ms);
     if (p->notes && *p->notes) { kbm_json_raw(&j, ",\n  \"notes\": "); kbm_json_str(&j, p->notes); }
     if ((p->tips && *p->tips) || (p->tips_en && *p->tips_en)) {
         kbm_json_raw(&j, ",\n  \"tips\": {\"es\": "); kbm_json_str(&j, p->tips);

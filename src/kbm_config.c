@@ -23,7 +23,7 @@ static void copy_str(char *dst, size_t n, const char *src) {
 void kbm_profile_snapshot_defaults(KbmProfile *p) {
     KbmProfileDefaults *d = &p->def;
     d->sens = p->sens; d->raw_sens = p->raw_sens; d->raw_cm360_x10 = p->raw_cm360_x10; d->shift_mode = p->shift_mode; d->analog_sat_cps = p->analog_sat_cps; d->mouse_dpi = p->mouse_dpi; d->yratio = p->yratio; d->smooth_ms = p->smooth_ms; d->deadzone = p->deadzone;
-    d->invert_y = p->invert_y; d->ads_pct = p->ads_pct; d->curve = p->curve;
+    d->invert_y = p->invert_y; d->ads_pct = p->ads_pct; d->scope_pct = p->scope_pct; d->vehicle_pct = p->vehicle_pct; d->curve = p->curve;
     d->anti_jitter = p->anti_jitter; d->y_stabilize = p->y_stabilize;
     d->mouse_bias_x_milli = p->mouse_bias_x_milli; d->mouse_bias_y_milli = p->mouse_bias_y_milli;
     d->mouse_noise_milli = p->mouse_noise_milli;
@@ -47,6 +47,8 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
     p->mouse_noise_milli = m.mouse_noise_milli;
     p->pedal_accel_ms = d->pedal_accel_ms; p->pedal_brake_ms = d->pedal_brake_ms;
     p->ads_pct = d->ads_pct;
+    p->scope_pct = 100;   /* v27: neutral preference defaults */
+    p->vehicle_pct = 100;
     if (d->sens) p->sens = d->sens;
     if (d->raw_sens) p->raw_sens = d->raw_sens;
     if (d->raw_cm360_x10) p->raw_cm360_x10 = d->raw_cm360_x10;
@@ -76,14 +78,22 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
 
 void kbm_profile_force_gta6_aim_ex(KbmProfile *p, int baseline) {
     if (!p || strcmp(p->id, "gta6")) return;
-    /* Gate1 B2/B3 baseline on every opening: raw 25.0 cm/360 at the
-     * DPI the user informed (persisted, never overwritten here; only
-     * an invalid/missing DPI falls back to 800), analog fallback
-     * sens=16 saturating at 3000 counts/s. */
-    p->raw_cm360_x10 = 250;
+    /* v27: the sensitivity set (hip cm/360, ADS/scope/vehicle/Y %)
+     * is reset to the v26 forced baseline ONLY by the one-shot v27
+     * migration (baseline=1 from defaults/parse-before-migration).
+     * After that it persists: a UI/API change survives reopening.
+     * Filters (anti-jitter/Y/curve/deadzone/smooth/bias/noise) and
+     * the analog fallback sens=16/sat=3000 stay forced on load, as
+     * before; DPI informed is kept, invalid DPI falls back to 800. */
+    if (baseline) {
+        p->raw_cm360_x10 = 250;
+        p->ads_pct = 100;
+        p->scope_pct = 100;
+        p->vehicle_pct = 100;
+        p->yratio = 100;
+        p->sens = 16; p->analog_sat_cps = 3000;
+    }
     if (p->mouse_dpi < 100 || p->mouse_dpi > 32000) p->mouse_dpi = 800;
-    if (baseline) { p->sens = 16; p->analog_sat_cps = 3000; }
-    p->ads_pct = 100;
     p->anti_jitter = 0;
     p->y_stabilize = 0;
     p->curve = 0;
@@ -93,9 +103,9 @@ void kbm_profile_force_gta6_aim_ex(KbmProfile *p, int baseline) {
     p->mouse_bias_x_milli = 0;
     p->mouse_bias_y_milli = 0;
     p->mouse_noise_milli = 0;
-    p->yratio = 100;
     /* preserved: key.* remaps, shift_mode, invert_y, mouse_dpi
-     * (informed), raw_sens, pedal_accel_ms/pedal_brake_ms */
+     * (informed), raw_sens, pedal_accel_ms/pedal_brake_ms and, after
+     * the v27 migration, the whole sensitivity set */
 }
 void kbm_profile_force_gta6_aim(KbmProfile *p) {
     kbm_profile_force_gta6_aim_ex(p, 1);
@@ -122,6 +132,7 @@ void kbm_config_defaults(KbmConfig *c) {
     c->luna_v20_migrated = 1;
     c->luna_v21_migrated = 1;
     c->luna_v22_migrated = 1;
+    c->luna_v27_migrated = 0; /* v27: parse migrates once; fresh install marks it in load_config */
     c->prompt_icons_mode = 1; /* v23 collect-only until evidence gates pass */
     c->prompt_icons_stage = 1; /* triangle -> F first */
     c->prompt_icons_enabled = 0; /* v25 SAFE default: OFF until Miguel turns it ON */
@@ -133,6 +144,10 @@ void kbm_config_defaults(KbmConfig *c) {
     c->n_profiles = KBM_BUILTIN_COUNT;
     for (int i = 0; i < KBM_BUILTIN_COUNT; ++i) profile_from_builtin(&c->p[i], i);
     kbm_profile_force_gta6_aim(kbm_config_profile(c, "gta6"));
+    /* v27: factory defaults for gta6 are the baseline sens set, so a
+     * user sens change reads as modified and persists to the INI. */
+    { KbmProfile *g = kbm_config_profile(c, "gta6");
+      if (g) kbm_profile_snapshot_defaults(g); }
 }
 
 int kbm_profile_reset(KbmConfig *c, const char *id) {
@@ -140,7 +155,7 @@ int kbm_profile_reset(KbmConfig *c, const char *id) {
     if (!p) return -1;
     const KbmProfileDefaults *d = &p->def;
     p->sens = d->sens; p->raw_sens = d->raw_sens; p->raw_cm360_x10 = d->raw_cm360_x10; p->shift_mode = d->shift_mode; p->analog_sat_cps = d->analog_sat_cps; p->mouse_dpi = d->mouse_dpi; p->yratio = d->yratio; p->smooth_ms = d->smooth_ms; p->deadzone = d->deadzone;
-    p->invert_y = d->invert_y; p->ads_pct = d->ads_pct; p->curve = d->curve;
+    p->invert_y = d->invert_y; p->ads_pct = d->ads_pct; p->scope_pct = d->scope_pct; p->vehicle_pct = d->vehicle_pct; p->curve = d->curve;
     p->anti_jitter = d->anti_jitter; p->y_stabilize = d->y_stabilize;
     p->mouse_bias_x_milli = d->mouse_bias_x_milli; p->mouse_bias_y_milli = d->mouse_bias_y_milli;
     p->mouse_noise_milli = d->mouse_noise_milli;
@@ -160,7 +175,8 @@ int kbm_profile_modified(const KbmProfile *p) {
         p->mouse_bias_x_milli != d->mouse_bias_x_milli || p->mouse_bias_y_milli != d->mouse_bias_y_milli ||
         p->mouse_noise_milli != d->mouse_noise_milli ||
         p->pedal_accel_ms != d->pedal_accel_ms || p->pedal_brake_ms != d->pedal_brake_ms ||
-        p->invert_y != d->invert_y || p->ads_pct != d->ads_pct) return 1;
+        p->invert_y != d->invert_y || p->ads_pct != d->ads_pct ||
+        p->scope_pct != d->scope_pct || p->vehicle_pct != d->vehicle_pct) return 1;
     for (int i = 0; i < p->n; ++i)
         if (p->a[i].key[0] != d->key[i][0] || p->a[i].key[1] != d->key[i][1]) return 1;
     return 0;
@@ -389,7 +405,9 @@ void kbm_profile_clamp(KbmProfile *p) {
     p->mouse_bias_y_milli = clampi(p->mouse_bias_y_milli, -2000, 2000);
     p->mouse_noise_milli = clampi(p->mouse_noise_milli, 0, 3000);
     p->invert_y = p->invert_y ? 1 : 0;
-    p->ads_pct = clampi(p->ads_pct, 25, 400);
+    p->ads_pct = clampi(p->ads_pct ? p->ads_pct : 100, 10, 400);
+    p->scope_pct = clampi(p->scope_pct ? p->scope_pct : 100, 10, 400);
+    p->vehicle_pct = clampi(p->vehicle_pct ? p->vehicle_pct : 100, 10, 400);
     p->pedal_accel_ms = clampi(p->pedal_accel_ms, 0, 400);
     p->pedal_brake_ms = clampi(p->pedal_brake_ms, 0, 400);
 }
@@ -405,7 +423,7 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
     m->mouse_bias_x_milli = p->mouse_bias_x_milli; m->mouse_bias_y_milli = p->mouse_bias_y_milli;
     m->mouse_noise_milli = p->mouse_noise_milli;
     m->pedal_accel_ms = p->pedal_accel_ms; m->pedal_brake_ms = p->pedal_brake_ms;
-    m->ads_pct = p->ads_pct;
+    m->ads_pct = p->ads_pct; m->scope_pct = p->scope_pct; m->vehicle_pct = p->vehicle_pct;
     m->mouse_dpad = p->mouse_dpad; m->ads_scroll_zoom = !strcmp(p->id,"gta6") || !strcmp(p->id,"gta5"); m->end_manual_only = !strcmp(p->id,"gta6");
     static uint64_t spec[7][256], both[256];   /* index = layer (2 unused: BOTH) */
     static uint8_t bound[7][256];
@@ -752,7 +770,7 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
     int applied = 0;
     enum { S_NONE, S_GLOBAL, S_TITLES, S_PROFILE } sec = S_NONE;
     KbmProfile *prof = NULL;
-    int gta_has_raw = 0, saw_migrated = 0, saw_v16 = 0, saw_v18 = 0, saw_v20 = 0, saw_v21 = 0, saw_v22 = 0, gta_has_cm360 = 0, gta_has_shift = 0;
+    int gta_has_raw = 0, saw_migrated = 0, saw_v16 = 0, saw_v18 = 0, saw_v20 = 0, saw_v21 = 0, saw_v22 = 0, saw_v27 = 0, gta_has_cm360 = 0, gta_has_shift = 0;
     const char *p = text;
     while (p && *p) {
         size_t i = 0;
@@ -810,6 +828,7 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "luna_v20_migrated")) { c->luna_v20_migrated = iv ? 1 : 0; saw_v20 = 1; }
             else if (!strcmp(k, "luna_v21_migrated")) { c->luna_v21_migrated = iv ? 1 : 0; saw_v21 = 1; }
             else if (!strcmp(k, "luna_v22_migrated")) { c->luna_v22_migrated = iv ? 1 : 0; saw_v22 = 1; }
+            else if (!strcmp(k, "luna_v27_migrated")) { c->luna_v27_migrated = iv ? 1 : 0; saw_v27 = 1; }
             else if (!strcmp(k, "pointer_sens")) c->pointer_sens = iv < 1 ? 1 : (iv > 50 ? 50 : iv);
             else if (!strcmp(k, "default_profile") && kbm_valid_profile_id(c, v))
                 copy_str(c->default_profile, sizeof(c->default_profile), v);
@@ -835,6 +854,8 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "mouse_noise_milli")) prof->mouse_noise_milli = iv;
             else if (!strcmp(k, "invert_y")) prof->invert_y = iv;
             else if (!strcmp(k, "ads_pct")) prof->ads_pct = iv;
+            else if (!strcmp(k, "scope_pct")) prof->scope_pct = iv;
+            else if (!strcmp(k, "vehicle_pct")) prof->vehicle_pct = iv;
             else if (!strcmp(k, "pedal_accel_ms")) prof->pedal_accel_ms = iv;
             else if (!strcmp(k, "pedal_brake_ms")) prof->pedal_brake_ms = iv;
             else if (!strncmp(k, "key.", 4)) {
@@ -960,28 +981,36 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
         }
         c->luna_v16_migrated = 1;
         c->luna_v18_migrated = 1;
-        /* v22: GTA aim is forced on EVERY load/opening, whatever the
-         * saved config says (dirty anti_jitter=2, y_stabilize=50,
-         * deadzone=14, curve=40, smooth_ms=12, raw_cm360_x10=71,
-         * sens/sat/ads_pct=150 all lose; mouse_dpi informed is kept).
-         * Remaps, shift_mode,
-         * invert_y, language/theme/menu and pedal ramp survive.  A
-         * calibration/UI tweak during a session therefore does not
-         * carry to the next opening, by design. */
+        /* v27 one-shot migration: configs written before v27 had the
+         * sens set forced on every load (cm360=250, ads/yratio=100),
+         * so any saved sens value is not a user choice. Reset it to
+         * that exact baseline ONCE (feel does not jump), mark the
+         * migration, and from then on hip/ADS/scope/vehicle/Y
+         * persist. Filters + analog sens16/sat3000 stay forced on
+         * every load; remaps/DPI/pedal ramp survive. */
         if (g) {
-            int dirty = g->raw_cm360_x10 != 250 || g->sens != 16 ||
-                        g->analog_sat_cps != 3000 ||
-                        g->ads_pct != 100 || g->anti_jitter || g->y_stabilize ||
+            int dirty = g->anti_jitter || g->y_stabilize ||
                         g->curve || g->deadzone || g->smooth_ms != 8 ||
                         g->mouse_bias_x_milli || g->mouse_bias_y_milli ||
-                        g->mouse_noise_milli || g->yratio != 100;
-            kbm_profile_force_gta6_aim(g);
-            if (dirty) {
+                        g->mouse_noise_milli;
+            if (!c->luna_v27_migrated) { /* pre-v27 INI or explicit 0 */
+                kbm_profile_force_gta6_aim(g); /* baseline=1: sens reset */
                 c->input_repair_applied = 1;
                 repair_note(c->input_repair_msg, sizeof(c->input_repair_msg),
-                            "gate1: mira GTA 25cm/360 no DPI informado, sens16/sat3000, filtros zerados (teclas e DPI preservados)");
+                            "v27: sensibilidades hip/ADS/scope/veiculo/Y separadas e persistidas (baseline 25cm/360, 100%); zoom do jogo e a escala");
+            } else {
+                kbm_profile_force_gta6_aim_ex(g, 0); /* filters only */
+                g->sens = 16; g->analog_sat_cps = 3000;
+                if (dirty) {
+                    c->input_repair_applied = 1;
+                    repair_note(c->input_repair_msg, sizeof(c->input_repair_msg),
+                                "filtros da mira GTA zerados (sensibilidades e DPI preservados)");
+                }
             }
+            kbm_profile_clamp(g);
         }
+        c->luna_v27_migrated = 1;
+        (void)saw_v27;
         (void)saw_v22;
     c->luna_v20_migrated = 1;
         c->luna_v21_migrated = 1;
@@ -1008,16 +1037,16 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     buf[0] = 0;
     outf(&o, "# PS5 Control Hub config (v2). Editable from http://<PS5-IP>:8099\n"
              "# Only profiles you changed are stored; the rest come built into the bridge.\n");
-    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\nprompt_icons_enabled=%d\nprompt_icons_experimental=%d\nprompt_icons_backup_confirmed=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
-         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, c->game_hooks, c->f12_toggle,
+    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\nluna_v27_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\nprompt_icons_enabled=%d\nprompt_icons_experimental=%d\nprompt_icons_backup_confirmed=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
+         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->luna_v27_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, c->game_hooks, c->f12_toggle,
          c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input, c->default_profile);
     outf(&o, "[titles]\n");
     for (int i = 0; i < c->n_titles; ++i) outf(&o, "%s=%s\n", c->titles[i].tid, c->titles[i].target);
     for (int i = 0; i < c->n_profiles; ++i) {
         const KbmProfile *p = &c->p[i];
         if (!kbm_profile_modified(p)) continue;
-        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\npedal_accel_ms=%d\npedal_brake_ms=%d\n",
-             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
+        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\nscope_pct=%d\nvehicle_pct=%d\npedal_accel_ms=%d\npedal_brake_ms=%d\n",
+             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->scope_pct, p->vehicle_pct, p->pedal_accel_ms, p->pedal_brake_ms);
         for (int a = 0; a < p->n; ++a)
             outf(&o, "key.%s=%s,%s\n", p->a[a].id, kn(p->a[a].key[0]), kn(p->a[a].key[1]));
     }
@@ -1066,8 +1095,8 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
     kbm_json_raw(j, ",\"title_ids\":[");
     for (int t = 0; t < p->n_tids; ++t) { if (t) jput(j, ','); kbm_json_str(j, p->tids[t]); }
     jput(j, ']');
-    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"pedal_accel_ms\":%d,\"pedal_brake_ms\":%d,\"actions\":[",
-                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->pedal_accel_ms, p->pedal_brake_ms);
+    kbm_json_fmt(j, ",\"sens\":%d,\"raw_sens\":%d,\"raw_cm360_x10\":%d,\"shift_mode\":%d,\"analog_sat_cps\":%d,\"mouse_dpi\":%d,\"yratio\":%d,\"smooth_ms\":%d,\"deadzone\":%d,\"curve\":%d,\"anti_jitter\":%d,\"y_stabilize\":%d,\"mouse_bias_x_milli\":%d,\"mouse_bias_y_milli\":%d,\"mouse_noise_milli\":%d,\"invert_y\":%d,\"ads_pct\":%d,\"scope_pct\":%d,\"vehicle_pct\":%d,\"pedal_accel_ms\":%d,\"pedal_brake_ms\":%d,\"actions\":[",
+                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->scope_pct, p->vehicle_pct, p->pedal_accel_ms, p->pedal_brake_ms);
     for (int a = 0; a < p->n; ++a) {
         char d[96];
         if (a) jput(j, ',');

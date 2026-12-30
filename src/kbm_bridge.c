@@ -34,6 +34,8 @@
 #include "kbm_prompt_icons.h"
 #include "kbm_v24.h"
 #include "kbm_v25.h"
+#include "kbm_v26.h"
+#include "kbm_v27.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -67,7 +69,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.43.0"
+#define KBM_VERSION "0.45.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -237,6 +239,64 @@ static kbm_notify_cb g_notify;
 static volatile int g_injection_enabled = 0;
 /* GTA VI raw aim: the inject thread decides, the USB threads feed mouse deltas */
 static volatile int g_raw_active = 0, g_raw_ads_active = 0, g_raw_cm360_x10 = 71, g_raw_dpi = 800, g_raw_yratio = 100, g_raw_ads = 100, g_raw_invy = 0;
+/* v26 P0 camera delivery: hysteresis + one-owner accumulator + stats.
+ * All guarded by g_lock (the accumulator also has its own lock, always
+ * taken after g_lock). The owner snapshot for a mouse report is taken
+ * under the same g_lock that transitions it in the injector, so a
+ * report goes to exactly one owner: cave accumulator XOR analog ring. */
+static KbmV26Hyst g_cam_hyst;
+static KbmV26Accum g_cam_accum;
+static KbmV26Stats g_cam_stats;
+static int g_cam_init = 0;
+static uint64_t g_cam_last_move_ns = 0;
+static uint32_t g_cam_prev_hits = 0;
+static int g_cam_hits_valid = 0;
+static int64_t g_cam_delivered_since_frame = 0; /* abs milli, for holes */
+static int g_cam_moved_since_frame = 0;
+static int g_overlay;      /* defined with the overlay state below */
+static int g_stick_mode;   /* defined with the F7 state below */
+static void cam_ensure_init_locked(void) {
+    if (g_cam_init) return;
+    kbm_v26_hyst_init(&g_cam_hyst);
+    kbm_v26_accum_init(&g_cam_accum);
+    kbm_v26_stats_init(&g_cam_stats);
+    g_cam_init = 1;
+}
+/* Explicit raw blockers, in priority order. menu_mode is deliberately
+ * NOT here: it is inferred from hook silence, which the hysteresis
+ * owns (hold <=250 ms guaranteed, menu declared after 500 ms). */
+static KbmV26Reason cam_explicit_reason_locked(int is_gta6, int hooks,
+                                               int weapon_wheel) {
+    if (!is_gta6) return KBM_V26_REASON_NOT_GTA;
+    if (!hooks) return KBM_V26_REASON_HOOKS_OFF;
+    if (g_rt.paused) return KBM_V26_REASON_PAUSED;
+    if (g_overlay) return KBM_V26_REASON_OVERLAY;
+    if (g_engine.pointer_mode) return KBM_V26_REASON_POINTER;
+    if (weapon_wheel) return KBM_V26_REASON_WEAPON_WHEEL;
+    if (g_stick_mode) return KBM_V26_REASON_STICK_MODE;
+    if (g_engine.calib_active) return KBM_V26_REASON_CALIB;
+    if (g_engine.map.mouse_dpad) return KBM_V26_REASON_MOUSE_DPAD;
+    return KBM_V26_REASON_NONE;
+}
+/* Transition side effects, g_lock held: pending raw motion is dropped
+ * and counted on fall AND acquire (never replayed into the stick,
+ * never jumped into the camera), and the analog ring is cleared so
+ * the next owner starts clean. */
+static void cam_transition_locked(const KbmV26Step *step, int hook_age_ms) {
+    kbm_v26_stats_transition(&g_cam_stats, step);
+    if (!step->fell && !step->acquired) return;
+    int64_t dx = 0, dy = 0;
+    kbm_v26_accum_drop_all(&g_cam_accum, &dx, &dy);
+    kbm_v26_stats_dropped_transition(&g_cam_stats, dx, dy);
+    kbm_clear_mouse_ring(&g_engine);
+    if (step->fell)
+        KLOG("CAMERA-RAW fall reason=%s hook_age_ms=%d dropped_milli=%lld,%lld\n",
+             kbm_v26_reason_name(step->reason), hook_age_ms,
+             (long long)dx, (long long)dy);
+    else
+        KLOG("CAMERA-RAW acquire hook_age_ms=%d dropped_milli=%lld,%lld\n",
+             hook_age_ms, (long long)dx, (long long)dy);
+}
 static KbmLunaMouseCalib g_mouse_calib;
 static int g_mouse_calib_applied = 0;
 static volatile uint32_t g_gta6_class = 0;     /* vehicle class the player sits in (0 = none) */
@@ -391,6 +451,17 @@ static void test_snapshot_locked(KbmTestState *out) {
         out->cave.zoom_x_milli = gi.zoom_x_milli;
         out->cave.zoom_y_milli = gi.zoom_y_milli;
         out->cave.zoom_valid = gi.zoom_valid;
+        out->cave.zoom_age_ms = gi.zoom_age_ms;
+        out->cave.zoom_usable = gi.zoom_usable;
+        out->cave.zoom_scale_x_milli = gi.zoom_scale_x_milli;
+        out->cave.zoom_scale_y_milli = gi.zoom_scale_y_milli;
+        out->cave.zoom_user_pct = gi.zoom_user_pct;
+        snprintf(out->cave.zoom_context, sizeof(out->cave.zoom_context),
+                 "%s", kbm_v27_context_name((KbmV27Context)gi.zoom_context));
+        snprintf(out->cave.zoom_source, sizeof(out->cave.zoom_source),
+                 "%s", kbm_v27_source_name((KbmV27Source)gi.zoom_source));
+        snprintf(out->cave.zoom_reason, sizeof(out->cave.zoom_reason),
+                 "%s", kbm_v27_reason_name((KbmV27Reason)gi.zoom_reason));
     }
     kbm_test_evaluate(out);
 }
@@ -822,7 +893,7 @@ static void load_config(void) {
         loaded_backup = 1;
         if (fd >= 0) KLOG("config.ini missing: restoring from config.ini.bak\n");
     }
-    if (fd < 0) { KLOG("no %s yet: using defaults (PC-style RE keys)\n", KBM_CFG_PATH); g_cfg_dirty = 1; return; }
+    if (fd < 0) { KLOG("no %s yet: using defaults (PC-style RE keys)\n", KBM_CFG_PATH); g_cfg.luna_v27_migrated = 1; /* fresh install: baseline sens, nothing to migrate */ g_cfg_dirty = 1; return; }
     ssize_t n = read(fd, buf, sizeof(buf) - 1);
     close(fd);
     if (n <= 0 && !loaded_backup) {
@@ -833,7 +904,7 @@ static void load_config(void) {
             if (n > 0) KLOG("config.ini empty: restoring from config.ini.bak\n");
         }
     }
-    if (n <= 0) { g_cfg_dirty = 1; return; }
+    if (n <= 0) { g_cfg.luna_v27_migrated = 1; g_cfg_dirty = 1; return; }
     buf[n] = 0;
     int applied = kbm_config_parse(&g_cfg, buf);
     KLOG("config loaded: %d settings, default profile=%s, %d remembered games\n",
@@ -1362,7 +1433,7 @@ static void aim_reason_locked(int is_gta6, int raw_on, int hooks,
 /* ---------------------------------------------------------------- injector */
 static void *inject_thread(void *unused) {
     (void)unused;
-    uint64_t next = mono_ns(), next_stats = 0;
+    uint64_t next = mono_ns(), next_stats = 0, next_cam_stats = 0;
     KbmSamples ins = {0}, e2i = {0};
     int was_enabled = 0;
     uint64_t frames = 0;
@@ -1372,23 +1443,35 @@ static void *inject_thread(void *unused) {
         pthread_mutex_unlock(&g_lock);
         const uint64_t period = 1000000000ull / (uint64_t)hz;
         if (!g_injection_enabled || g_rt.paused) {
-            if (g_rt.paused) {                    /* keep GTA VI raw aim off while the real DualSense plays */
-                pthread_mutex_lock(&g_lock);
-                int is_gta6 = kbm_is_gta6_hook_title(g_rt.title), hooks = g_cfg.game_hooks;
+            /* v26: raw ownership falls explicitly (paused / injection
+             * off), pending motion dropped+counted, ring cleared. */
+            pthread_mutex_lock(&g_lock);
+            cam_ensure_init_locked();
+            int is_gta6 = kbm_is_gta6_hook_title(g_rt.title), hooks = g_cfg.game_hooks;
+            if (g_rt.paused) {
                 switch_combo_locked();            /* v0.25: Create + Options held */
                 ds_auto_resume_locked();          /* v0.24: wheel pressed -> back from the DualSense */
-                pthread_mutex_unlock(&g_lock);
-                gta6_poll(mono_ns(), is_gta6, hooks);
-                gta6_set_wanted(0);
+            }
+            pthread_mutex_unlock(&g_lock);
+            gta6_poll(mono_ns(), is_gta6, hooks);
+            gta6_set_wanted(0);
+            {
+                Gta6Info gi; gta6_info(&gi);
+                pthread_mutex_lock(&g_lock);
+                KbmV26Input cin = { mono_ns() / 1000000ull,
+                    !is_gta6 ? KBM_V26_REASON_NOT_GTA
+                             : g_rt.paused ? KBM_V26_REASON_PAUSED
+                                           : KBM_V26_REASON_HOOKS_OFF,
+                    gi.hook_age_ms, -1 };
+                KbmV26Step cstep = kbm_v26_hyst_step(&g_cam_hyst, &cin);
+                cam_transition_locked(&cstep, gi.hook_age_ms);
                 g_raw_active = 0;
-                {   /* gate1: paused must still publish aim_reason=paused */
-                    Gta6Info gi; gta6_info(&gi);
-                    pthread_mutex_lock(&g_lock);
+                if (g_rt.paused) {   /* gate1: paused must still publish aim_reason=paused */
                     snprintf(g_rt.gta6, sizeof(g_rt.gta6), "%s", gta6_state_name(gi.state));
                     aim_reason_locked(is_gta6, 0, hooks, &gi, 0, mono_ns());
                     snprintf(g_rt.aim_mode, sizeof(g_rt.aim_mode), "analog_paused");
-                    pthread_mutex_unlock(&g_lock);
                 }
+                pthread_mutex_unlock(&g_lock);
             }
             was_enabled = 0;
             sleep_ns(16000000); next = mono_ns(); continue;
@@ -1396,17 +1479,118 @@ static void *inject_thread(void *unused) {
         if (!was_enabled) {
             was_enabled = 1;
             pthread_mutex_lock(&g_lock);
+            cam_ensure_init_locked();
             kbm_reset_motion(&g_engine);
+            int64_t ddx = 0, ddy = 0;
+            kbm_v26_accum_drop_all(&g_cam_accum, &ddx, &ddy);
+            kbm_v26_stats_dropped_transition(&g_cam_stats, ddx, ddy);
             g_pending_evt_ns = 0;
             pthread_mutex_unlock(&g_lock);
             next_stats = mono_ns() + 5000000000ull;
+            next_cam_stats = mono_ns() + 5000000000ull;
         }
         KbmFrame f;
         ScePadData pad;
         uint64_t now = mono_ns(), evt;
+        /* v26 tick order: snapshot explicit blockers -> poll hook ->
+         * hysteresis step (owner for this tick, transition side
+         * effects under g_lock) -> cave enable -> drain+flush if RAW
+         * -> frame (ring cleared + stick centred while raw owns).
+         * A report arriving anywhere in here takes the owner snapshot
+         * under the same g_lock, so it lands in exactly one place. */
+        int is_gta6, is_gta6_any, hooks, weapon_wheel, in_gear;
+        KbmV26Reason explicit_reason;
+        int mouse_age_ms;
         pthread_mutex_lock(&g_lock);
+        cam_ensure_init_locked();
+        is_gta6 = kbm_is_gta6_hook_title(g_rt.title);
+        is_gta6_any = kbm_is_gta6_title(g_rt.title);
+        hooks = g_cfg.game_hooks;
+        /* v22: scroll weapon-swap (macro kinds 1/2, a brief L1 pulse) no
+         * longer pauses raw aim. Only the physical Tab weapon wheel, a
+         * slot macro (it steers the right stick), overlay/pointer/
+         * stick/calib/dpad are explicit blockers; menu/map is hook
+         * silence, owned by the hysteresis. */
+        weapon_wheel = kbm_is_down(&g_engine, KBM_KEY_TAB) ||
+                       g_engine.macro_kind == 3 || g_engine.pending_kind == 3;
+        explicit_reason = cam_explicit_reason_locked(is_gta6, hooks, weapon_wheel);
+        in_gear = g_rt.wheel_gear;
+        mouse_age_ms = g_cam_last_move_ns
+            ? (int)((now - g_cam_last_move_ns) / 1000000ull) : -1;
+        pthread_mutex_unlock(&g_lock);
+
+        gta6_poll(now, is_gta6, hooks);
+        Gta6Info gi;
+        gta6_info(&gi);
+
+        KbmV26State cam_state;
+        int owner_raw;
+        pthread_mutex_lock(&g_lock);
+        {
+            KbmV26Input cin = { now / 1000000ull, explicit_reason,
+                                gi.hook_age_ms, mouse_age_ms };
+            KbmV26Step cstep = kbm_v26_hyst_step(&g_cam_hyst, &cin);
+            cam_transition_locked(&cstep, gi.hook_age_ms);
+            cam_state = g_cam_hyst.state;
+            owner_raw = kbm_v26_owner_raw(cam_state);
+            g_raw_active = owner_raw;
+            /* Holes: batch by observed game frames. Delivered/moved
+             * are what happened since the previous batch. */
+            if (is_gta6 && g_cam_hits_valid && gi.frame_hits != g_cam_prev_hits) {
+                uint32_t dh = gi.frame_hits - g_cam_prev_hits;
+                kbm_v26_stats_game_frames(&g_cam_stats, dh,
+                                          g_cam_delivered_since_frame,
+                                          g_cam_moved_since_frame);
+                g_cam_delivered_since_frame = 0;
+                g_cam_moved_since_frame = 0;
+            }
+            if (is_gta6) { g_cam_prev_hits = gi.frame_hits; g_cam_hits_valid = 1; }
+            else g_cam_hits_valid = 0;
+        }
+        pthread_mutex_unlock(&g_lock);
+
+        int raw_on = gta6_set_wanted_ex(owner_raw, cam_state == KBM_V26_HOLD,
+                                        mouse_age_ms >= 0 && mouse_age_ms < 2500);
+        g_gameplay_alive = gi.in_menu == 0;
+
+        /* Flush only with a fresh hook (RAW): during HOLD the counts
+         * stay buffered and age; stale >250 ms is dropped+counted at
+         * drain, the rest lands in the camera in one pair. */
+        if (cam_state == KBM_V26_RAW && raw_on) {
+            int64_t fdx = 0, fdy = 0, sdx = 0, sdy = 0;
+            int r_cm360, r_dpi, r_yratio, r_ads, r_scope, r_vehicle, r_invy, r_ads_active;
+            pthread_mutex_lock(&g_lock);
+            kbm_v26_accum_drain(&g_cam_accum, now / 1000000ull,
+                                KBM_V26_STALE_MS, &fdx, &fdy, &sdx, &sdy);
+            kbm_v26_stats_flush(&g_cam_stats, fdx, fdy, sdx, sdy);
+            g_cam_delivered_since_frame +=
+                (fdx < 0 ? -fdx : fdx) + (fdy < 0 ? -fdy : fdy);
+            r_cm360 = g_engine.map.raw_cm360_x10; r_dpi = g_engine.map.mouse_dpi;
+            r_yratio = g_engine.map.yratio; r_ads = g_engine.map.ads_pct;
+            r_scope = g_engine.map.scope_pct; r_vehicle = g_engine.map.vehicle_pct;
+            r_invy = g_engine.map.invert_y;
+            r_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+                           g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
+                           !g_overlay && !g_engine.pointer_mode;
+            g_raw_cm360_x10 = r_cm360; g_raw_dpi = r_dpi; g_raw_yratio = r_yratio;
+            g_raw_ads = r_ads; g_raw_invy = r_invy; g_raw_ads_active = r_ads_active;
+            pthread_mutex_unlock(&g_lock);
+            while (fdx || fdy) {   /* chunk into the int milli feed */
+                int64_t cx = fdx > 1000000000ll ? 1000000000ll
+                             : fdx < -1000000000ll ? -1000000000ll : fdx;
+                int64_t cy = fdy > 1000000000ll ? 1000000000ll
+                             : fdy < -1000000000ll ? -1000000000ll : fdy;
+                gta6_feed_cm360_ex((int)cx, (int)cy, r_cm360, r_dpi,
+                                   r_yratio, r_ads, r_scope, r_vehicle,
+                                   r_invy, r_ads_active);
+                fdx -= cx; fdy -= cy;
+            }
+        }
+
+        pthread_mutex_lock(&g_lock);
+        if (owner_raw) kbm_clear_mouse_ring(&g_engine); /* ring clean under raw */
         kbm_frame(&g_engine, now, &f);
-        if (g_raw_active) { f.rx = 128; f.ry = 128; }   /* GTA VI raw aim turns the camera: no mouse stick */
+        if (owner_raw) { f.rx = 128; f.ry = 128; }   /* raw aim turns the camera: no mouse stick */
         switch_combo_locked();                   /* v0.25: Create + Options held 1 s switches */
         kbm_pad_merge(&f, &g_pad);               /* Xbox controller on top of keyboard/mouse */
         if (kbm_combo_held(g_pad.buttons)) f.buttons &= ~(KBM_BTN_CREATE | KBM_BTN_OPTIONS);   /* not for the game */
@@ -1421,48 +1605,40 @@ static void *inject_thread(void *unused) {
         if (g_engine.pointer_mode && (f.buttons & KBM_BTN_PS)) set_pointer_locked(0, "PS button");
         evt = g_pending_evt_ns;
         g_pending_evt_ns = 0;
-        int is_gta6 = kbm_is_gta6_hook_title(g_rt.title);
-        int is_gta6_any = kbm_is_gta6_title(g_rt.title);
-        int hooks = g_cfg.game_hooks;
-        /* v22: scroll weapon-swap (macro kinds 1/2, a brief L1 pulse) no
-         * longer pauses raw aim or resets the cave delta. Only the
-         * physical Tab weapon wheel, a slot macro (it steers the right
-         * stick), overlay/pointer/menu/stick pause it. */
-        int weapon_wheel = kbm_is_down(&g_engine, KBM_KEY_TAB) ||
-                           g_engine.macro_kind == 3 || g_engine.pending_kind == 3;
-        int want_raw = is_gta6 && !g_overlay && !g_engine.pointer_mode && !g_engine.map.mouse_dpad &&
-                       !g_engine.calib_active && !g_stick_mode && !g_engine.menu_mode && !weapon_wheel;
-        int in_gear = g_rt.wheel_gear;
-        int r_cm360 = g_engine.map.raw_cm360_x10, r_dpi = g_engine.map.mouse_dpi, r_yratio = g_engine.map.yratio, r_ads = g_engine.map.ads_pct, r_invy = g_engine.map.invert_y;
-        int r_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
-                           g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
-                           !g_overlay && !g_engine.pointer_mode;
         pthread_mutex_unlock(&g_lock);
 
         gta6_note_input(f.r2, f.l2, f.lx, in_gear);
-        gta6_poll(now, is_gta6, hooks);
-        int raw_on = gta6_set_wanted(want_raw);
-        Gta6Info gi;
-        gta6_info(&gi);
         pthread_mutex_lock(&g_lock);
         gta6_auto_layer_locked(is_gta6_any, is_gta6, &gi);
-        pthread_mutex_unlock(&g_lock);
-        g_raw_cm360_x10 = r_cm360; g_raw_dpi = r_dpi; g_raw_yratio = r_yratio; g_raw_ads = r_ads; g_raw_invy = r_invy;
-        (void)r_ads_active;   /* ads is recomputed under the lock below so a
-                               * fresh RMB edge from on_report is never
-                               * overwritten by this tick's older sample */
-        g_raw_active = raw_on;
-        g_gameplay_alive = gi.in_menu == 0;
-        pthread_mutex_lock(&g_lock);
         {
             int st = !strcmp(g_rt.gta6, "waiting") ? 1 : !strcmp(g_rt.gta6, "unsupported") ? 2 :
                      !strcmp(g_rt.gta6, "blocked") ? 3 : !strcmp(g_rt.gta6, "detect") ? 4 :
                      !strcmp(g_rt.gta6, "attached") ? 5 : !strcmp(g_rt.gta6, "active") ? 6 : 0;
             snprintf(g_rt.aim_mode, sizeof(g_rt.aim_mode), "%s",
-                     kbm_luna_aim_mode(is_gta6, raw_on, st, g_overlay,
+                     kbm_luna_aim_mode(is_gta6, owner_raw, st, g_overlay,
                                        g_engine.pointer_mode, g_stick_mode,
                                        weapon_wheel, hooks));
-            aim_reason_locked(is_gta6, raw_on, hooks, &gi, weapon_wheel, now);
+            aim_reason_locked(is_gta6, owner_raw, hooks, &gi, weapon_wheel, now);
+            snprintf(g_rt.camera_state, sizeof(g_rt.camera_state), "%s",
+                     kbm_v26_state_name(cam_state));
+            snprintf(g_rt.camera_reason, sizeof(g_rt.camera_reason), "%s",
+                     kbm_v26_reason_name(g_cam_hyst.last_reason));
+            /* v27 zoom decision for API/UI: measured zoom, effective
+             * scale, source and fallback reason, always declared. */
+            g_rt.zoom_x_milli = gi.zoom_x_milli;
+            g_rt.zoom_y_milli = gi.zoom_y_milli;
+            g_rt.zoom_valid = gi.zoom_valid;
+            g_rt.zoom_age_ms = gi.zoom_age_ms;
+            g_rt.zoom_usable = gi.zoom_usable;
+            g_rt.zoom_scale_x_milli = gi.zoom_scale_x_milli;
+            g_rt.zoom_scale_y_milli = gi.zoom_scale_y_milli;
+            g_rt.zoom_user_pct = gi.zoom_user_pct;
+            snprintf(g_rt.zoom_context, sizeof(g_rt.zoom_context), "%s",
+                     kbm_v27_context_name((KbmV27Context)gi.zoom_context));
+            snprintf(g_rt.zoom_source, sizeof(g_rt.zoom_source), "%s",
+                     kbm_v27_source_name((KbmV27Source)gi.zoom_source));
+            snprintf(g_rt.zoom_reason, sizeof(g_rt.zoom_reason), "%s",
+                     kbm_v27_reason_name((KbmV27Reason)gi.zoom_reason));
             g_rt.settings_open = g_settings_toggle.open;
             g_rt.auto_layer = g_engine.auto_layer;
             g_rt.manual_layer = g_engine.manual_layer_active;
@@ -1536,6 +1712,33 @@ static void *inject_thread(void *unused) {
                      wd.frames ? wd.lx_min : 128, wd.frames ? wd.lx_max : 128, wd.l2_max, wd.r2_max, wd.frames);
             }
             next_stats = t1 + (long_window ? 60000000000ull : 5000000000ull);
+        }
+        if (t1 >= next_cam_stats) {
+            /* v26 delivery log, always 5 s: holes/dropped/clip/falls. */
+            KbmV26Stats win;
+            KbmV26State cstate;
+            int64_t pdx = 0, pdy = 0;
+            uint32_t gp50, gp95;
+            pthread_mutex_lock(&g_lock);
+            cam_ensure_init_locked();
+            kbm_v26_stats_window_take(&g_cam_stats, &win);
+            cstate = g_cam_hyst.state;
+            kbm_v26_accum_pending(&g_cam_accum, &pdx, &pdy, NULL);
+            gp50 = g_hid_diag.gap_us_p50;
+            gp95 = g_hid_diag.gap_us_p95;
+            pthread_mutex_unlock(&g_lock);
+            if (kbm_v26_stats_window_active(&win)) {
+                char line[640];
+                kbm_v26_format_log(line, sizeof(line), cstate, &win,
+                                   pdx, pdy, gp50, gp95);
+                KLOG("%s\n", line);
+            }
+            {   /* v27 zoom scale window, same 5 s cadence */
+                char zline[640];
+                if (gta6_zoom_log_take(zline, sizeof(zline)))
+                    KLOG("%s\n", zline);
+            }
+            next_cam_stats = t1 + 5000000000ull;
         }
         next += period;
         now = mono_ns();
@@ -2047,8 +2250,14 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         }
     }
     int layer_before = g_engine.layer;
+    /* v26 one owner: snapshot under the same g_lock the injector
+     * transitions with. Raw owner -> motion goes to the accumulator
+     * only (ring suppressed); fallback -> ring only. Never both. */
+    cam_ensure_init_locked();
+    int cam_raw_owner = kind != KBM_KIND_KEYBOARD &&
+                        kbm_v26_owner_raw(g_cam_hyst.state);
     ok = kind == KBM_KIND_KEYBOARD ? kbm_keyboard(&g_engine, c->owner, engine_buf, len)
-                                   : kbm_mouse_i32(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns);
+                                   : kbm_mouse_i32_ex(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns, cam_raw_owner);
     if (g_engine.layer != layer_before) {
         g_rt.layer = g_engine.layer;
         if (g_engine.layer_reason && !strcmp(g_engine.layer_reason, "manual_end"))
@@ -2077,11 +2286,24 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         int32_t ady = mi.dy < 0 ? -mi.dy : mi.dy;
         if (adx > g_hid_diag.max_abs_dx) g_hid_diag.max_abs_dx = adx;
         if (ady > g_hid_diag.max_abs_dy) g_hid_diag.max_abs_dy = ady;
+        unsigned clip_hits = 0;
         if (meta && meta->protocol == 0) {
-            if (mi.dx == 127 || mi.dx == -127) ++g_hid_diag.clip_127_hits;
-            if (mi.dy == 127 || mi.dy == -127) ++g_hid_diag.clip_127_hits;
+            if (mi.dx == 127 || mi.dx == -127) ++clip_hits;
+            if (mi.dy == 127 || mi.dy == -127) ++clip_hits;
         }
+        g_hid_diag.clip_127_hits += clip_hits;
         ++g_hid_diag.reports;
+        /* v26: producer is cheap -- one atomic pair into the
+         * accumulator, no kernel_copyin per report. The injector
+         * flushes at tick rate while the hook is fresh. */
+        kbm_v26_stats_report(&g_cam_stats, cam_raw_owner, clip_hits);
+        if (mi.dx || mi.dy) {
+            g_cam_last_move_ns = t_ns;
+            g_cam_moved_since_frame = 1;
+            if (cam_raw_owner)
+                kbm_v26_accum_add(&g_cam_accum, t_ns / 1000000ull,
+                                  (int64_t)mi.dx * 1000, (int64_t)mi.dy * 1000);
+        }
     }
     if (ok && g_injection_enabled && g_pending_evt_ns == 0) g_pending_evt_ns = t_ns;
     if (ok && g_engine.captured >= 0) {
@@ -2152,13 +2374,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             NOTIFY("LUNA KBM VI: %s", launch_msg);
     }
     if (!ok) return -1;
-    if (kind != KBM_KIND_KEYBOARD && g_raw_active) {
-        /* v21 raw aim: unfiltered int32 deltas straight to the camera,
-         * cm/360 + user DPI. No anti-jitter/Y-stabilize, no int8 carry. */
-        if (mi.dx || mi.dy)
-            gta6_feed_cm360(mi.dx * 1000, mi.dy * 1000, g_raw_cm360_x10, g_raw_dpi,
-                            g_raw_yratio, g_raw_ads, g_raw_invy, g_raw_ads_active);
-    }
+    /* v26: no direct feed here. Raw deltas were accumulated under
+     * g_lock above; the injector drains/flushes them (stale-dropped,
+     * counted) only while the hook is fresh. */
     g_last_input_ns = t_ns;
     if (captured >= 0) {
         const char *nm = kbm_key_name((uint8_t)captured);

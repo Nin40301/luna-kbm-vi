@@ -83,7 +83,12 @@ typedef struct {
     int camtime_valid;
     uint32_t cave_last_time_ms;
     int hook_live;
-    int zoom_x_milli, zoom_y_milli, zoom_valid; /* v24 Etapa 1 */
+    int zoom_x_milli, zoom_y_milli, zoom_valid; /* v24 pair, v27 scale */
+    int zoom_age_ms, zoom_usable;
+    int zoom_scale_x_milli, zoom_scale_y_milli, zoom_user_pct;
+    char zoom_context[12];  /* hip|ads|scope|vehicle */
+    char zoom_source[16];   /* game_zoom|fallback|lock_zero */
+    char zoom_reason[24];   /* fallback reason code */
 } KbmCaveDiag;
 
 typedef struct {

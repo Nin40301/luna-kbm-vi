@@ -1,5 +1,21 @@
 # Changelog — LUNA KBM VI
 
+## v27 — zoom/ADS medido, uma fonte de escala, sensibilidades persistidas
+
+- Zoom do jogo medido (`[rbx+0x30]/[rbx+0x34]`, amostrado a 16 ms) é a única escala de zoom: `escala = zoom × preferência/100`. ADS/scope desacelera na tela como PC; cave intacta, escala no produtor por eixo.
+- Gates com fallback declarado (faixa 0,010–2,000, frescor ≤250 ms, eixos ≤4×): fora deles vale o comportamento v26 e o log `CAMERA-ZOOM 5s` nomeia o motivo. Look lock (zero sustentado fresco) soma nada e conta o descartado.
+- Sensibilidades separadas persistidas: hip cm/360, ADS %, scope % (novo), veículo % (novo), Y %. Migração única reseta ao baseline v26; depois o ajuste fica. Filtros e fallback analógico seguem forçados.
+- API/UI/HUD: zoom, escala efetiva, contexto, fonte e motivo de fallback; sliders scope/veículo.
+- Não é a v100: ícone dentro do jogo continua sem troca (gate v25 intacto). PKG Jogos 01.027.000, KBM 0.45.0. Nada escrito no PS5.
+
+## v26 — câmera livre P0 (histerese raw, um dono, log de entrega)
+
+- Histerese: hook silencioso ≤250 ms mantém o mouse na câmera (nunca entrega ao analógico), até 500 ms com o mouse mexendo; menu/idle só depois disso. Sinal explícito (overlay/roda Tab/pointer/F7/pausa/calib/dpad) cai na hora, sempre com motivo nomeado.
+- Um acumulador atômico dx/dy (milli-counts, par nunca rasgado), um dono por report sob o mesmo lock: câmera XOR ring analógico. Ring limpo ao adquirir/cair e a cada tick com raw ativo — sem replay. Pendente >250 ms ao drenar é descartado e contado (sem salto pós-menu); queda/aquisição descartam pendente contado.
+- Produtor barato: report só acumula; injector drena/flusha a cada tick com hook fresco (sem syscall por report). Telemetria frame_hits a 16 ms (idade do hook medida, não estimada pelo poll de 150 ms).
+- Log `CAMERA-RAW 5s`: reports por dono, frames, holes, delivered/max_delta, dropped_stale/transition, clip127, acquires/holds, pending, gap p50/p95, quedas por motivo. API: `camera_state`/`camera_reason`.
+- Não é a v100: ícone dentro do jogo continua sem troca (gate v25 intacto); zoom/ADS da cave é o P1 seguinte. PKG Jogos 01.026.000, KBM 0.44.0. Nada escrito no PS5.
+
 ## v25 — toggle ícones reais + perfis (padrão seguro OFF)
 
 - Toggle persistente Ícones reais ON/OFF (default OFF): UI F10/F11, API `/api/prompt_icons_toggle` + `/api/global`, Ctrl+Alt+I no jogo; OFF = kill switch/rollback imediato (3 níveis drenar→restaurar→verificar com journal).
