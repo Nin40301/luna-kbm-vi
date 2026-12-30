@@ -5,9 +5,11 @@ Cópia `app-v91 → app-v92`, v91 intacta (ELF conferido
 **01.092.000 não gerado**: a ferramenta local de
 empacotamento segue bloqueada pela verificação de risco
 de execução do ambiente (não executada, aguardando
-aprovação explícita do Miguel para rodá-la). GitHub:
-fonte sincronizada sem binários/segredos com a
-autorização ampla (ver commit no fim deste relatório).
+aprovação explícita do Miguel para rodá-la). GitHub publicado com a autorização ampla: fonte
+sincronizada sem binários/segredos (666 arquivos,
+varredura de segredos 0, nenhum .elf/.pkg/.zip),
+commit remoto `86b2caeec4c1e24f4364541bd0e0ffaa36f8df95`
+verificado pelo helper (tree confere, 666 blobs).
 Não é a v100, não troca ícone, nada escrito no PS5,
 coleta E×F intacta.
 

@@ -47,6 +47,7 @@
 #include "kbm_v90.h"
 #include "kbm_v91.h"
 #include "kbm_v92.h"
+#include "kbm_v93.h"
 #include "kbm_v74.h"
 #include "kbm_v75.h"
 #include "kbm_v76.h"
@@ -1210,6 +1211,10 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     KbmV92Diag v92diag;
     kbm_v92_diag(NULL, 0, 0, 0, 0, 0, 0, &v92diag);
     if (api->v92_summary) api->v92_summary(api->user, &v92diag);
+    /* v93: accessibility preset over the v86-v92 preferences. */
+    KbmV93Diag v93diag;
+    kbm_v93_diag(NULL, NULL, 0, &v93diag);
+    if (api->v93_summary) api->v93_summary(api->user, &v93diag);
     /* v74: still-mouse jitter test (own lock in the bridge;
      * honest not_collected when no provider). */
     KbmV74Diag v74diag;
@@ -2882,6 +2887,24 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
         kbm_json_raw(&vj, ",\"next_action_pt\":");
         kbm_json_str(&vj, v92diag.next_action_pt);
         kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v93\":{\"collected\":%d,\"on_count\":%d,"
+            "\"saved_on_count\":%d,\"save_pending\":%d,"
+            "\"live\":[%d,%d,%d,%d,%d,%d,%d],"
+            "\"saved\":[%d,%d,%d,%d,%d,%d,%d],\"missing_pt\":",
+            v93diag.collected, v93diag.on_count,
+            v93diag.saved_on_count, v93diag.save_pending,
+            v93diag.live[0], v93diag.live[1], v93diag.live[2],
+            v93diag.live[3], v93diag.live[4], v93diag.live[5],
+            v93diag.live[6],
+            v93diag.saved[0], v93diag.saved[1], v93diag.saved[2],
+            v93diag.saved[3], v93diag.saved[4], v93diag.saved[5],
+            v93diag.saved[6]);
+        kbm_json_str(&vj, v93diag.missing_pt);
+        kbm_json_raw(&vj, ",\"verdict\":");
+        kbm_json_str(&vj, v93diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v93diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
         kbm_json_fmt(&vj, ",\"v38\":{\"total\":%zu,\"planned\":%zu,"
             "\"hold\":%zu,\"combo\":%zu,\"hold_combo\":%zu,"
             "\"gesture_distinguished\":%zu,\"ambiguous_refused\":%zu,"
@@ -3433,6 +3456,17 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (!api->v92_command) return reply(out, n, 0, "acelerar por toque não disponível", NULL, NULL);
         char msg[256] = {0};
         int rc = api->v92_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/access_preset")) {
+        /* v93 accessibility preset: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v93_command) return reply(out, n, 0, "preset de acessibilidade não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v93_command(api->user, action, 0, msg, sizeof(msg));
         return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
     }
     if (!strcmp(path, "/api/luna_calibrate")) {

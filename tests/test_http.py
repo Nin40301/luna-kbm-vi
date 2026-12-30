@@ -848,6 +848,12 @@ try:
     assert v92["save_pending"] == 0 and v92["toggles"] == 0, v92
     assert v92["latch_presses"] == 0 and v92["latch_resets"] == 0, v92
     assert v92["latch_cancels"] == 0, v92
+    # v93 accessibility preset: no bridge on host, honest
+    v93 = pi["v35"]["v93"]
+    assert v93["verdict"] == "not_collected", v93
+    assert v93["collected"] == 0 and v93["on_count"] == 0, v93
+    assert v93["saved_on_count"] == 0 and v93["save_pending"] == 0, v93
+    assert v93["live"] == [0]*7 and v93["saved"] == [0]*7, v93
     s, bad = api("/api/cruise_toggle?action=on")
     assert not bad["ok"], bad
     assert pi2["v35"]["v64"]["baseline_present"] == 0, pi2["v35"]["v64"]

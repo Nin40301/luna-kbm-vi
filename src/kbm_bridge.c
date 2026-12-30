@@ -66,6 +66,7 @@
 #include "kbm_v90.h"
 #include "kbm_v91.h"
 #include "kbm_v92.h"
+#include "kbm_v93.h"
 #include "kbm_v74.h"
 #include "kbm_v75.h"
 #include "kbm_v76.h"
@@ -107,7 +108,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.110.0"
+#define KBM_VERSION "0.111.0"
 static KbmV33 g_v33;            /* v33 context/layer arbiter */
 static int g_v33_init_done = 0;
 static unsigned g_v33_seen_seq = 0;
@@ -1928,6 +1929,127 @@ static int api_v92_command(void *u, const char *action,
     }
     if (rc == 0)
         KLOG("v92 cruise-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+
+/* v93 summary: preset state over the seven v86-v92
+ * preferences. Runs under the API lock (g_lock), so g_cfg
+ * holds the live values; each saved value is copied under
+ * its own lock briefly, locks sequential never nested. */
+static void api_v93_summary(void *u, KbmV93Diag *out) {
+    (void)u;
+    int live[KBM_V93_COUNT], saved[KBM_V93_COUNT];
+    live[KBM_V93_TV] = g_cfg.tv_readable;
+    live[KBM_V93_AIM] = g_cfg.aim_toggle;
+    live[KBM_V93_SPRINT] = g_cfg.sprint_toggle;
+    live[KBM_V93_WALK] = g_cfg.walk_toggle;
+    live[KBM_V93_CROUCH] = g_cfg.crouch_toggle;
+    live[KBM_V93_WHEEL] = g_cfg.weapon_wheel_toggle;
+    live[KBM_V93_CRUISE] = g_cfg.cruise_toggle;
+#define V93_SAVED(idx, ver) do { \
+    pthread_mutex_lock(&g_v##ver##_lock); \
+    saved[idx] = g_v##ver##_state_init ? g_v##ver##_state.saved \
+                                       : live[idx]; \
+    pthread_mutex_unlock(&g_v##ver##_lock); } while (0)
+    V93_SAVED(KBM_V93_TV, 86);
+    V93_SAVED(KBM_V93_AIM, 87);
+    V93_SAVED(KBM_V93_SPRINT, 88);
+    V93_SAVED(KBM_V93_WALK, 89);
+    V93_SAVED(KBM_V93_CROUCH, 90);
+    V93_SAVED(KBM_V93_WHEEL, 91);
+    V93_SAVED(KBM_V93_CRUISE, 92);
+#undef V93_SAVED
+    kbm_v93_diag(live, saved, 1, out);
+}
+/* v93 command: on/off/status, token-gated in kbm_api.c.
+ * On turns the whole v86-v92 set on, off turns it all
+ * off, exactly as pressing each button; every individual
+ * preference state is synced and saved through the same
+ * atomic config path. Anti-judder and prompt icons are
+ * not touched. Locks sequential, never nested. */
+static int api_v93_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1, rc = 0;
+    if (!strcmp(action, "on")) want = 1;
+    else if (!strcmp(action, "off")) want = 0;
+    else if (!strcmp(action, "status")) {
+        KbmV93Diag d93;
+        pthread_mutex_lock(&g_lock);
+        api_v93_summary(NULL, &d93);
+        pthread_mutex_unlock(&g_lock);
+        snprintf(msg, n, "preset de acessibilidade: %s (%d de 7); %s",
+                 d93.verdict, d93.on_count, d93.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    if (rc == 0 && want >= 0) {
+#define V93_SET_LIVE(ver) do { \
+    pthread_mutex_lock(&g_v##ver##_lock); \
+    if (!g_v##ver##_state_init) { \
+        kbm_v##ver##_init(&g_v##ver##_state, 0); \
+        g_v##ver##_state_init = 1; \
+    } \
+    kbm_v##ver##_set_live(&g_v##ver##_state, want); \
+    pthread_mutex_unlock(&g_v##ver##_lock); } while (0)
+        V93_SET_LIVE(86);
+        V93_SET_LIVE(87);
+        V93_SET_LIVE(88);
+        V93_SET_LIVE(89);
+        V93_SET_LIVE(90);
+        V93_SET_LIVE(91);
+        V93_SET_LIVE(92);
+#undef V93_SET_LIVE
+        pthread_mutex_lock(&g_lock);
+        g_cfg.tv_readable = want;
+        g_cfg.aim_toggle = want;
+        g_engine.map.aim_toggle = want;
+        kbm_aim_toggle_reset(&g_engine, 1);
+        g_cfg.sprint_toggle = want;
+        g_engine.map.sprint_toggle = want;
+        kbm_sprint_toggle_reset(&g_engine, 1);
+        g_cfg.walk_toggle = want;
+        g_engine.map.walk_toggle = want;
+        kbm_walk_toggle_reset(&g_engine, 1);
+        g_cfg.crouch_toggle = want;
+        g_engine.map.crouch_toggle = want;
+        kbm_crouch_toggle_reset(&g_engine, 1);
+        g_cfg.weapon_wheel_toggle = want;
+        g_engine.map.weapon_wheel_toggle = want;
+        kbm_weapon_wheel_toggle_reset(&g_engine, 1);
+        g_cfg.cruise_toggle = want;
+        g_engine.map.cruise_toggle = want;
+        kbm_cruise_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v86-v92 inside */
+        if (!saved) {
+#define V93_SAVE_FAIL(ver) do { \
+    pthread_mutex_lock(&g_v##ver##_lock); \
+    kbm_v##ver##_record_save(&g_v##ver##_state, 0); \
+    pthread_mutex_unlock(&g_v##ver##_lock); } while (0)
+            V93_SAVE_FAIL(86);
+            V93_SAVE_FAIL(87);
+            V93_SAVE_FAIL(88);
+            V93_SAVE_FAIL(89);
+            V93_SAVE_FAIL(90);
+            V93_SAVE_FAIL(91);
+            V93_SAVE_FAIL(92);
+#undef V93_SAVE_FAIL
+        }
+        if (want && saved)
+            snprintf(msg, n, "preset de acessibilidade LIGADO e salvo: TV legível e os 6 por toque ligados, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "preset de acessibilidade LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "preset de acessibilidade DESLIGADO e salvo: segurar as teclas igual à v92, também no próximo boot");
+        else
+            snprintf(msg, n, "preset de acessibilidade DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v93 accesspreset action=%s want=%d\n", action, want);
     return rc;
 }
 /* v72 summary: adaptive interval state (read-only). */
@@ -4056,6 +4178,16 @@ static void *inject_thread(void *unused) {
                          (unsigned long long)d92.toggles,
                          (unsigned long long)d92.saves_ok,
                          (unsigned long long)d92.saves_failed);
+            }
+            {   /* v93 preset window, INJECT cadence */
+                KbmV93Diag d93;
+                pthread_mutex_lock(&g_lock);
+                api_v93_summary(NULL, &d93);
+                pthread_mutex_unlock(&g_lock);
+                if (d93.on_count || d93.save_pending)
+                    KLOG("v93 accesspreset verdict=%s on=%d/7 saved_on=%d save_pending=%d missing=%s\n",
+                         d93.verdict, d93.on_count, d93.saved_on_count,
+                         d93.save_pending, d93.missing_pt);
             }
             if (wd.reports || wd.dropped || wd.frames) {
                 /* steering / pedals the wheel sent vs what the virtual DualSense got (LX 128 = centre) */
@@ -7958,6 +8090,8 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
     g_api.v91_command = api_v91_command;
     g_api.v92_summary = api_v92_summary;
     g_api.v92_command = api_v92_command;
+    g_api.v93_summary = api_v93_summary;
+    g_api.v93_command = api_v93_command;
     g_api.v74_summary = api_v74_summary;
     g_api.v74_command = api_v74_command;
     g_api.v75_summary = api_v75_summary;
