@@ -46,6 +46,7 @@
 #include "kbm_v89.h"
 #include "kbm_v90.h"
 #include "kbm_v91.h"
+#include "kbm_v92.h"
 #include "kbm_v74.h"
 #include "kbm_v75.h"
 #include "kbm_v76.h"
@@ -1205,6 +1206,10 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
     KbmV91Diag v91diag;
     kbm_v91_diag(NULL, 0, 0, 0, 0, 0, 0, &v91diag);
     if (api->v91_summary) api->v91_summary(api->user, &v91diag);
+    /* v92: toggle-cruise preference + live latch. */
+    KbmV92Diag v92diag;
+    kbm_v92_diag(NULL, 0, 0, 0, 0, 0, 0, &v92diag);
+    if (api->v92_summary) api->v92_summary(api->user, &v92diag);
     /* v74: still-mouse jitter test (own lock in the bridge;
      * honest not_collected when no provider). */
     KbmV74Diag v74diag;
@@ -2856,6 +2861,27 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
         kbm_json_raw(&vj, ",\"next_action_pt\":");
         kbm_json_str(&vj, v91diag.next_action_pt);
         kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v92\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"latch_cancels\":%llu,"
+            "\"toggles\":%llu,\"saves_ok\":%llu,"
+            "\"saves_failed\":%llu,\"verdict\":",
+            v92diag.collected, v92diag.saved, v92diag.live,
+            v92diag.restored, v92diag.restored_on,
+            v92diag.save_pending, v92diag.latch_active,
+            v92diag.physical_down,
+            (unsigned long long)v92diag.latch_presses,
+            (unsigned long long)v92diag.latch_resets,
+            (unsigned long long)v92diag.latch_cancels,
+            (unsigned long long)v92diag.toggles,
+            (unsigned long long)v92diag.saves_ok,
+            (unsigned long long)v92diag.saves_failed);
+        kbm_json_str(&vj, v92diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v92diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
         kbm_json_fmt(&vj, ",\"v38\":{\"total\":%zu,\"planned\":%zu,"
             "\"hold\":%zu,\"combo\":%zu,\"hold_combo\":%zu,"
             "\"gesture_distinguished\":%zu,\"ambiguous_refused\":%zu,"
@@ -3396,6 +3422,17 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (!api->v91_command) return reply(out, n, 0, "roda de armas por toque não disponível", NULL, NULL);
         char msg[256] = {0};
         int rc = api->v91_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/cruise_toggle")) {
+        /* v92 toggle cruise: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v92_command) return reply(out, n, 0, "acelerar por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v92_command(api->user, action, 0, msg, sizeof(msg));
         return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
     }
     if (!strcmp(path, "/api/luna_calibrate")) {

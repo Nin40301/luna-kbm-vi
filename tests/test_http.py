@@ -838,6 +838,18 @@ try:
     assert v91["latch_cancels"] == 0, v91
     s, bad = api("/api/weapon_wheel_toggle?action=on")
     assert not bad["ok"], bad
+    # v92 toggle cruise: no bridge on host, honest
+    # not_collected, never on by default; endpoint refuses.
+    v92 = pi["v35"]["v92"]
+    assert v92["verdict"] == "not_collected", v92
+    assert v92["collected"] == 0 and v92["live"] == 0, v92
+    assert v92["saved"] == 0 and v92["restored_on"] == 0, v92
+    assert v92["latch_active"] == 0 and v92["physical_down"] == 0, v92
+    assert v92["save_pending"] == 0 and v92["toggles"] == 0, v92
+    assert v92["latch_presses"] == 0 and v92["latch_resets"] == 0, v92
+    assert v92["latch_cancels"] == 0, v92
+    s, bad = api("/api/cruise_toggle?action=on")
+    assert not bad["ok"], bad
     assert pi2["v35"]["v64"]["baseline_present"] == 0, pi2["v35"]["v64"]
     s, bad = api("/api/combo_ack?action=bogus&code=0000-0000")
     assert not bad["ok"], bad

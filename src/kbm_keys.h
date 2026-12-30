@@ -44,6 +44,7 @@
 #define KBM_KEY_P     0x13
 #define KBM_KEY_CAPSLOCK 0x39
 #define KBM_KEY_TAB   0x2B
+#define KBM_KEY_SPACE 0x2C
 #define KBM_KEY_LBRACKET 0x2F
 #define KBM_KEY_RBRACKET 0x30
 #define KBM_KEY_D     0x07

@@ -125,6 +125,7 @@ typedef struct {
     int walk_toggle; /* v89: toggle walk (W press latches foot forward), remembered, 0 = hold (default) */
     int crouch_toggle; /* v90: toggle crouch (Ctrl press latches foot crouch), remembered, 0 = hold (default) */
     int weapon_wheel_toggle; /* v91: toggle weapon wheel (Tab press latches L1), remembered, 0 = hold (default) */
+    int cruise_toggle; /* v92: toggle cruise (W press latches R2 in car/moto/boat), remembered, 0 = hold (default) */
     int notify_mode;      /* PS5 notification when switching on foot / vehicle */
     int game_hooks;       /* GTA VI: 1:1 raw mouse aim (patches the camera code) + live vehicle detection */
     int f12_toggle;       /* 1 = F12 switches keyboard & mouse on / off (Shift+F12 quits); 0 = F12 quits */

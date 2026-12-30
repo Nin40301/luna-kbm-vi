@@ -34,6 +34,7 @@ void kbm_mapping_defaults(KbmMapping *m) {
     m->walk_toggle = 0; /* v89: hold-W-to-walk until opted in */
     m->crouch_toggle = 0; /* v90: hold-Ctrl-to-crouch until opted in */
     m->weapon_wheel_toggle = 0; /* v91: hold-Tab-to-open-wheel until opted in */
+    m->cruise_toggle = 0; /* v92: hold-W-to-accelerate until opted in */
 }
 
 void kbm_init(KbmEngine *e) {
@@ -268,6 +269,53 @@ void kbm_weapon_wheel_toggle_reset(KbmEngine *e, int suppress_physical) {
     e->wheel_press_held = 0;
     if (suppress_physical && e->down[KBM_KEY_TAB])
         e->suppress[KBM_KEY_TAB] = 1;
+}
+/* v92 toggle cruise eligibility: driver layers only
+ * (car/moto/boat), where W really is plain throttle and
+ * S really is plain brake (exact R2/L2 outputs, so the
+ * brake-cancel exit always exists). On foot, passenger,
+ * bicycle (W pedals), air (W is throttle but landing
+ * must never fight a latch), swim/parachute/map W keep
+ * their own jobs and can never latch; menu/map, pointer
+ * mode and mouse-dpad own the keyboard. A W bound to
+ * R2+anything else is refused: latching must never hold
+ * the other job down. */
+static int cruise_toggle_eligible(const KbmEngine *e) {
+    return e->map.cruise_toggle &&
+           (e->layer == KBM_LAYER_VEHICLE ||
+            e->layer == KBM_LAYER_MOTO ||
+            e->layer == KBM_LAYER_BOAT) &&
+           !e->pointer_mode && !menu_like(e) && !e->map.mouse_dpad &&
+           layer_table(e)[KBM_KEY_W] == KBM_BTN_R2 &&
+           layer_table(e)[KBM_KEY_S] == KBM_BTN_L2;
+}
+static int cruise_physical_down(const KbmEngine *e) {
+    return e->down[KBM_KEY_W] && !e->suppress[KBM_KEY_W];
+}
+int kbm_cruise_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (cruise_toggle_eligible(e)) return e->cruise_latched;
+    return cruise_physical_down(e);
+}
+void kbm_cruise_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->cruise_latched) {
+        e->cruise_latched = 0;
+        ++e->cruise_latch_resets;
+    }
+    if (suppress_physical && e->down[KBM_KEY_W])
+        e->suppress[KBM_KEY_W] = 1;
+}
+/* v92: the handbrake exit exists only where Space really
+ * is plain Cross (car/moto in the GTA profile; boat Space
+ * is NONE and must not cancel anything). */
+static int cruise_handbrake_down(const KbmEngine *e) {
+    return e->down[KBM_KEY_SPACE] && !e->suppress[KBM_KEY_SPACE] &&
+           layer_table(e)[KBM_KEY_SPACE] == KBM_BTN_CROSS;
+}
+static int cruise_brake_down(const KbmEngine *e) {
+    return e->down[KBM_KEY_S] && !e->suppress[KBM_KEY_S] &&
+           layer_table(e)[KBM_KEY_S] == KBM_BTN_L2;
 }
 /* v91: does holding this modifier turn Tab into a chord in
  * the current layer? Ctrl+Tab / Shift+Tab are weapon
@@ -528,6 +576,40 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         if (!chord && (e->walk_latched || !back_held)) {
             e->walk_latched = !e->walk_latched;
             ++e->walk_latch_presses;
+        }
+    }
+    /* v92: the brake always wins -- S cancels a latched
+     * cruise at once and then brakes normally while held.
+     * The handbrake (Space = plain Cross) cancels too. */
+    if (!was && !e->suppress[code] && e->cruise_latched &&
+        cruise_toggle_eligible(e) &&
+        ((code == KBM_KEY_S && layer_table(e)[KBM_KEY_S] == KBM_BTN_L2) ||
+         (code == KBM_KEY_SPACE &&
+          layer_table(e)[KBM_KEY_SPACE] == KBM_BTN_CROSS))) {
+        e->cruise_latched = 0;
+        ++e->cruise_latch_cancels;
+    }
+    if (!was && code == KBM_KEY_W && !e->suppress[code] &&
+        cruise_toggle_eligible(e)) {
+        /* v92: one W press latches the throttle, the next
+         * releases it -- including while still held, so the
+         * second tap lifts off at once instead of on
+         * release. No flip when the press forms a
+         * Ctrl/Shift+W chord, and no latch ON while the
+         * brake is held (brake is already winning). */
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                                  KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        int chord = (((e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+                      (e->down[0xE4] && !e->suppress[0xE4])) &&
+                     e->map.chord_ctrl[KBM_KEY_W] &&
+                     (e->map.chord_ctrl_layers[KBM_KEY_W] & bit)) ||
+                    (((e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+                      (e->down[0xE5] && !e->suppress[0xE5])) &&
+                     e->map.chord_shift[KBM_KEY_W] &&
+                     (e->map.chord_shift_layers[KBM_KEY_W] & bit));
+        if (!chord && (e->cruise_latched || !cruise_brake_down(e))) {
+            e->cruise_latched = !e->cruise_latched;
+            ++e->cruise_latch_presses;
         }
     }
     if (!was && e->map.has_layers && !e->pointer_mode && !e->menu_mode) {
@@ -890,6 +972,7 @@ void kbm_reset_motion(KbmEngine *e) {
     kbm_walk_toggle_reset(e, 0); /* v89: nor forward latched */
     kbm_crouch_toggle_reset(e, 0); /* v90: nor crouch latched */
     kbm_weapon_wheel_toggle_reset(e, 0); /* v91: nor wheel latched */
+    kbm_cruise_toggle_reset(e, 0); /* v92: nor throttle latched */
     e->dpad_ax = e->dpad_ay = 0;
     e->dpad_mask = 0; e->dpad_until = e->dpad_next = 0;
     e->ring_n = 0;
@@ -1039,6 +1122,12 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
      * (layer change clears it via kbm_reset_motion). */
     if (e->wheel_latched && !weapon_wheel_toggle_eligible(e))
         kbm_weapon_wheel_toggle_reset(e, 0);
+    /* v92: same for cruise -- menu/map/pointer/mouse-dpad
+     * and non-driver layers own W; a latch must not
+     * survive into them (layer change also clears it via
+     * kbm_reset_motion). */
+    if (e->cruise_latched && !cruise_toggle_eligible(e))
+        kbm_cruise_toggle_reset(e, 0);
     const int ptr = e->pointer_mode;
     const uint64_t *tab = layer_table(e);
     uint64_t mask = 0;
@@ -1142,6 +1231,42 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         else if (walk_physical_down(e))
             mask = (mask & ~KBM_OUT_LS_UP) |
                    (mask_no_w & KBM_OUT_LS_UP);
+    }
+    /* v92 toggle cruise: the latch is a logical held W.
+     * Latched, throttle (R2) stays after the physical W
+     * is released and counts as keyboard-sourced, so the
+     * pedal ramp keeps rising 75->255 instead of jumping
+     * instant when the finger lifts. Unlatched, a
+     * still-held W (the releasing tap) sends no throttle
+     * -- but an R2 from any other input is preserved.
+     * Brake or handbrake held cancels here too, in case
+     * its press edge was suppressed. A live Ctrl/Shift+W
+     * chord silences the latch, exactly like it silences
+     * a held W behind the chord. */
+    if (cruise_toggle_eligible(e) && !ptr) {
+        if (e->cruise_latched &&
+            (cruise_brake_down(e) || cruise_handbrake_down(e))) {
+            e->cruise_latched = 0;
+            ++e->cruise_latch_cancels;
+        }
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                                  KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        int chord_w_live = cruise_physical_down(e) &&
+            ((((e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+               (e->down[0xE4] && !e->suppress[0xE4])) &&
+              e->map.chord_ctrl[KBM_KEY_W] &&
+              (e->map.chord_ctrl_layers[KBM_KEY_W] & bit)) ||
+             (((e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+               (e->down[0xE5] && !e->suppress[0xE5])) &&
+              e->map.chord_shift[KBM_KEY_W] &&
+              (e->map.chord_shift_layers[KBM_KEY_W] & bit)));
+        if (e->cruise_latched && !chord_w_live) {
+            mask |= KBM_BTN_R2;
+            kb_trig |= KBM_BTN_R2; /* ramp follows the latch */
+        } else if (cruise_physical_down(e)) {
+            mask = (mask & ~(uint64_t)KBM_BTN_R2) |
+                   (mask_no_w & KBM_BTN_R2);
+        }
     }
     /* v88 toggle sprint: the latch is a logical held Shift.
      * Latched, emit exactly the run output a held Shift emits

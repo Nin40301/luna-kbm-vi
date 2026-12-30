@@ -146,6 +146,7 @@ typedef struct {
     int walk_toggle;     /* v89: 1 = W press toggles foot forward (LS_UP latch); 0 = hold, v88 identity */
     int crouch_toggle;   /* v90: 1 = Ctrl press toggles foot crouch (Circle latch); 0 = hold, v89 identity */
     int weapon_wheel_toggle; /* v91: 1 = Tab press toggles weapon wheel (L1 latch); 0 = hold, v90 identity */
+    int cruise_toggle;   /* v92: 1 = W press toggles driver throttle (R2 latch, car/moto/boat); 0 = hold, v91 identity */
 } KbmMapping;
 
 typedef struct {
@@ -221,6 +222,8 @@ typedef struct {
     uint64_t wheel_latch_presses, wheel_latch_resets, wheel_latch_cancels; /* v91 diagnostics; cancels = chord reverts */
     int wheel_press_held; /* v91: Tab press that flipped the latch is still
                            * held (modifier chord revert); 0 = none */
+    int cruise_latched;  /* v92 toggle-cruise logical throttle state (driver layers) */
+    uint64_t cruise_latch_presses, cruise_latch_resets, cruise_latch_cancels; /* v92 diagnostics; cancels = brake/handbrake */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);
@@ -312,5 +315,13 @@ int  kbm_weapon_wheel_is_down(const KbmEngine *e);
  * ignores a currently held Tab until it is released (preference
  * change mid-hold must not reinterpret the hold). */
 void kbm_weapon_wheel_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v92 effective throttle: the latch when toggle cruise is on
+ * and eligible (car/moto/boat, W maps to plain R2 and S to
+ * plain L2), else physical W. */
+int  kbm_cruise_is_down(const KbmEngine *e);
+/* v92 safety clear of the cruise latch. suppress_physical=1
+ * also ignores a currently held W until it is released
+ * (preference change mid-hold must not reinterpret it). */
+void kbm_cruise_toggle_reset(KbmEngine *e, int suppress_physical);
 void kbm_capture_arm(KbmEngine *e);
 void kbm_capture_cancel(KbmEngine *e);

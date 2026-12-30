@@ -43,6 +43,7 @@
 #include "kbm_v89.h"
 #include "kbm_v90.h"
 #include "kbm_v91.h"
+#include "kbm_v92.h"
 
 typedef struct {
     int n;
@@ -332,6 +333,11 @@ typedef struct {
      * NULL = not_collected / command unavailable. Default off. */
     void (*v91_summary)(void *user, KbmV91Diag *out);
     int (*v91_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v92: toggle cruise remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v92_summary)(void *user, KbmV92Diag *out);
+    int (*v92_command)(void *user, const char *action,
                        int distance_cm_x10, char *msg, size_t n);
 } KbmApi;
 

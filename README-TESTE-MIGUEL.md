@@ -1,42 +1,42 @@
-# LUNA KBM VI v91 — teste do Miguel (roda de armas por toque)
+# LUNA KBM VI v92 — teste do Miguel (acelerar por toque)
 
 Não é a v100 e ainda não troca ícone. Faixa plug-and-play
 (v81–99).
 
 O que muda de verdade:
 
-1. **Roda de armas por toque**: botão "Ligar roda de
-   armas por toque (fica salvo)" na tela do teste. Ligado,
-   um toque no Tab abre a roda de armas e ela fica aberta
-   sem segurar — dá pra rolar o scroll e escolher com
-   calma. Outro toque no Tab fecha e equipa. Ctrl+Tab e
-   Shift+Tab (trocar arma) continuam funcionando e nunca
-   abrem/fecham a roda sozinhos.
+1. **Acelerar por toque (cruise)**: botão "Ligar acelerar
+   por toque (fica salvo)" na tela do teste. Ligado, no
+   carro/moto/barco um toque no W trava o acelerador e
+   ele continua sozinho — viagem longa sem prender o
+   dedo. Outro toque no W solta. **O freio sempre
+   ganha**: apertar o S cancela a trava na hora e freia
+   normal; o freio de mão (Espaço) também cancela.
 2. **Fica salvo no console**: ligou uma vez, volta ligado
-   no próximo boot. Desligado é segurar o Tab para abrir
-   a roda, igual à v90. Desligado é o padrão.
-3. Linha **"roda de armas por toque v91"** na tela do
-   teste mostra o veredito: `off_saved` (desligado),
-   `on_saved` (ligado e salvo), `on_restored` (voltou
-   ligado do boot anterior), `wheel_latched` (roda aberta
-   travada agora) ou `save_pending` (salvar falhou, a LUNA
-   tenta de novo sozinha). Abrir menu/mapa, trocar de
-   camada ou desconectar fecha a trava sozinho — a roda
-   nunca fica presa aberta.
+   no próximo boot. Desligado é segurar o W para
+   acelerar, igual à v91. Desligado é o padrão.
+3. Linha **"acelerar por toque v92"** na tela do teste
+   mostra o veredito: `off_saved` (desligado), `on_saved`
+   (ligado e salvo), `on_restored` (voltou ligado do
+   boot anterior), `cruise_latched` (acelerador travado
+   agora) ou `save_pending` (salvar falhou, a LUNA tenta
+   de novo sozinha). Sair do carro, abrir menu/mapa ou
+   desconectar limpa a trava sozinho — o acelerador
+   nunca fica preso.
 
-Roteiro (quando o PKG 01.091.000 for gerado, com seu ok):
+Roteiro (quando o PKG 01.092.000 for gerado, com sua
+aprovação para a ferramenta de empacotamento):
 
 1. Instalar, abrir a tela do teste (F10/F11).
-2. Foto da linha v91 (esperado `off_saved`).
-3. Apertar "Ligar roda de armas por toque (fica salvo)".
-   Foto da linha v91 (`on_saved`).
-4. Entrar no GTA: tocar o Tab uma vez e soltar. A roda
-   continua aberta sem segurar; rolar o scroll para
-   escolher, tocar o Tab de novo fecha e equipa. Usar
-   Ctrl+Tab para trocar de arma sem a roda travar. Foto
-   da linha v91 com `wheel_latched` (tela do teste) prova.
+2. Foto da linha v92 (esperado `off_saved`).
+3. Apertar "Ligar acelerar por toque (fica salvo)".
+   Foto da linha v92 (`on_saved`).
+4. Entrar num carro no GTA: tocar o W uma vez e soltar.
+   O carro continua acelerando sozinho; apertar o S
+   cancela e freia. Repetir e soltar com outro toque no
+   W. Foto da linha v92 com `cruise_latched` (tela do
+   teste) prova.
 5. Reiniciar o PS5, abrir a tela do teste sem ligar nada:
-   foto da linha v91 (esperado `on_restored`).
-6. Abrir a roda travada, entrar em veículo e confirmar
-   que nada ficou preso; no veículo, tocar o Tab também
-   trava a roda dele.
+   foto da linha v92 (esperado `on_restored`).
+6. Travar o acelerador, sair do carro e confirmar que
+   nada ficou preso andando a pé.

@@ -5,7 +5,10 @@ Cópia `app-v90 → app-v91`, v90 intacta (ELF conferido
 **01.091.000 não gerado**: a ferramenta local de
 empacotamento caiu numa verificação de risco de execução
 do ambiente e não foi executada (bloqueio real, aguardando
-aprovação explícita para rodá-la). GitHub: ver abaixo. Não é a v100, não troca ícone,
+aprovação explícita para rodá-la). GitHub publicado:
+fonte v34–v91 sincronizada sem binários/segredos
+(662 arquivos), commit remoto
+`2ca355ec4fa420613cc34327b4c0e41fc404fc4c` verificado. Não é a v100, não troca ícone,
 nada escrito no PS5, coleta E×F intacta.
 
 ## Gap fechado
