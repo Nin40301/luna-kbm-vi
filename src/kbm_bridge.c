@@ -38,6 +38,40 @@
 #include "kbm_v27.h"
 #include "kbm_v30.h"
 #include "kbm_v33.h"
+#include "kbm_v41.h"
+#include "kbm_v42.h"
+#include "kbm_v43.h"
+#include "kbm_v44.h"
+#include "kbm_v45.h"
+#include "kbm_v46.h"
+#include "kbm_v47.h"
+#include "kbm_v48.h"
+#include "kbm_v49.h"
+#include "kbm_v50.h"
+#include "kbm_v53.h"
+#include "kbm_v60.h"
+#include "kbm_v64.h"
+#include "kbm_v66.h"
+#include "kbm_v67.h"
+#include "kbm_v68.h"
+#include "kbm_v69.h"
+#include "kbm_v70.h"
+#include "kbm_v71.h"
+#include "kbm_v72.h"
+#include "kbm_v73.h"
+#include "kbm_v86.h"
+#include "kbm_v87.h"
+#include "kbm_v88.h"
+#include "kbm_v89.h"
+#include "kbm_v90.h"
+#include "kbm_v91.h"
+#include "kbm_v74.h"
+#include "kbm_v75.h"
+#include "kbm_v76.h"
+#include "kbm_v77.h"
+#include "kbm_v78.h"
+#include "kbm_v79.h"
+#include "kbm_v81.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -61,6 +95,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/user.h> /* kinfo_proc: v60 stack presence probe */
 #include <time.h>
 #include <unistd.h>
 #include <dev/usb/usb.h>
@@ -71,7 +106,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.51.0"
+#define KBM_VERSION "0.109.0"
 static KbmV33 g_v33;            /* v33 context/layer arbiter */
 static int g_v33_init_done = 0;
 static unsigned g_v33_seen_seq = 0;
@@ -150,6 +185,8 @@ static void focus_probe(int big_app) {
  * it as soon as it has done its job (it only hands this ELF to elfldr). */
 #define KBM_LAUNCHER_TID "PPSA51258"
 
+/* Primary scan box (v47 range). v48 adds an extended box
+ * (bus 3 / dev 32-63) scanned in slices: see kbm_v48.h. */
 #define KBM_BUS_MIN 0
 #define KBM_BUS_MAX 2
 #define KBM_DEV_MIN 2
@@ -162,10 +199,11 @@ static void focus_probe(int big_app) {
 #define KBM_SONY_VID     0x054c   /* never touch PlayStation controllers */
 #define MAX_WORKERS 4      /* up to 3 keyboard/mouse devices + one Xbox controller */
 #define KBM_MAX_KBM_WORKERS 3
-#define KBM_POLL_MS 2
+#define KBM_POLL_MS 2 /* v47: default; adaptive drain may use 1/0 ms (kbm_v47) */
 #define KBM_CFG_DIR  "/data/ps5-control-hub"   /* v0.21; was /data/ps5-kbm (PS5 KBM Bridge) */
 #define KBM_CFG_PATH KBM_CFG_DIR "/config.ini"
 #define KBM_PROFILES_DIR KBM_CFG_DIR "/profiles"
+#define KBM_COMBO_BASELINE KBM_CFG_DIR "/combo-baseline-v64.txt" /* v64 persistent combo reference */
 #define KBM_OLD_CFG_DIR "/data/ps5-kbm"           /* copied to KBM_CFG_DIR on the first v0.21 start */
 /* One-shot hint from a launcher (GTAVI 60 FPS Patch): read at start, then deleted. */
 #define KBM_LAUNCH_HINT KBM_CFG_DIR "/launch.ini"
@@ -310,6 +348,168 @@ static int g_auto_layer_was = 0;               /* v16: detect auto->manual fall 
 /* v22 HID diagnostics published by the mouse worker (plain scalars; the
  * snapshot copies them under g_lock, the worker updates them lock-free). */
 static KbmHidDiag g_hid_diag;
+/* v46: endpoint-health escalations + scanner negative cache/debounce.
+ * Own lock (never nested inside g_v46_lock -> g_lock; snapshots take
+ * g_lock -> g_v46_lock, in that order only). */
+static KbmV46ScanCache g_v46_cache;
+static KbmV46Diag g_v46_diag;
+static pthread_mutex_t g_v46_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v47: measured-polling state published by the mouse worker every
+ * 250 ms sub-window. Own lock, same ordering rule as g_v46_lock
+ * (snapshots take g_lock -> g_v47_lock, never the reverse). */
+static KbmV47State g_v47_state;
+static int g_v47_state_init = 0;
+static pthread_mutex_t g_v47_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v66: injector deadline grid / tick latency. Written only by the
+ * inject thread, read by API snapshots; own lock, taken briefly
+ * once per tick and never nested inside g_lock. */
+static KbmV66State g_v66_state;
+static int g_v66_state_init = 0;
+static pthread_mutex_t g_v66_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v67: raw movement age at flush. Written only by the inject
+ * thread at drain time, read by API snapshots; own lock, taken
+ * briefly once per raw flush and never nested inside g_lock
+ * (the drain info is copied out under g_lock first). */
+static KbmV67State g_v67_state;
+static int g_v67_state_init = 0;
+static pthread_mutex_t g_v67_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v68: event-driven early wake of the injector. Written only by
+ * the inject thread (decide during its sleep), read by API
+ * snapshots; own lock, never nested inside g_lock. */
+static KbmV68State g_v68_state;
+static int g_v68_state_init = 0;
+static pthread_mutex_t g_v68_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v69: measured DPI calibration session. Fed raw counts by the
+ * mouse worker, driven by the token-gated API command; own lock,
+ * taken briefly per report only while a session is armed and
+ * never held while taking g_lock (apply takes g_lock first,
+ * same order as the feed path). */
+static KbmV69State g_v69_state;
+static int g_v69_state_init = 0;
+static pthread_mutex_t g_v69_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v70: mouse acceleration linearity session (slow vs fast drag).
+ * Same lock contract as v69; read-only, applies nothing. */
+static KbmV70State g_v70_state;
+static int g_v70_state_init = 0;
+static pthread_mutex_t g_v70_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v71: optional anti-judder, default OFF (raw 1:1 identity).
+ * Own lock, taken briefly once per raw flush, never nested
+ * inside g_lock. v73: the on/off preference is remembered in
+ * the config across boots (g_v73_state, same lock). */
+static KbmV71State g_v71_state;
+static int g_v71_state_init = 0;
+static pthread_mutex_t g_v71_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v72: adaptive anti-judder interval from measured polling (v47).
+ * Own lock, taken briefly once per raw flush, never nested. */
+static KbmV72State g_v72_state;
+static int g_v72_state_init = 0;
+static pthread_mutex_t g_v72_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v73: anti-judder preference (saved vs live), guarded by
+ * g_v71_lock together with the toggle it describes. */
+static KbmV73State g_v73_state;
+static int g_v73_state_init = 0;
+/* v86: TV-readable preference (saved vs live). Own lock, taken
+ * briefly, never nested inside g_lock. Display only. */
+static KbmV86State g_v86_state;
+static int g_v86_state_init = 0;
+static pthread_mutex_t g_v86_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v87: toggle-aim preference (saved vs live). Own lock, taken
+ * briefly, never nested inside g_lock except the summary,
+ * which runs under the API lock like v86. The latch itself
+ * lives in the engine (g_lock). */
+static KbmV87State g_v87_state;
+static int g_v87_state_init = 0;
+static pthread_mutex_t g_v87_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v88: toggle-sprint preference (saved vs live). Same lock
+ * contract as v87; the latch itself lives in the engine. */
+static KbmV88State g_v88_state;
+static int g_v88_state_init = 0;
+static pthread_mutex_t g_v88_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v89: toggle-walk preference (saved vs live). Same lock
+ * contract as v88; the latch itself lives in the engine. */
+static KbmV89State g_v89_state;
+static int g_v89_state_init = 0;
+static pthread_mutex_t g_v89_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v90: toggle-crouch preference (saved vs live). Same lock
+ * contract as v89; the latch itself lives in the engine. */
+static KbmV90State g_v90_state;
+static int g_v90_state_init = 0;
+static pthread_mutex_t g_v90_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v91: toggle-weapon-wheel preference (saved vs live). Same lock
+ * contract as v90; the latch itself lives in the engine. */
+static KbmV91State g_v91_state;
+static int g_v91_state_init = 0;
+static pthread_mutex_t g_v91_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v74: still-mouse jitter session. Same lock contract as v69/v70;
+ * fed the same raw counts, read-only, applies nothing. */
+static KbmV74State g_v74_state;
+static int g_v74_state_init = 0;
+static pthread_mutex_t g_v74_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v75: click-health session. Same lock contract as v69/v70/v74;
+ * fed the raw button byte, read-only, applies no debounce. */
+static KbmV75State g_v75_state;
+static int g_v75_state_init = 0;
+static pthread_mutex_t g_v75_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v76: scroll-wheel encoder-health session. Same lock contract
+ * as v69/v70/v74/v75; fed the raw wheel delta + button byte,
+ * read-only, applies no scroll filter. */
+static KbmV76State g_v76_state;
+static int g_v76_state_init = 0;
+static pthread_mutex_t g_v76_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v77: aim-button (right) health session. Same lock contract as
+ * v69/v70/v74/v75/v76; fed the raw button byte, read-only,
+ * applies no debounce. */
+static KbmV77State g_v77_state;
+static int g_v77_state_init = 0;
+static pthread_mutex_t g_v77_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v78: fast-flick sensor session. Same lock contract as
+ * v69/v70/v74; fed the raw deltas, read-only, applies no
+ * compensation filter. */
+static KbmV78State g_v78_state;
+static int g_v78_state_init = 0;
+static pthread_mutex_t g_v78_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v79: keyboard W health session. Same lock contract as
+ * v69/v70/v74/v75; fed the real key set reduced to W/other,
+ * read-only, applies no keyboard debounce. */
+static KbmV79State g_v79_state;
+static int g_v79_state_init = 0;
+static pthread_mutex_t g_v79_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v48: extended scan-range state, owned by the scanner thread and
+ * published under its own lock (same ordering rule as g_v46_lock). */
+static KbmV48State g_v48_state;
+static int g_v48_state_init = 0;
+static pthread_mutex_t g_v48_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v49: absolute-pointer state published by the mouse worker that
+ * owns the absolute endpoint (latest publisher wins for diag; the
+ * per-endpoint conversion state lives in the sink ctx). Own lock,
+ * same ordering rule as g_v46_lock. */
+static KbmV49State g_v49_state;
+static int g_v49_state_init = 0;
+static pthread_mutex_t g_v49_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v50: large descriptor/report verdicts, published by whichever
+ * worker fetched a report map. Own lock, same ordering rule. */
+static KbmV50State g_v50_state;
+static int g_v50_state_init = 0;
+static pthread_mutex_t g_v50_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v53: system-identity collector. Owned by the watcher thread
+ * (file IO there, never on the input hot path); API snapshots copy
+ * the diag under its own lock, same ordering rule as g_v46_lock. */
+static KbmV53Collector g_v53_collector;
+static int g_v53_init = 0;
+static pthread_mutex_t g_v53_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_v53_buf[KBM_V52_PARAM_JSON_MAX];
+/* v60: profile-key probe (stack presence by process comm + model
+ * sysctl hypotheses). Watcher-owned, cached, bounded rounds;
+ * API snapshots copy under its own lock. Presence is recorded,
+ * never upgraded to version+hash proof. */
+static KbmV60ProbeDiag g_v60_probe;
+static int g_v60_init = 0;
+static uint64_t g_v60_last_ns = 0;
+static pthread_mutex_t g_v60_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v43 LED lock state (g_lock): bridge owns Caps/Num/Scroll truth and
+ * pushes it to the keyboard; defaults Num on, Caps/Scroll off. */
+static KbmV43LockState g_led_state;
+static int g_led_state_init = 0;
 static volatile uint64_t g_test_query_ns = 0;  /* last /api/test_state poll */
 static volatile int g_manual_notify = 0;       /* v21: detection lost, END manual layer */
 static volatile int g_manual_layer_notify = -1; /* v21: END pressed, layer to announce */
@@ -362,6 +562,7 @@ static void sleep_ns(uint64_t ns) {
     struct timespec ts = { (time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull) };
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
 }
+static void config_changed(void *u); /* v69 fwd: apply path */
 static void lock(void *u) { (void)u; pthread_mutex_lock(&g_lock); }
 static void unlock(void *u) { (void)u; pthread_mutex_unlock(&g_lock); }
 #define NOTIFY(...) do { if (g_notify) g_notify(__VA_ARGS__); } while (0)
@@ -383,6 +584,1684 @@ static void refresh_status_locked(void) {
     else if (g_standby && !g_activation_requested) set_status("standby");
     else set_status("waiting");
     g_rt.f12_toggle = f12_toggle_on();
+}
+
+/* v46 diagnostics snapshot: escalations/last reason/worst streaks are
+ * published by workers; cache counters are read live from the cache. */
+static void v46_diag_snapshot(KbmV46Diag *out, uint64_t now) {
+    pthread_mutex_lock(&g_v46_lock);
+    *out = g_v46_diag;
+    out->cache_paths = kbm_v46_cache_active_paths(&g_v46_cache, now);
+    out->cache_skipped = g_v46_cache.skipped_total;
+    out->cache_reprobes = g_v46_cache.reprobes;
+    out->debounce_hits = g_v46_cache.debounce_hits;
+    pthread_mutex_unlock(&g_v46_lock);
+    if (!out->last_reason[0])
+        snprintf(out->last_reason, sizeof(out->last_reason), "none");
+}
+static void api_v46_summary(void *u, KbmV46Diag *out) {
+    (void)u;
+    v46_diag_snapshot(out, mono_ns());
+}
+
+/* v47 diagnostics snapshot: derived fresh from the published state
+ * so evidence age / effective class are never stored stale. */
+static void v47_diag_snapshot(KbmV47Diag *out, uint64_t now) {
+    pthread_mutex_lock(&g_v47_lock);
+    if (g_v47_state_init) {
+        KbmV47State copy = g_v47_state;
+        pthread_mutex_unlock(&g_v47_lock);
+        kbm_v47_diag(&copy, now, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v47_lock);
+    KbmV47State empty;
+    kbm_v47_init(&empty);
+    kbm_v47_diag(&empty, now, out);
+}
+static void api_v47_summary(void *u, KbmV47Diag *out) {
+    (void)u;
+    v47_diag_snapshot(out, mono_ns());
+}
+static void api_v66_summary(void *u, KbmV66Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v66_lock);
+    if (g_v66_state_init) {
+        KbmV66State copy = g_v66_state;
+        pthread_mutex_unlock(&g_v66_lock);
+        kbm_v66_diag(&copy, 1, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v66_lock);
+    /* Bridge present but injector never armed: waiting, honest. */
+    KbmV66State empty;
+    kbm_v66_init(&empty);
+    kbm_v66_diag(&empty, 1, out);
+}
+static void api_v67_summary(void *u, KbmV67Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v67_lock);
+    if (g_v67_state_init) {
+        KbmV67State copy = g_v67_state;
+        pthread_mutex_unlock(&g_v67_lock);
+        kbm_v67_diag(&copy, 1, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v67_lock);
+    /* Bridge present but raw never flushed: waiting, honest. */
+    KbmV67State empty;
+    kbm_v67_init(&empty);
+    kbm_v67_diag(&empty, 1, out);
+}
+static void api_v68_summary(void *u, KbmV68Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v68_lock);
+    if (g_v68_state_init) {
+        KbmV68State copy = g_v68_state;
+        pthread_mutex_unlock(&g_v68_lock);
+        kbm_v68_diag(&copy, 1, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v68_lock);
+    /* Bridge present but no event seen yet: waiting, honest. */
+    KbmV68State empty;
+    kbm_v68_init(&empty);
+    kbm_v68_diag(&empty, 1, out);
+}
+static int v69_informed_dpi_locked(void) { /* g_lock held */
+    const KbmProfile *p = kbm_config_profile_c(&g_cfg, "gta6");
+    return p ? p->mouse_dpi : 0;
+}
+static void api_v69_summary(void *u, KbmV69Diag *out) {
+    (void)u;
+    /* v81 deadlock fix: summaries run under the API lock,
+     * which IS g_lock in the bridge. Re-taking it here froze
+     * the whole bridge the first time the test screen polled
+     * prompt state. The caller holds g_lock, so the informed
+     * DPI is read directly. */
+    int informed = v69_informed_dpi_locked();
+    pthread_mutex_lock(&g_v69_lock);
+    if (!g_v69_state_init) {
+        kbm_v69_init(&g_v69_state);
+        g_v69_state_init = 1;
+    }
+    kbm_v69_tick(&g_v69_state, mono_ns());
+    KbmV69State copy = g_v69_state;
+    pthread_mutex_unlock(&g_v69_lock);
+    kbm_v69_diag(&copy, 1, informed, out);
+}
+/* v69 command: start/stop/cancel/apply/status. Apply is the only
+ * write and only from a DONE (quality-gated) swipe; it writes
+ * mouse_dpi on the gta6 profile and persists via config_changed,
+ * exactly like typing the DPI in the UI. */
+static int api_v69_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u;
+    uint64_t now = mono_ns();
+    if (!strcmp(action, "apply")) {
+        pthread_mutex_lock(&g_lock);
+        pthread_mutex_lock(&g_v69_lock);
+        if (!g_v69_state_init) {
+            kbm_v69_init(&g_v69_state);
+            g_v69_state_init = 1;
+        }
+        kbm_v69_tick(&g_v69_state, now);
+        int dpi = g_v69_state.phase == KBM_V69_DONE
+                      ? g_v69_state.measured_dpi : 0;
+        if (dpi >= KBM_V69_MIN_DPI && dpi <= KBM_V69_MAX_DPI) {
+            KbmProfile *p = kbm_config_profile(&g_cfg, "gta6");
+            if (p) {
+                p->mouse_dpi = dpi;
+                kbm_v69_mark_applied(&g_v69_state);
+                pthread_mutex_unlock(&g_v69_lock);
+                config_changed(NULL); /* g_lock held */
+                pthread_mutex_unlock(&g_lock);
+                snprintf(msg, n, "DPI medido aplicado: %d DPI no perfil GTA VI", dpi);
+                KLOG("v69 dpi calibrate applied dpi=%d\n", dpi);
+                return 0;
+            }
+        }
+        pthread_mutex_unlock(&g_v69_lock);
+        pthread_mutex_unlock(&g_lock);
+        snprintf(msg, n, "nada para aplicar: conclua um arraste válido primeiro");
+        return -1;
+    }
+    pthread_mutex_lock(&g_lock);
+    int informed = v69_informed_dpi_locked();
+    pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_v69_lock);
+    if (!g_v69_state_init) {
+        kbm_v69_init(&g_v69_state);
+        g_v69_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v69_start(&g_v69_state, distance_cm_x10,
+                           informed, now);
+        if (rc == 0)
+            snprintf(msg, n, "calibração de DPI armada: arraste o mouse na horizontal por %d,%d cm, sem voltar, e aperte parar",
+                     distance_cm_x10 / 10, distance_cm_x10 % 10);
+        else
+            snprintf(msg, n, "distância inválida: use entre 5 e 50 cm");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v69_stop(&g_v69_state, now);
+        KbmV69Diag d;
+        kbm_v69_diag(&g_v69_state, 1, informed, &d);
+        if (ok)
+            snprintf(msg, n, "DPI medido: %d (informado %d, desvio %+d%%); aplicar só se fizer sentido",
+                     d.measured_dpi, informed, d.deviation_pct);
+        else {
+            snprintf(msg, n, "arraste recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v69 dpi calibrate stop verdict=%s measured=%d informed=%d counts=%lld straight=%d drift=%d duration_ms=%u\n",
+             d.verdict, d.measured_dpi, informed,
+             (long long)d.counts_x, d.straight_pct, d.drift_pct,
+             d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v69_cancel(&g_v69_state);
+        snprintf(msg, n, "calibração de DPI cancelada");
+    } else if (!strcmp(action, "status")) {
+        kbm_v69_tick(&g_v69_state, now);
+        KbmV69Diag d;
+        kbm_v69_diag(&g_v69_state, 1, informed, &d);
+        snprintf(msg, n, "calibração de DPI: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel, apply ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v69_lock);
+    return rc;
+}
+
+/* v70 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never changes sensitivity or adds a filter. */
+static void api_v70_summary(void *u, KbmV70Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v70_lock);
+    if (!g_v70_state_init) {
+        kbm_v70_init(&g_v70_state);
+        g_v70_state_init = 1;
+    }
+    kbm_v70_tick(&g_v70_state, mono_ns());
+    KbmV70State copy = g_v70_state;
+    pthread_mutex_unlock(&g_v70_lock);
+    kbm_v70_diag(&copy, 1, out);
+}
+static int api_v70_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v70_lock);
+    if (!g_v70_state_init) {
+        kbm_v70_init(&g_v70_state);
+        g_v70_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v70_start(&g_v70_state, distance_cm_x10, now);
+        if (rc == 0)
+            snprintf(msg, n, "teste de aceleração armado: arraste DEVAGAR (mais de 1 s) por %d,%d cm, sem voltar, e aperte parar",
+                     distance_cm_x10 / 10, distance_cm_x10 % 10);
+        else
+            snprintf(msg, n, "distância inválida: use entre 5 e 50 cm");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v70_stop(&g_v70_state, now);
+        KbmV70Diag d;
+        kbm_v70_diag(&g_v70_state, 1, &d);
+        if (ok && g_v70_state.phase == KBM_V70_ARMED_FAST)
+            snprintf(msg, n, "arraste lento ok: %d counts em %u ms; volte ao início e arraste RÁPIDO, mesma distância e sentido, e pare",
+                     d.slow_counts, d.slow_ms);
+        else if (ok)
+            snprintf(msg, n, "aceleração: %s (lento %d counts/%u ms, rápido %d counts/%u ms, desvio %+d%%)",
+                     d.verdict, d.slow_counts, d.slow_ms,
+                     d.fast_counts, d.fast_ms, d.deviation_pct);
+        else {
+            snprintf(msg, n, "arraste recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v70 accel stop verdict=%s slow=%d/%ums fast=%d/%ums ratio_x100=%d deviation=%d\n",
+             d.verdict, d.slow_counts, d.slow_ms, d.fast_counts,
+             d.fast_ms, d.speed_ratio_x100, d.deviation_pct);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v70_cancel(&g_v70_state);
+        snprintf(msg, n, "teste de aceleração cancelado");
+    } else if (!strcmp(action, "status")) {
+        kbm_v70_tick(&g_v70_state, now);
+        KbmV70Diag d;
+        kbm_v70_diag(&g_v70_state, 1, &d);
+        snprintf(msg, n, "aceleração: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v70_lock);
+    return rc;
+}
+/* v74 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a filter/deadzone to raw aim. Auto-conclude
+ * is driven by tick on summary/status/feed, and logged once. */
+static void v74_ensure_locked(void) {
+    if (!g_v74_state_init) {
+        kbm_v74_init(&g_v74_state);
+        g_v74_state_init = 1;
+    }
+}
+static void v74_tick_logged_locked(uint64_t now) {
+    KbmV74Phase before = g_v74_state.phase;
+    kbm_v74_tick(&g_v74_state, now);
+    if (before != g_v74_state.phase &&
+        (g_v74_state.phase == KBM_V74_DONE ||
+         g_v74_state.phase == KBM_V74_REFUSED)) {
+        KbmV74Diag d;
+        kbm_v74_diag(&g_v74_state, 1, &d);
+        KLOG("v74 jitter auto verdict=%s total=%lld net=%lld ratio=%d cps_x10=%d duration=%ums reports=%u noisy=%u max_single=%d reversals=%d\n",
+             d.verdict, (long long)d.total_counts,
+             (long long)d.net_counts, d.net_ratio_pct,
+             d.counts_per_sec_x10, d.duration_ms, d.reports,
+             d.noisy_reports, d.max_single, d.reversals);
+    }
+}
+static void api_v74_summary(void *u, KbmV74Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v74_lock);
+    v74_ensure_locked();
+    v74_tick_logged_locked(mono_ns());
+    KbmV74State copy = g_v74_state;
+    pthread_mutex_unlock(&g_v74_lock);
+    kbm_v74_diag(&copy, 1, out);
+}
+static int api_v74_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v74_lock);
+    v74_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v74_start(&g_v74_state, now);
+        snprintf(msg, n, "teste de tremor iniciado: tire a mão do mouse e não encoste por uns 3 segundos; conclui sozinho");
+        KLOG("v74 jitter start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v74_stop(&g_v74_state, now);
+        KbmV74Diag d;
+        kbm_v74_diag(&g_v74_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "tremor do mouse parado: %s (%lld counts em %u ms, %d,%d counts/s, líquido %lld)",
+                     d.verdict, (long long)d.total_counts,
+                     d.duration_ms, d.counts_per_sec_x10 / 10,
+                     d.counts_per_sec_x10 % 10,
+                     (long long)d.net_counts);
+        else {
+            snprintf(msg, n, "teste de tremor recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v74 jitter stop verdict=%s total=%lld net=%lld ratio=%d cps_x10=%d duration=%ums reports=%u noisy=%u max_single=%d reversals=%d\n",
+             d.verdict, (long long)d.total_counts,
+             (long long)d.net_counts, d.net_ratio_pct,
+             d.counts_per_sec_x10, d.duration_ms, d.reports,
+             d.noisy_reports, d.max_single, d.reversals);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v74_cancel(&g_v74_state);
+        snprintf(msg, n, "teste de tremor cancelado");
+    } else if (!strcmp(action, "status")) {
+        v74_tick_logged_locked(now);
+        KbmV74Diag d;
+        kbm_v74_diag(&g_v74_state, 1, &d);
+        snprintf(msg, n, "tremor do mouse parado: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v74_lock);
+    return rc;
+}
+/* v75 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a debounce filter. Auto-conclude is driven
+ * by tick on summary/status/feed, and logged once. */
+static void v75_ensure_locked(void) {
+    if (!g_v75_state_init) {
+        kbm_v75_init(&g_v75_state);
+        g_v75_state_init = 1;
+    }
+}
+static void v75_tick_logged_locked(uint64_t now) {
+    KbmV75Phase before = g_v75_state.phase;
+    kbm_v75_tick(&g_v75_state, now);
+    if (before != g_v75_state.phase &&
+        (g_v75_state.phase == KBM_V75_DONE ||
+         g_v75_state.phase == KBM_V75_REFUSED)) {
+        KbmV75Diag d;
+        kbm_v75_diag(&g_v75_state, 1, &d);
+        KLOG("v75 click auto verdict=%s clicks=%d/%d bounce=%d dropouts=%d max_gap=%ums min_gap=%ums press=%u..%ums duration=%ums\n",
+             d.verdict, d.clicks, d.clicks_target, d.bounce_events,
+             d.dropouts, d.dropout_max_gap_ms, d.min_gap_ms,
+             d.press_min_ms, d.press_max_ms, d.duration_ms);
+    }
+}
+static void api_v75_summary(void *u, KbmV75Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v75_lock);
+    v75_ensure_locked();
+    v75_tick_logged_locked(mono_ns());
+    KbmV75State copy = g_v75_state;
+    pthread_mutex_unlock(&g_v75_lock);
+    kbm_v75_diag(&copy, 1, out);
+}
+static int api_v75_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v75_lock);
+    v75_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v75_start(&g_v75_state, now);
+        snprintf(msg, n, "teste de clique iniciado: segure o botão esquerdo por uns 3 segundos, solte e clique 10 vezes devagar (1 por segundo)");
+        KLOG("v75 click start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v75_stop(&g_v75_state, now);
+        KbmV75Diag d;
+        kbm_v75_diag(&g_v75_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "saúde do clique: %s (%d/%d cliques, extras=%d, soltando segurando=%d)",
+                     d.verdict, d.clicks, d.clicks_target,
+                     d.bounce_events, d.dropouts);
+        else {
+            snprintf(msg, n, "teste de clique recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v75 click stop verdict=%s clicks=%d/%d bounce=%d dropouts=%d duration=%ums\n",
+             d.verdict, d.clicks, d.clicks_target, d.bounce_events,
+             d.dropouts, d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v75_cancel(&g_v75_state);
+        snprintf(msg, n, "teste de clique cancelado");
+    } else if (!strcmp(action, "status")) {
+        v75_tick_logged_locked(now);
+        KbmV75Diag d;
+        kbm_v75_diag(&g_v75_state, 1, &d);
+        snprintf(msg, n, "saúde do clique: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v75_lock);
+    return rc;
+}
+/* v76 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a scroll filter. Auto-conclude is driven
+ * by tick on summary/status/feed, and logged once. */
+static void v76_ensure_locked(void) {
+    if (!g_v76_state_init) {
+        kbm_v76_init(&g_v76_state);
+        g_v76_state_init = 1;
+    }
+}
+static void v76_tick_logged_locked(uint64_t now) {
+    KbmV76Phase before = g_v76_state.phase;
+    kbm_v76_tick(&g_v76_state, now);
+    if (before != g_v76_state.phase &&
+        (g_v76_state.phase == KBM_V76_DONE ||
+         g_v76_state.phase == KBM_V76_REFUSED)) {
+        KbmV76Diag d;
+        kbm_v76_diag(&g_v76_state, 1, &d);
+        KLOG("v76 scroll auto verdict=%s steps=%d+%d/%d reverse=%d burst=%d multi=%d max_step=%d min_gap=%ums duration=%ums\n",
+             d.verdict, d.steps_leg1, d.steps_leg2, d.steps_target,
+             d.reverse_events, d.burst_events, d.multi_reports,
+             d.max_step, d.min_gap_ms, d.duration_ms);
+    }
+}
+static void api_v76_summary(void *u, KbmV76Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v76_lock);
+    v76_ensure_locked();
+    v76_tick_logged_locked(mono_ns());
+    KbmV76State copy = g_v76_state;
+    pthread_mutex_unlock(&g_v76_lock);
+    kbm_v76_diag(&copy, 1, out);
+}
+static int api_v76_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v76_lock);
+    v76_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v76_start(&g_v76_state, now);
+        snprintf(msg, n, "teste da roda iniciado: gire devagar (1 estalo por segundo), 10 estalos num sentido e depois 10 de volta no sentido contrário, sem apertar botão");
+        KLOG("v76 scroll start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v76_stop(&g_v76_state, now);
+        KbmV76Diag d;
+        kbm_v76_diag(&g_v76_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "saúde da roda: %s (%d+%d/%d estalos, para trás=%d, extras=%d)",
+                     d.verdict, d.steps_leg1, d.steps_leg2,
+                     d.steps_target, d.reverse_events,
+                     d.burst_events + d.multi_reports);
+        else {
+            snprintf(msg, n, "teste da roda recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v76 scroll stop verdict=%s steps=%d+%d/%d reverse=%d burst=%d multi=%d duration=%ums\n",
+             d.verdict, d.steps_leg1, d.steps_leg2, d.steps_target,
+             d.reverse_events, d.burst_events, d.multi_reports,
+             d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v76_cancel(&g_v76_state);
+        snprintf(msg, n, "teste da roda cancelado");
+    } else if (!strcmp(action, "status")) {
+        v76_tick_logged_locked(now);
+        KbmV76Diag d;
+        kbm_v76_diag(&g_v76_state, 1, &d);
+        snprintf(msg, n, "saúde da roda: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v76_lock);
+    return rc;
+}
+
+/* v77 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a debounce filter. Auto-conclude is driven
+ * by tick on summary/status/feed, and logged once. */
+static void v77_ensure_locked(void) {
+    if (!g_v77_state_init) {
+        kbm_v77_init(&g_v77_state);
+        g_v77_state_init = 1;
+    }
+}
+static void v77_tick_logged_locked(uint64_t now) {
+    KbmV77Phase before = g_v77_state.phase;
+    kbm_v77_tick(&g_v77_state, now);
+    if (before != g_v77_state.phase &&
+        (g_v77_state.phase == KBM_V77_DONE ||
+         g_v77_state.phase == KBM_V77_REFUSED)) {
+        KbmV77Diag d;
+        kbm_v77_diag(&g_v77_state, 1, &d);
+        KLOG("v77 aim auto verdict=%s clicks=%d/%d bounce=%d dropouts=%d max_gap=%ums min_gap=%ums press=%u..%ums duration=%ums\n",
+             d.verdict, d.clicks, d.clicks_target, d.bounce_events,
+             d.dropouts, d.dropout_max_gap_ms, d.min_gap_ms,
+             d.press_min_ms, d.press_max_ms, d.duration_ms);
+    }
+}
+static void api_v77_summary(void *u, KbmV77Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v77_lock);
+    v77_ensure_locked();
+    v77_tick_logged_locked(mono_ns());
+    KbmV77State copy = g_v77_state;
+    pthread_mutex_unlock(&g_v77_lock);
+    kbm_v77_diag(&copy, 1, out);
+}
+static int api_v77_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v77_lock);
+    v77_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v77_start(&g_v77_state, now);
+        snprintf(msg, n, "teste do botão de mirar iniciado: segure o botão direito por uns 3 segundos (como mirando), solte e clique com o direito 10 vezes devagar (1 por segundo)");
+        KLOG("v77 aim start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v77_stop(&g_v77_state, now);
+        KbmV77Diag d;
+        kbm_v77_diag(&g_v77_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "saúde do botão de mirar: %s (%d/%d cliques, extras=%d, soltando segurando=%d)",
+                     d.verdict, d.clicks, d.clicks_target,
+                     d.bounce_events, d.dropouts);
+        else {
+            snprintf(msg, n, "teste do botão de mirar recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v77 aim stop verdict=%s clicks=%d/%d bounce=%d dropouts=%d duration=%ums\n",
+             d.verdict, d.clicks, d.clicks_target, d.bounce_events,
+             d.dropouts, d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v77_cancel(&g_v77_state);
+        snprintf(msg, n, "teste do botão de mirar cancelado");
+    } else if (!strcmp(action, "status")) {
+        v77_tick_logged_locked(now);
+        KbmV77Diag d;
+        kbm_v77_diag(&g_v77_state, 1, &d);
+        snprintf(msg, n, "saúde do botão de mirar: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v77_lock);
+    return rc;
+}
+
+/* v78 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a compensation filter. Auto-conclude is
+ * driven by tick on summary/status/feed, and logged once. */
+static void v78_ensure_locked(void) {
+    if (!g_v78_state_init) {
+        kbm_v78_init(&g_v78_state);
+        g_v78_state_init = 1;
+    }
+}
+static void v78_tick_logged_locked(uint64_t now) {
+    KbmV78Phase before = g_v78_state.phase;
+    kbm_v78_tick(&g_v78_state, now);
+    if (before != g_v78_state.phase &&
+        (g_v78_state.phase == KBM_V78_DONE ||
+         g_v78_state.phase == KBM_V78_REFUSED)) {
+        KbmV78Diag d;
+        kbm_v78_diag(&g_v78_state, 1, &d);
+        KLOG("v78 flick auto verdict=%s flicks=%d/%d clip=%d/%d reversals=%d slow=%d peak=%d best_cps=%d duration=%ums\n",
+             d.verdict, d.flicks, d.flicks_target, d.clip_reports,
+             d.clip_flicks, d.reversal_events, d.slow_flicks,
+             d.peak_report, d.best_cps, d.duration_ms);
+    }
+}
+static void api_v78_summary(void *u, KbmV78Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v78_lock);
+    v78_ensure_locked();
+    v78_tick_logged_locked(mono_ns());
+    KbmV78State copy = g_v78_state;
+    pthread_mutex_unlock(&g_v78_lock);
+    kbm_v78_diag(&copy, 1, out);
+}
+static int api_v78_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v78_lock);
+    v78_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v78_start(&g_v78_state, now);
+        snprintf(msg, n, "teste de flick rápido iniciado: faça 5 flicks horizontais rápidos (pode ir e voltar), com uma pausa curta entre eles");
+        KLOG("v78 flick start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v78_stop(&g_v78_state, now);
+        KbmV78Diag d;
+        kbm_v78_diag(&g_v78_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "flick rápido: %s (%d/%d flicks, teto=%d reports em %d flicks, inversões=%d)",
+                     d.verdict, d.flicks, d.flicks_target,
+                     d.clip_reports, d.clip_flicks,
+                     d.reversal_events);
+        else {
+            snprintf(msg, n, "teste de flick rápido recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v78 flick stop verdict=%s flicks=%d/%d clip=%d/%d reversals=%d duration=%ums\n",
+             d.verdict, d.flicks, d.flicks_target, d.clip_reports,
+             d.clip_flicks, d.reversal_events, d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v78_cancel(&g_v78_state);
+        snprintf(msg, n, "teste de flick rápido cancelado");
+    } else if (!strcmp(action, "status")) {
+        v78_tick_logged_locked(now);
+        KbmV78Diag d;
+        kbm_v78_diag(&g_v78_state, 1, &d);
+        snprintf(msg, n, "flick rápido: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v78_lock);
+    return rc;
+}
+
+/* v79 summary/command: start/stop/cancel/status. Read-only: the
+ * verdict never adds a keyboard debounce. Auto-conclude is
+ * driven by tick on summary/status/feed, and logged once. */
+static void v79_ensure_locked(void) {
+    if (!g_v79_state_init) {
+        kbm_v79_init(&g_v79_state);
+        g_v79_state_init = 1;
+    }
+}
+static void v79_tick_logged_locked(uint64_t now) {
+    KbmV79Phase before = g_v79_state.phase;
+    kbm_v79_tick(&g_v79_state, now);
+    if (before != g_v79_state.phase &&
+        (g_v79_state.phase == KBM_V79_DONE ||
+         g_v79_state.phase == KBM_V79_REFUSED)) {
+        KbmV79Diag d;
+        kbm_v79_diag(&g_v79_state, 1, &d);
+        KLOG("v79 key auto verdict=%s taps=%d/%d chatter=%d dropouts=%d duration=%ums\n",
+             d.verdict, d.taps, d.taps_target, d.chatter_events,
+             d.dropouts, d.duration_ms);
+    }
+}
+static void api_v79_summary(void *u, KbmV79Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v79_lock);
+    v79_ensure_locked();
+    v79_tick_logged_locked(mono_ns());
+    KbmV79State copy = g_v79_state;
+    pthread_mutex_unlock(&g_v79_lock);
+    kbm_v79_diag(&copy, 1, out);
+}
+static int api_v79_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    uint64_t now = mono_ns();
+    pthread_mutex_lock(&g_v79_lock);
+    v79_ensure_locked();
+    int rc = 0;
+    if (!strcmp(action, "start")) {
+        rc = kbm_v79_start(&g_v79_state, now);
+        snprintf(msg, n, "teste do teclado iniciado: segure o W por uns 3 segundos, solte e toque o W 10 vezes devagar (1 por segundo), só o W");
+        KLOG("v79 key start\n");
+    } else if (!strcmp(action, "stop")) {
+        int ok = kbm_v79_stop(&g_v79_state, now);
+        KbmV79Diag d;
+        kbm_v79_diag(&g_v79_state, 1, &d);
+        if (ok)
+            snprintf(msg, n, "teclado W: %s (%d/%d toques, extras=%d, soltando segurando=%d)",
+                     d.verdict, d.taps, d.taps_target,
+                     d.chatter_events, d.dropouts);
+        else {
+            snprintf(msg, n, "teste do teclado recusado (%s): %s",
+                     d.verdict, d.next_action_pt);
+            rc = -1;
+        }
+        KLOG("v79 key stop verdict=%s taps=%d/%d chatter=%d dropouts=%d duration=%ums\n",
+             d.verdict, d.taps, d.taps_target, d.chatter_events,
+             d.dropouts, d.duration_ms);
+    } else if (!strcmp(action, "cancel")) {
+        kbm_v79_cancel(&g_v79_state);
+        snprintf(msg, n, "teste do teclado cancelado");
+    } else if (!strcmp(action, "status")) {
+        v79_tick_logged_locked(now);
+        KbmV79Diag d;
+        kbm_v79_diag(&g_v79_state, 1, &d);
+        snprintf(msg, n, "teclado W: %s; %s",
+                 d.verdict, d.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: start, stop, cancel ou status");
+        rc = -1;
+    }
+    pthread_mutex_unlock(&g_v79_lock);
+    return rc;
+}
+static int save_config(void); /* v73: returns 1 saved, 0 failed (dirty kept) */
+/* v71 summary/command: on/off/status. Default off; turning off
+ * releases held counts on the next flush, nothing is dropped. */
+static void api_v71_summary(void *u, KbmV71Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v71_lock);
+    if (!g_v71_state_init) {
+        kbm_v71_init(&g_v71_state);
+        g_v71_state_init = 1;
+    }
+    KbmV71State copy = g_v71_state;
+    pthread_mutex_unlock(&g_v71_lock);
+    kbm_v71_diag(&copy, 1, out);
+}
+static int api_v71_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    int want = -1; /* v73: -1 status/invalid, 0 off, 1 on */
+    pthread_mutex_lock(&g_v71_lock);
+    if (!g_v71_state_init) {
+        kbm_v71_init(&g_v71_state);
+        g_v71_state_init = 1;
+    }
+    if (!g_v73_state_init) {
+        kbm_v73_init(&g_v73_state, g_v71_state.enabled);
+        g_v73_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v71_set_enabled(&g_v71_state, 1);
+        kbm_v73_set_live(&g_v73_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v71_set_enabled(&g_v71_state, 0);
+        kbm_v73_set_live(&g_v73_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV73Diag d73;
+        kbm_v73_diag(&g_v73_state, 1, &d73);
+        snprintf(msg, n, "anti-judder: %s; %s", d73.verdict,
+                 d73.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int enabled_now = g_v71_state.enabled;
+    pthread_mutex_unlock(&g_v71_lock);
+    if (rc == 0 && want >= 0) {
+        /* v73: remember the choice across boots. Locks taken
+         * sequentially, never nested: g_lock for the config,
+         * then g_v71_lock to record the save outcome. A failed
+         * save stays save_pending and the dirty loop retries. */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.anti_judder = want;
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v73 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v71_lock);
+            kbm_v73_record_save(&g_v73_state, 0);
+            pthread_mutex_unlock(&g_v71_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "anti-judder LIGADO e salvo: lote do mouse espalhado entre batimentos, counts conservados, flick sem atraso; volta ligado no próximo boot");
+        else if (want)
+            snprintf(msg, n, "anti-judder LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "anti-judder DESLIGADO e salvo: mira crua 1:1 de volta, também no próximo boot");
+        else
+            snprintf(msg, n, "anti-judder DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v71 anti-judder action=%s enabled=%d\n", action, enabled_now);
+    return rc;
+}
+/* v73 summary: saved vs live anti-judder preference. */
+static void api_v73_summary(void *u, KbmV73Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v71_lock);
+    if (!g_v73_state_init) {
+        kbm_v73_init(&g_v73_state, g_v71_state_init ? g_v71_state.enabled : 0);
+        g_v73_state_init = 1;
+    }
+    KbmV73State copy = g_v73_state;
+    pthread_mutex_unlock(&g_v71_lock);
+    kbm_v73_diag(&copy, 1, out);
+}
+/* v86 summary: saved vs live TV-readable preference. */
+static void api_v86_summary(void *u, KbmV86Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v86_lock);
+    if (!g_v86_state_init) {
+        kbm_v86_init(&g_v86_state, 0);
+        g_v86_state_init = 1;
+    }
+    KbmV86State copy = g_v86_state;
+    pthread_mutex_unlock(&g_v86_lock);
+    kbm_v86_diag(&copy, 1, out);
+}
+/* v86 command: on/off/status, token-gated in kbm_api.c.
+ * Display only; the choice is saved like v73. */
+static int api_v86_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v86_lock);
+    if (!g_v86_state_init) {
+        kbm_v86_init(&g_v86_state, 0);
+        g_v86_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v86_set_live(&g_v86_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v86_set_live(&g_v86_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV86Diag d86;
+        kbm_v86_diag(&g_v86_state, 1, &d86);
+        snprintf(msg, n, "modo TV legível: %s; %s", d86.verdict,
+                 d86.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v86_state.live;
+    pthread_mutex_unlock(&g_v86_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v73). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.tv_readable = want;
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v86 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v86_lock);
+            kbm_v86_record_save(&g_v86_state, 0);
+            pthread_mutex_unlock(&g_v86_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "modo TV legível LIGADO e salvo: fonte grande e alto contraste nesta tela e no próximo boot");
+        else if (want)
+            snprintf(msg, n, "modo TV legível LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "modo TV legível DESLIGADO e salvo: tela igual à v85, também no próximo boot");
+        else
+            snprintf(msg, n, "modo TV legível DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v86 tv-readable action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v87 summary: saved vs live toggle-aim preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v86. */
+static void api_v87_summary(void *u, KbmV87Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v87_lock);
+    if (!g_v87_state_init) {
+        kbm_v87_init(&g_v87_state, 0);
+        g_v87_state_init = 1;
+    }
+    KbmV87State copy = g_v87_state;
+    pthread_mutex_unlock(&g_v87_lock);
+    kbm_v87_diag(&copy, 1, g_engine.aim_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_MOUSE2),
+                 g_engine.aim_latch_presses,
+                 g_engine.aim_latch_resets, out);
+}
+/* v87 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held RMB
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v86. */
+static int api_v87_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v87_lock);
+    if (!g_v87_state_init) {
+        kbm_v87_init(&g_v87_state, 0);
+        g_v87_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v87_set_live(&g_v87_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v87_set_live(&g_v87_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV87Diag d87;
+        kbm_v87_diag(&g_v87_state, 1, 0, 0, 0, 0, &d87);
+        snprintf(msg, n, "mirar por toque: %s; %s", d87.verdict,
+                 d87.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v87_state.live;
+    pthread_mutex_unlock(&g_v87_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v86). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.aim_toggle = want;
+        g_engine.map.aim_toggle = want;
+        kbm_aim_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v87 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v87_lock);
+            kbm_v87_record_save(&g_v87_state, 0);
+            pthread_mutex_unlock(&g_v87_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "mirar por toque LIGADO e salvo: um toque no botão direito mira, outro solta, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "mirar por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "mirar por toque DESLIGADO e salvo: segurar o botão direito mira, também no próximo boot");
+        else
+            snprintf(msg, n, "mirar por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v87 aim-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v88 summary: saved vs live toggle-sprint preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v86. */
+static void api_v88_summary(void *u, KbmV88Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v88_lock);
+    if (!g_v88_state_init) {
+        kbm_v88_init(&g_v88_state, 0);
+        g_v88_state_init = 1;
+    }
+    KbmV88State copy = g_v88_state;
+    pthread_mutex_unlock(&g_v88_lock);
+    kbm_v88_diag(&copy, 1, g_engine.sprint_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_LSHIFT) ||
+                 kbm_is_down(&g_engine, 0xE5),
+                 g_engine.sprint_latch_presses,
+                 g_engine.sprint_latch_resets, out);
+}
+/* v88 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held Shift
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v86. */
+static int api_v88_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v88_lock);
+    if (!g_v88_state_init) {
+        kbm_v88_init(&g_v88_state, 0);
+        g_v88_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v88_set_live(&g_v88_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v88_set_live(&g_v88_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV88Diag d88;
+        kbm_v88_diag(&g_v88_state, 1, 0, 0, 0, 0, &d88);
+        snprintf(msg, n, "correr por toque: %s; %s", d88.verdict,
+                 d88.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v88_state.live;
+    pthread_mutex_unlock(&g_v88_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v86). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.sprint_toggle = want;
+        g_engine.map.sprint_toggle = want;
+        kbm_sprint_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v88 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v88_lock);
+            kbm_v88_record_save(&g_v88_state, 0);
+            pthread_mutex_unlock(&g_v88_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "correr por toque LIGADO e salvo: um toque no Shift corre, outro solta, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "correr por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "correr por toque DESLIGADO e salvo: segurar o Shift corre, também no próximo boot");
+        else
+            snprintf(msg, n, "correr por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v88 sprint-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v89 summary: saved vs live toggle-walk preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v88. */
+static void api_v89_summary(void *u, KbmV89Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v89_lock);
+    if (!g_v89_state_init) {
+        kbm_v89_init(&g_v89_state, 0);
+        g_v89_state_init = 1;
+    }
+    KbmV89State copy = g_v89_state;
+    pthread_mutex_unlock(&g_v89_lock);
+    kbm_v89_diag(&copy, 1, g_engine.walk_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_W),
+                 g_engine.walk_latch_presses,
+                 g_engine.walk_latch_resets,
+                 g_engine.walk_latch_cancels, out);
+}
+/* v89 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held W
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v88. */
+static int api_v89_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v89_lock);
+    if (!g_v89_state_init) {
+        kbm_v89_init(&g_v89_state, 0);
+        g_v89_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v89_set_live(&g_v89_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v89_set_live(&g_v89_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV89Diag d89;
+        kbm_v89_diag(&g_v89_state, 1, 0, 0, 0, 0, 0, &d89);
+        snprintf(msg, n, "andar por toque: %s; %s", d89.verdict,
+                 d89.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v89_state.live;
+    pthread_mutex_unlock(&g_v89_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v88). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.walk_toggle = want;
+        g_engine.map.walk_toggle = want;
+        kbm_walk_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v89 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v89_lock);
+            kbm_v89_record_save(&g_v89_state, 0);
+            pthread_mutex_unlock(&g_v89_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "andar por toque LIGADO e salvo: um toque no W anda, outro toque ou o S para, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "andar por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "andar por toque DESLIGADO e salvo: segurar o W anda, também no próximo boot");
+        else
+            snprintf(msg, n, "andar por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v89 walk-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v90 summary: saved vs live toggle-crouch preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v88. */
+static void api_v90_summary(void *u, KbmV90Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v90_lock);
+    if (!g_v90_state_init) {
+        kbm_v90_init(&g_v90_state, 0);
+        g_v90_state_init = 1;
+    }
+    KbmV90State copy = g_v90_state;
+    pthread_mutex_unlock(&g_v90_lock);
+    kbm_v90_diag(&copy, 1, g_engine.crouch_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_LCTRL) ||
+                 kbm_is_down(&g_engine, 0xE4),
+                 g_engine.crouch_latch_presses,
+                 g_engine.crouch_latch_resets,
+                 g_engine.crouch_latch_cancels, out);
+}
+/* v90 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held Ctrl
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v88. */
+static int api_v90_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v90_lock);
+    if (!g_v90_state_init) {
+        kbm_v90_init(&g_v90_state, 0);
+        g_v90_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v90_set_live(&g_v90_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v90_set_live(&g_v90_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV90Diag d89;
+        kbm_v90_diag(&g_v90_state, 1, 0, 0, 0, 0, 0, &d89);
+        snprintf(msg, n, "agachar por toque: %s; %s", d89.verdict,
+                 d89.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v90_state.live;
+    pthread_mutex_unlock(&g_v90_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v88). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.crouch_toggle = want;
+        g_engine.map.crouch_toggle = want;
+        kbm_crouch_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v90 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v90_lock);
+            kbm_v90_record_save(&g_v90_state, 0);
+            pthread_mutex_unlock(&g_v90_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "agachar por toque LIGADO e salvo: um toque no Ctrl agacha, outro toque levanta, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "agachar por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "agachar por toque DESLIGADO e salvo: segurar o Ctrl agacha, também no próximo boot");
+        else
+            snprintf(msg, n, "agachar por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v90 crouch-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v91 summary: saved vs live toggle-weapon-wheel preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v90. */
+static void api_v91_summary(void *u, KbmV91Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v91_lock);
+    if (!g_v91_state_init) {
+        kbm_v91_init(&g_v91_state, 0);
+        g_v91_state_init = 1;
+    }
+    KbmV91State copy = g_v91_state;
+    pthread_mutex_unlock(&g_v91_lock);
+    kbm_v91_diag(&copy, 1, g_engine.wheel_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_TAB),
+                 g_engine.wheel_latch_presses,
+                 g_engine.wheel_latch_resets,
+                 g_engine.wheel_latch_cancels, out);
+}
+/* v91 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held Tab
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v90. */
+static int api_v91_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v91_lock);
+    if (!g_v91_state_init) {
+        kbm_v91_init(&g_v91_state, 0);
+        g_v91_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v91_set_live(&g_v91_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v91_set_live(&g_v91_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV91Diag d91;
+        kbm_v91_diag(&g_v91_state, 1, 0, 0, 0, 0, 0, &d91);
+        snprintf(msg, n, "roda de armas por toque: %s; %s", d91.verdict,
+                 d91.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v91_state.live;
+    pthread_mutex_unlock(&g_v91_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v88). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.weapon_wheel_toggle = want;
+        g_engine.map.weapon_wheel_toggle = want;
+        kbm_weapon_wheel_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v91 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v91_lock);
+            kbm_v91_record_save(&g_v91_state, 0);
+            pthread_mutex_unlock(&g_v91_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "roda de armas por toque LIGADO e salvo: um toque no Tab abre a roda, outro toque fecha, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "roda de armas por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "roda de armas por toque DESLIGADO e salvo: segurar o Tab abre a roda, também no próximo boot");
+        else
+            snprintf(msg, n, "roda de armas por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v91 weapon-wheel-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+/* v72 summary: adaptive interval state (read-only). */
+static void api_v72_summary(void *u, KbmV72Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v72_lock);
+    if (!g_v72_state_init) {
+        kbm_v72_init(&g_v72_state);
+        g_v72_state_init = 1;
+    }
+    KbmV72State copy = g_v72_state;
+    pthread_mutex_unlock(&g_v72_lock);
+    kbm_v72_diag(&copy, 1, out);
+}
+/* v48 diagnostics snapshot from the scanner-published state. */
+static void v48_diag_snapshot(KbmV48Diag *out) {
+    pthread_mutex_lock(&g_v48_lock);
+    if (g_v48_state_init) {
+        KbmV48State copy = g_v48_state;
+        pthread_mutex_unlock(&g_v48_lock);
+        kbm_v48_diag(&copy, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v48_lock);
+    kbm_v48_diag(NULL, out);
+}
+static void api_v48_summary(void *u, KbmV48Diag *out) {
+    (void)u;
+    v48_diag_snapshot(out);
+}
+/* v49 diagnostics snapshot from the worker-published state. */
+static void v49_diag_snapshot(KbmV49Diag *out) {
+    pthread_mutex_lock(&g_v49_lock);
+    if (g_v49_state_init) {
+        KbmV49State copy = g_v49_state;
+        pthread_mutex_unlock(&g_v49_lock);
+        kbm_v49_diag(&copy, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v49_lock);
+    kbm_v49_diag(NULL, out);
+}
+static void api_v49_summary(void *u, KbmV49Diag *out) {
+    (void)u;
+    v49_diag_snapshot(out);
+}
+static void v50_diag_snapshot(KbmV50Diag *out) {
+    pthread_mutex_lock(&g_v50_lock);
+    if (g_v50_state_init) {
+        KbmV50State copy = g_v50_state;
+        pthread_mutex_unlock(&g_v50_lock);
+        kbm_v50_diag(&copy, out);
+        return;
+    }
+    pthread_mutex_unlock(&g_v50_lock);
+    kbm_v50_diag(NULL, out);
+}
+static void api_v50_summary(void *u, KbmV50Diag *out) {
+    (void)u;
+    v50_diag_snapshot(out);
+}
+/* v53 reader: bounded open/read/close only (imports already used
+ * by the bridge since long before v53; no new symbol, no E04). */
+static KbmV53ReadResult v53_read_file(void *ctx, const char *path,
+                                      char *buf, size_t cap,
+                                      size_t *len_out) {
+    (void)ctx;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        if (errno == ENOENT || errno == ENOTDIR)
+            return KBM_V53_READ_NOT_FOUND;
+        if (errno == EACCES || errno == EPERM)
+            return KBM_V53_READ_DENIED;
+        return KBM_V53_READ_IO_ERROR;
+    }
+    size_t total = 0;
+    for (;;) {
+        if (total == cap) {
+            char extra;
+            ssize_t r = read(fd, &extra, 1);
+            close(fd);
+            if (r > 0) return KBM_V53_READ_TOO_BIG;
+            if (r < 0 && errno != EINTR) return KBM_V53_READ_IO_ERROR;
+            if (r < 0) { /* EINTR at cap: treat as complete */ }
+            break;
+        }
+        ssize_t r = read(fd, buf + total, cap - total);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return KBM_V53_READ_IO_ERROR;
+        }
+        if (r == 0) break;
+        total += (size_t)r;
+    }
+    close(fd);
+    if (!total) return KBM_V53_READ_EMPTY;
+    *len_out = total;
+    return KBM_V53_READ_OK;
+}
+static void api_v53_summary(void *u, KbmV53Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v53_lock);
+    if (g_v53_init) *out = g_v53_collector.diag;
+    else kbm_v53_diag_default(out);
+    pthread_mutex_unlock(&g_v53_lock);
+}
+static void api_v54_summary(void *u, KbmV54Diag *out) {
+    (void)u;
+    gta6_v54_summary(out);
+}
+static void api_v55_summary(void *u, KbmV55Diag *out) {
+    (void)u;
+    gta6_v55_summary(out);
+}
+static void api_v56_summary(void *u, KbmV56Diag *out) {
+    (void)u;
+    gta6_v56_summary(out);
+}
+static void api_v57_summary(void *u, KbmV57Diag *out) {
+    (void)u;
+    gta6_v57_summary(out);
+}
+static void api_v58_summary(void *u, KbmV58Diag *out) {
+    (void)u;
+    gta6_v58_summary(out);
+}
+static void api_v60_summary(void *u, KbmV60ProbeDiag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v60_lock);
+    if (g_v60_init) *out = g_v60_probe;
+    else kbm_v60_probe_default(out);
+    pthread_mutex_unlock(&g_v60_lock);
+}
+/* v64 persistent combo baseline store. Called with the API
+ * lock held (load once, save rarely); takes no lock itself.
+ * Only open/read/write/close/rename/unlink/mkdir/fsync, all
+ * already imported by the payload (fsync via profiles_io):
+ * no new symbol, no E04. A corrupt record is reported, never
+ * deleted or overwritten here. */
+static int api_v64_baseline_load(void *u, char *buf, size_t cap,
+                                 size_t *len_out) {
+    (void)u;
+    if (!buf || !cap || !len_out) return KBM_V64_LOAD_IO_ERROR;
+    int fd = open(KBM_COMBO_BASELINE, O_RDONLY);
+    if (fd < 0) {
+        if (errno == ENOENT || errno == ENOTDIR)
+            return KBM_V64_LOAD_NOT_FOUND;
+        KLOG("v64 baseline load open errno=%d\n", errno);
+        return KBM_V64_LOAD_IO_ERROR;
+    }
+    size_t total = 0;
+    for (;;) {
+        if (total == cap) {
+            char extra;
+            ssize_t r = read(fd, &extra, 1);
+            close(fd);
+            if (r > 0) return KBM_V64_LOAD_TOO_BIG;
+            if (r < 0 && errno != EINTR)
+                return KBM_V64_LOAD_IO_ERROR;
+            break;
+        }
+        ssize_t r = read(fd, buf + total, cap - total);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            KLOG("v64 baseline load read errno=%d\n", errno);
+            close(fd);
+            return KBM_V64_LOAD_IO_ERROR;
+        }
+        if (r == 0) break;
+        total += (size_t)r;
+    }
+    close(fd);
+    *len_out = total;
+    KLOG("v64 baseline loaded %zu bytes from %s\n", total,
+         KBM_COMBO_BASELINE);
+    return KBM_V64_LOAD_LOADED;
+}
+static int api_v64_baseline_save(void *u, const char *data,
+                                 size_t len) {
+    (void)u;
+    if (!data || !len || len >= KBM_V64_RECORD_MAX) return -1;
+    mkdir(KBM_CFG_DIR, 0755);
+    int fd = open(KBM_COMBO_BASELINE ".tmp",
+                  O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        KLOG("v64 baseline save open errno=%d\n", errno);
+        return -1;
+    }
+    size_t off = 0;
+    while (off < len) {
+        ssize_t w = write(fd, data + off, len - off);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) {
+            KLOG("v64 baseline save write errno=%d\n", errno);
+            close(fd);
+            unlink(KBM_COMBO_BASELINE ".tmp");
+            return -1;
+        }
+        off += (size_t)w;
+    }
+    fsync(fd);
+    if (close(fd) != 0 ||
+        rename(KBM_COMBO_BASELINE ".tmp",
+               KBM_COMBO_BASELINE) != 0) {
+        KLOG("v64 baseline save rename errno=%d\n", errno);
+        unlink(KBM_COMBO_BASELINE ".tmp");
+        return -1;
+    }
+    KLOG("v64 baseline saved %zu bytes to %s\n", len,
+         KBM_COMBO_BASELINE);
+    return 0;
+}
+/* v65 quarantine: rename a corrupt/unreadable baseline record
+ * aside, never delete or overwrite it (evidence preserved).
+ * First free name wins: .corrupt, .corrupt-2, ... .corrupt-9.
+ * Only open/close/rename/snprintf, already imported. Called
+ * with the API lock held, only after the code-bound human
+ * confirmation in kbm_v65 matched this exact record. */
+static int api_v65_baseline_quarantine(void *u, char *msg,
+                                       size_t n) {
+    (void)u;
+    char dst[256];
+    for (int i = 1; i <= 9; i++) {
+        if (i == 1)
+            snprintf(dst, sizeof dst, "%s.corrupt",
+                     KBM_COMBO_BASELINE);
+        else
+            snprintf(dst, sizeof dst, "%s.corrupt-%d",
+                     KBM_COMBO_BASELINE, i);
+        int fd = open(dst, O_RDONLY);
+        if (fd >= 0) { close(fd); continue; }
+        if (errno != ENOENT && errno != ENOTDIR) {
+            KLOG("v65 quarantine probe errno=%d\n", errno);
+            if (msg && n)
+                snprintf(msg, n, "não foi possível guardar o "
+                         "registro de lado (erro %d); ele não "
+                         "foi apagado", errno);
+            return -1;
+        }
+        if (rename(KBM_COMBO_BASELINE, dst) != 0) {
+            KLOG("v65 quarantine rename errno=%d\n", errno);
+            if (msg && n)
+                snprintf(msg, n, "não foi possível guardar o "
+                         "registro de lado (erro %d); ele não "
+                         "foi apagado", errno);
+            return -1;
+        }
+        KLOG("v65 baseline quarantined to %s\n", dst);
+        if (msg && n)
+            snprintf(msg, n, "registro corrompido guardado em "
+                     "%s (não apagado); combo atual vira a "
+                     "nova referência", dst);
+        return 0;
+    }
+    if (msg && n)
+        snprintf(msg, n, "já há 9 registros guardados de lado; "
+                 "mandar foto desta linha, nada foi apagado");
+    return -1;
+}
+/* Watcher-thread only: bounded stack/model probe. At most 10
+ * rounds, >=30 s apart, stops once model classified and both
+ * stack comms seen. Only sysctl/sysctlbyname/malloc/free, all
+ * already imported by the bridge (no new symbol, no E04). */
+static void v60_maybe_probe(uint64_t now_ns) {
+    pthread_mutex_lock(&g_v60_lock);
+    if (!g_v60_init) {
+        kbm_v60_probe_default(&g_v60_probe);
+        g_v60_init = 1;
+    }
+    int done = g_v60_probe.model_value[0] &&
+               g_v60_probe.kstuff_comm[0] && g_v60_probe.elfldr_comm[0];
+    int due = !done && g_v60_probe.rounds < 10 &&
+              (!g_v60_last_ns ||
+               now_ns - g_v60_last_ns >= 30000000000ull);
+    if (!due) { pthread_mutex_unlock(&g_v60_lock); return; }
+    g_v60_last_ns = now_ns;
+    ++g_v60_probe.rounds;
+    g_v60_probe.collected = 1;
+    pthread_mutex_unlock(&g_v60_lock);
+
+    KbmV60ProbeDiag d;
+    api_v60_summary(NULL, &d);
+    /* Process list: stack presence by comm name. */
+    {
+        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
+        size_t sz = 0;
+        if (sysctl(mib, 4, NULL, &sz, NULL, 0) == 0 && sz &&
+            sz <= 4u * 1024u * 1024u) {
+            sz += sz / 4;
+            uint8_t *buf = malloc(sz);
+            if (buf && sysctl(mib, 4, buf, &sz, NULL, 0) == 0) {
+                int scanned = 0;
+                for (uint8_t *q = buf; q < buf + sz; ) {
+                    struct kinfo_proc *ki = (struct kinfo_proc *)q;
+                    if (ki->ki_structsize <= 0) break;
+                    q += ki->ki_structsize;
+                    if (ki->ki_pid <= 0) continue;
+                    ++scanned;
+                    char comm[32];
+                    snprintf(comm, sizeof comm, "%s", ki->ki_comm);
+                    if (!d.kstuff_comm[0] &&
+                        kbm_v60_comm_is_kstuff(comm))
+                        snprintf(d.kstuff_comm, sizeof d.kstuff_comm,
+                                 "%s", comm);
+                    if (!d.elfldr_comm[0] &&
+                        kbm_v60_comm_is_elfldr(comm))
+                        snprintf(d.elfldr_comm, sizeof d.elfldr_comm,
+                                 "%s", comm);
+                }
+                d.proc_scanned = scanned;
+            }
+            free(buf);
+        }
+    }
+    /* Model sysctl hypotheses: recorded raw, classified strict. */
+    if (!d.model_value[0]) {
+        static const char *const k_names[] = {
+            "hw.model", "hw.machine", "machdep.model", "hw.product",
+        };
+        d.sysctl_tried = 0;
+        d.sysctl_answered = 0;
+        for (size_t i = 0; i < sizeof k_names / sizeof k_names[0]; ++i) {
+            char raw[64];
+            size_t len = sizeof raw - 1;
+            ++d.sysctl_tried;
+            if (sysctlbyname(k_names[i], raw, &len, NULL, 0) != 0 ||
+                !len)
+                continue;
+            if (len >= sizeof raw) len = sizeof raw - 1;
+            raw[len] = 0;
+            for (size_t k = 0; raw[k]; ++k)
+                if (raw[k] < 32 || raw[k] > 126) raw[k] = ' ';
+            ++d.sysctl_answered;
+            if (!d.model_raw[0])
+                snprintf(d.model_raw, sizeof d.model_raw, "%s", raw);
+            char value[16];
+            kbm_v60_classify_model_raw(raw, value, sizeof value);
+            if (value[0]) {
+                snprintf(d.model_value, sizeof d.model_value, "%s",
+                         value);
+                snprintf(d.model_sysctl, sizeof d.model_sysctl,
+                         "%s", k_names[i]);
+                snprintf(d.model_raw, sizeof d.model_raw, "%s", raw);
+                break;
+            }
+        }
+    }
+    pthread_mutex_lock(&g_v60_lock);
+    int rounds = g_v60_probe.rounds;
+    g_v60_probe = d;
+    g_v60_probe.rounds = rounds;
+    g_v60_probe.collected = 1;
+    pthread_mutex_unlock(&g_v60_lock);
+    KLOG("v60 profile-key probe round=%d proc=%d kstuff_comm=%s "
+         "elfldr_comm=%s model=%s sysctl=%s raw=%s\n",
+         rounds, d.proc_scanned,
+         d.kstuff_comm[0] ? d.kstuff_comm : "-",
+         d.elfldr_comm[0] ? d.elfldr_comm : "-",
+         d.model_value[0] ? d.model_value : "unknown",
+         d.model_sysctl[0] ? d.model_sysctl : "-",
+         d.model_raw[0] ? d.model_raw : "-");
+}
+/* Watcher-thread only: one bounded probe round when due. */
+static void v53_maybe_collect(const char *tid, uint64_t now_ns) {
+    if (!tid || !tid[0]) return;
+    int major, minor;
+    pthread_mutex_lock(&g_lock);
+    major = g_rt.firmware_major; minor = g_rt.firmware_minor;
+    pthread_mutex_unlock(&g_lock);
+    uint32_t fw = 0;
+    if (major > 0 && major < 100 && minor >= 0 && minor < 100)
+        fw = (uint32_t)(((major / 10) << 12) | ((major % 10) << 8) |
+                        ((minor / 10) << 4) | (minor % 10));
+    pthread_mutex_lock(&g_v53_lock);
+    if (!g_v53_init) {
+        kbm_v53_collector_init(&g_v53_collector);
+        g_v53_init = 1;
+    }
+    int due = kbm_v53_should_collect(&g_v53_collector, tid, now_ns);
+    int proven = 0;
+    KbmV53Diag d;
+    kbm_v53_diag_default(&d);
+    if (due) {
+        proven = kbm_v53_collect(&g_v53_collector, tid, fw, now_ns,
+                                 v53_read_file, NULL,
+                                 g_v53_buf, sizeof g_v53_buf);
+        d = g_v53_collector.diag;
+    }
+    pthread_mutex_unlock(&g_v53_lock);
+    if (due)
+        KLOG("v53 identity collect %s round=%d tried=%d verdict=%s "
+             "proven=%d source=%s last_error=%s\n",
+             tid, d.rounds, d.candidates_tried, d.verdict, proven,
+             d.source_path[0] ? d.source_path : "-", d.last_error);
+}
+static void v50_record(uint32_t desc_len, uint32_t fields,
+                       uint32_t report_bytes, int parse_ok) {
+    pthread_mutex_lock(&g_v50_lock);
+    if (!g_v50_state_init) { kbm_v50_init(&g_v50_state); g_v50_state_init = 1; }
+    kbm_v50_record(&g_v50_state, desc_len, fields, report_bytes, parse_ok);
+    int large = g_v50_state.verdict == KBM_V50_VERDICT_LARGE_OK;
+    pthread_mutex_unlock(&g_v50_lock);
+    if (large)
+        KLOG("v50 large HID descriptor accepted: desc=%u fields=%u report=%u (v49 caps 4096/384/64)\n",
+             desc_len, fields, report_bytes);
+}
+static void v49_publish(const KbmV49State *state) {
+    pthread_mutex_lock(&g_v49_lock);
+    g_v49_state = *state;
+    g_v49_state_init = 1;
+    pthread_mutex_unlock(&g_v49_lock);
+}
+static void v47_publish(const KbmV47State *state) {
+    pthread_mutex_lock(&g_v47_lock);
+    g_v47_state = *state;
+    g_v47_state_init = 1;
+    pthread_mutex_unlock(&g_v47_lock);
 }
 
 /* Bounded USB recovery shared by F8, the guided test and the silent-mouse
@@ -445,6 +2324,21 @@ static void test_snapshot_locked(KbmTestState *out) {
         }
     }
     out->hid = g_hid_diag;
+    v46_diag_snapshot(&out->hid.v46, out->now_ns); /* v46, own lock */
+    v47_diag_snapshot(&out->hid.v47, out->now_ns); /* v47, own lock */
+    v48_diag_snapshot(&out->hid.v48);              /* v48, own lock */
+    v49_diag_snapshot(&out->hid.v49);              /* v49, own lock */
+    v50_diag_snapshot(&out->hid.v50);              /* v50, own lock */
+    /* v44: report ages are computed at snapshot time, never stored
+     * stale; -1 = no report of that kind yet this session. */
+    out->hid.resync_kb_age_ms = out->kb_last_ns
+        ? (int)((out->now_ns > out->kb_last_ns
+                     ? out->now_ns - out->kb_last_ns : 0) / 1000000ull)
+        : -1;
+    out->hid.resync_mouse_age_ms = out->mouse_last_ns
+        ? (int)((out->now_ns > out->mouse_last_ns
+                     ? out->now_ns - out->mouse_last_ns : 0) / 1000000ull)
+        : -1;
     {
         Gta6Info gi;
         gta6_info(&gi);
@@ -504,6 +2398,34 @@ static void test_sync_runtime_locked_noeval(void) {
 static void test_sync_runtime_locked(void) {
     test_sync_runtime_locked_noeval();
     kbm_test_evaluate(&g_test);
+}
+/* v81: one-glance startup readiness provider. Called from
+ * the prompt-icons API with the API lock held (= g_lock):
+ * sync+evaluate the guided gates and read them directly.
+ * Never re-take g_lock here (see the v69 deadlock fix). */
+static void api_v81_summary(void *u, KbmV81Diag *out) {
+    (void)u;
+    test_sync_runtime_locked();
+    KbmV81Input in;
+    memset(&in, 0, sizeof(in));
+    in.collected = 1;
+    in.receiver = g_test.receiver;
+    in.keyboard_ok = g_test.keyboard_ok;
+    in.mouse_ok = g_test.mouse_ok;
+    in.virtual_ok = g_test.virtual_ok;
+    in.paused = g_test.paused;
+    in.physical_known = g_test.physical_known;
+    in.physical_on_count = g_test.physical_on_count;
+    in.physical_off_confirmed = g_test.physical_off_confirmed;
+    in.raw_active = g_rt.raw_active;
+    snprintf(in.status, sizeof(in.status), "%s", g_rt.status);
+    snprintf(in.launch_state, sizeof(in.launch_state), "%s",
+             g_test.launch_state);
+    snprintf(in.selected_title, sizeof(in.selected_title), "%s",
+             g_test.selected_title);
+    snprintf(in.current_title, sizeof(in.current_title), "%s",
+             g_test.current_title);
+    kbm_v81_evaluate(&in, out);
 }
 /* v22 hot-path gate: full guided-test bookkeeping (snapshot/sync/evaluate)
  * only while /test polled /api/test_state in the last 3 s, or while the
@@ -765,9 +2687,26 @@ static void apply_profile_locked(const char *title) {
     g_rt.overlay = g_overlay && title && title[0];
     const KbmProfile *p = kbm_config_profile_c(&g_cfg, g_rt.profile);
     if (!p) p = &g_cfg.p[0];
+    /* v45: letter mnemonics transform a COPY of the profile; the
+     * stored bindings never change, movement stays positional, and
+     * positional mode (default) is byte-for-byte the v44 mapping. */
+    static KbmProfile v45copy;
+    v45copy = *p;
+    KbmV45Summary v45 = kbm_v45_apply_profile(
+        g_cfg.keyboard_layout, g_cfg.layout_mnemonics, &v45copy);
+    if (v45.changed || v45.refused_conflict)
+        KLOG("v45 mnemonics layout=%s mode=%s cluster=%s changed=%zu refused=%zu\n",
+             kbm_layout_code(g_cfg.keyboard_layout),
+             kbm_mnemonics_code(g_cfg.layout_mnemonics),
+             v45.movement_cluster, v45.changed, v45.refused_conflict);
     KbmMapping m;
-    kbm_profile_to_mapping(p, &m);
+    kbm_profile_to_mapping(&v45copy, &m);
     m.pointer_sens = g_cfg.pointer_sens;
+    m.aim_toggle = g_cfg.aim_toggle; /* v87 global preference */
+    m.sprint_toggle = g_cfg.sprint_toggle; /* v88 global preference */
+    m.walk_toggle = g_cfg.walk_toggle; /* v89 global preference */
+    m.crouch_toggle = g_cfg.crouch_toggle; /* v90 global preference */
+    m.weapon_wheel_toggle = g_cfg.weapon_wheel_toggle; /* v91 global preference */
     g_engine.map = m;
     kbm_set_layer(&g_engine, g_engine.layer);   /* back to on foot if this profile has no layers */
     g_rt.has_layers = m.has_layers ? (int)m.layers : 0;
@@ -811,6 +2750,10 @@ static void set_overlay_locked(int on, const char *why) {
 
 static void config_changed(void *u) {   /* lock held */
     (void)u;
+    /* v34: bind/preset/reset/import while a key is held must not
+     * reinterpret it under the new mapping (ghost button). */
+    kbm_cancel_weapon_macro(&g_engine);
+    kbm_suppress_all(&g_engine);
     apply_profile_locked(g_rt.title);
     refresh_status_locked();   /* f12_toggle may have changed */
     g_cfg_dirty = 1;
@@ -839,21 +2782,29 @@ static int copy_file_bytes(const char *src, const char *dst) {
     return ok ? 0 : -1;
 }
 
-static void save_config(void) {
-    static char buf[32768];
+static int save_config(void) {
+    static char buf[131072]; /* v34: binding backup snapshots */
     pthread_mutex_lock(&g_lock);
     int n = kbm_config_write(&g_cfg, buf, sizeof(buf));
-    g_cfg_dirty = 0;
+    int aj_saved = g_cfg.anti_judder; /* v73: value this write carries */
+    int tv_saved = g_cfg.tv_readable; /* v86: value this write carries */
+    int at_saved = g_cfg.aim_toggle; /* v87: value this write carries */
+    int st_saved = g_cfg.sprint_toggle; /* v88: value this write carries */
+    int wt_saved = g_cfg.walk_toggle; /* v89: value this write carries */
+    int ct_saved = g_cfg.crouch_toggle; /* v90: value this write carries */
+    int ww_saved = g_cfg.weapon_wheel_toggle; /* v91: value this write carries */
+    if (n > 0) g_cfg_dirty = 0; /* keep dirty on overflow so it can retry */
     pthread_mutex_unlock(&g_lock);
-    if (n <= 0) { KLOG("config too large to save\n"); return; }
+    if (n <= 0) { KLOG("config too large to save\n"); return 0; }
     mkdir(KBM_CFG_DIR, 0755);
     int fd = open(KBM_CFG_DIR "/config.ini.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) { KLOG("config save open errno=%d\n", errno); return; }
+    if (fd < 0) { KLOG("config save open errno=%d\n", errno); pthread_mutex_lock(&g_lock); g_cfg_dirty = 1; pthread_mutex_unlock(&g_lock); return 0; }
     ssize_t w = write(fd, buf, (size_t)n);
     close(fd);
     if (w != n) {
         KLOG("config save failed errno=%d\n", errno);
-        return;
+        pthread_mutex_lock(&g_lock); g_cfg_dirty = 1; pthread_mutex_unlock(&g_lock);
+        return 0;
     }
     /* Keep one previous config + manifest for rollback. Best effort only:
      * a failed backup must not block saving the new config. */
@@ -869,7 +2820,8 @@ static void save_config(void) {
     }
     if (rename(KBM_CFG_DIR "/config.ini.tmp", KBM_CFG_PATH) != 0) {
         KLOG("config save failed errno=%d\n", errno);
-        return;
+        pthread_mutex_lock(&g_lock); g_cfg_dirty = 1; pthread_mutex_unlock(&g_lock);
+        return 0;
     }
     {
         char manifest[512];
@@ -884,12 +2836,52 @@ static void save_config(void) {
             }
         }
     }
+    {   /* v73: a successful write that carries the live value
+         * closes save_pending, whoever triggered the save (the
+         * toggle itself or the dirty-config retry loop). */
+        pthread_mutex_lock(&g_v71_lock);
+        if (g_v73_state_init && g_v73_state.save_pending &&
+            aj_saved == g_v73_state.live)
+            kbm_v73_record_save(&g_v73_state, 1);
+        pthread_mutex_unlock(&g_v71_lock);
+        pthread_mutex_lock(&g_v86_lock);
+        if (g_v86_state_init && g_v86_state.save_pending &&
+            tv_saved == g_v86_state.live)
+            kbm_v86_record_save(&g_v86_state, 1);
+        pthread_mutex_unlock(&g_v86_lock);
+        pthread_mutex_lock(&g_v87_lock);
+        if (g_v87_state_init && g_v87_state.save_pending &&
+            at_saved == g_v87_state.live)
+            kbm_v87_record_save(&g_v87_state, 1);
+        pthread_mutex_unlock(&g_v87_lock);
+        pthread_mutex_lock(&g_v88_lock);
+        if (g_v88_state_init && g_v88_state.save_pending &&
+            st_saved == g_v88_state.live)
+            kbm_v88_record_save(&g_v88_state, 1);
+        pthread_mutex_unlock(&g_v88_lock);
+        pthread_mutex_lock(&g_v89_lock);
+        if (g_v89_state_init && g_v89_state.save_pending &&
+            wt_saved == g_v89_state.live)
+            kbm_v89_record_save(&g_v89_state, 1);
+        pthread_mutex_unlock(&g_v89_lock);
+        pthread_mutex_lock(&g_v90_lock);
+        if (g_v90_state_init && g_v90_state.save_pending &&
+            ct_saved == g_v90_state.live)
+            kbm_v90_record_save(&g_v90_state, 1);
+        pthread_mutex_unlock(&g_v90_lock);
+        pthread_mutex_lock(&g_v91_lock);
+        if (g_v91_state_init && g_v91_state.save_pending &&
+            ww_saved == g_v91_state.live)
+            kbm_v91_record_save(&g_v91_state, 1);
+        pthread_mutex_unlock(&g_v91_lock);
+    }
+    return 1;
 }
 
 static void log_line(void *u, const char *m) { (void)u; KLOG("%s\n", m); }
 
 static void load_config(void) {
-    static char buf[32768];
+    static char buf[131072]; /* v34: binding backup snapshots */
     kbm_config_defaults(&g_cfg);
     int ncustom = kbm_profiles_load_dir(&g_cfg, KBM_PROFILES_DIR, log_line, NULL);   /* before the INI: its tweaks apply on top */
     if (ncustom) KLOG("%d custom profile(s) from %s\n", ncustom, KBM_PROFILES_DIR);
@@ -1434,17 +3426,48 @@ static void aim_reason_locked(int is_gta6, int raw_on, int hooks,
 }
 
 /* ---------------------------------------------------------------- injector */
+/* v68: sliced sleep until the grid deadline; an input event
+ * pending since the last tick wakes an extra tick early under the
+ * kbm_v68 policy (rate-capped, grid phase untouched). Returns 1
+ * when the next tick is an early tick. No new imports: nanosleep
+ * slices + the existing pending-event stamp read under g_lock;
+ * the policy runs under g_v68_lock only, never nested. */
+static int v68_wait_until(uint64_t deadline, int hz,
+                          uint64_t last_tick_start) {
+    for (;;) {
+        uint64_t now = mono_ns();
+        if (now >= deadline || !g_running || g_stop_requested)
+            return 0;
+        pthread_mutex_lock(&g_lock);
+        uint64_t pending = g_pending_evt_ns;
+        pthread_mutex_unlock(&g_lock);
+        if (pending) {
+            pthread_mutex_lock(&g_v68_lock);
+            if (!g_v68_state_init) {
+                kbm_v68_init(&g_v68_state);
+                g_v68_state_init = 1;
+            }
+            KbmV68Decision dec = kbm_v68_decide(
+                &g_v68_state, hz, now, deadline, last_tick_start,
+                pending);
+            pthread_mutex_unlock(&g_v68_lock);
+            if (dec == KBM_V68_WAKE) return 1;
+        }
+        uint64_t remain = deadline - now;
+        sleep_ns(remain < 250000ull ? remain : 250000ull);
+    }
+}
 static void *inject_thread(void *unused) {
     (void)unused;
     uint64_t next = mono_ns(), next_stats = 0, next_cam_stats = 0;
     KbmSamples ins = {0}, e2i = {0};
     int was_enabled = 0;
+    int early_tick = 0; /* v68: extra tick, grid deadline kept */
     uint64_t frames = 0;
     while (g_running && !g_stop_requested) {
         pthread_mutex_lock(&g_lock);
         int hz = kbm_config_effective_hz(&g_cfg);
         pthread_mutex_unlock(&g_lock);
-        const uint64_t period = 1000000000ull / (uint64_t)hz;
         if (!g_injection_enabled || g_rt.paused) {
             /* v26: raw ownership falls explicitly (paused / injection
              * off), pending motion dropped+counted, ring cleared. */
@@ -1477,6 +3500,7 @@ static void *inject_thread(void *unused) {
                 pthread_mutex_unlock(&g_lock);
             }
             was_enabled = 0;
+            early_tick = 0;
             sleep_ns(16000000); next = mono_ns(); continue;
         }
         if (!was_enabled) {
@@ -1491,7 +3515,19 @@ static void *inject_thread(void *unused) {
             pthread_mutex_unlock(&g_lock);
             next_stats = mono_ns() + 5000000000ull;
             next_cam_stats = mono_ns() + 5000000000ull;
+            /* v66: arm the deadline grid; first tick is immediate
+             * (deadline = now), paused time never reads as late. */
+            next = mono_ns();
+            pthread_mutex_lock(&g_v66_lock);
+            if (!g_v66_state_init) {
+                kbm_v66_init(&g_v66_state);
+                g_v66_state_init = 1;
+            }
+            kbm_v66_arm(&g_v66_state, hz,
+                        next - kbm_v66_period_ns(hz));
+            pthread_mutex_unlock(&g_v66_lock);
         }
+        uint64_t tick_deadline = next;
         KbmFrame f;
         ScePadData pad;
         uint64_t now = mono_ns(), evt;
@@ -1514,7 +3550,7 @@ static void *inject_thread(void *unused) {
          * slot macro (it steers the right stick), overlay/pointer/
          * stick/calib/dpad are explicit blockers; menu/map is hook
          * silence, owned by the hysteresis. */
-        weapon_wheel = kbm_is_down(&g_engine, KBM_KEY_TAB) ||
+        weapon_wheel = kbm_weapon_wheel_is_down(&g_engine) ||
                        g_engine.macro_kind == 3 || g_engine.pending_kind == 3;
         explicit_reason = cam_explicit_reason_locked(is_gta6, hooks, weapon_wheel);
         in_gear = g_rt.wheel_gear;
@@ -1562,9 +3598,13 @@ static void *inject_thread(void *unused) {
         if (cam_state == KBM_V26_RAW && raw_on) {
             int64_t fdx = 0, fdy = 0, sdx = 0, sdy = 0;
             int r_cm360, r_dpi, r_yratio, r_ads, r_scope, r_vehicle, r_invy, r_ads_active;
+            KbmV26DrainInfo dinfo;
             pthread_mutex_lock(&g_lock);
-            kbm_v26_accum_drain(&g_cam_accum, now / 1000000ull,
-                                KBM_V26_STALE_MS, &fdx, &fdy, &sdx, &sdy);
+            /* v67: ns drain, exact 250 ms stale boundary, batch
+             * age measured for the v67 verdict below. */
+            kbm_v26_accum_drain_ex(&g_cam_accum, now,
+                                   (int64_t)KBM_V26_STALE_MS * 1000000ll,
+                                   &fdx, &fdy, &sdx, &sdy, &dinfo);
             kbm_v26_stats_flush(&g_cam_stats, fdx, fdy, sdx, sdy);
             g_cam_delivered_since_frame +=
                 (fdx < 0 ? -fdx : fdx) + (fdy < 0 ? -fdy : fdy);
@@ -1572,12 +3612,52 @@ static void *inject_thread(void *unused) {
             r_yratio = g_engine.map.yratio; r_ads = g_engine.map.ads_pct;
             r_scope = g_engine.map.scope_pct; r_vehicle = g_engine.map.vehicle_pct;
             r_invy = g_engine.map.invert_y;
-            r_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+            r_ads_active = kbm_aim_is_down(&g_engine) &&
                            g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
                            !g_overlay && !g_engine.pointer_mode;
             g_raw_cm360_x10 = r_cm360; g_raw_dpi = r_dpi; g_raw_yratio = r_yratio;
             g_raw_ads = r_ads; g_raw_invy = r_invy; g_raw_ads_active = r_ads_active;
             pthread_mutex_unlock(&g_lock);
+            {   /* v67: record batch age (own lock, outside g_lock) */
+                KbmV67Flush vf = { dinfo.reports, dinfo.stale_reports,
+                                   dinfo.oldest_age_us,
+                                   dinfo.newest_age_us,
+                                   dinfo.weighted_age_us };
+                pthread_mutex_lock(&g_v67_lock);
+                if (!g_v67_state_init) {
+                    kbm_v67_init(&g_v67_state);
+                    g_v67_state_init = 1;
+                }
+                kbm_v67_record(&g_v67_state, hz, now, &vf);
+                pthread_mutex_unlock(&g_v67_lock);
+            }
+            {   /* v71+v72: optional anti-judder (default off =
+                 * identity), interval adapted to measured polling.
+                 * Locks taken sequentially, never nested. */
+                KbmV47Diag d47;
+                v47_diag_snapshot(&d47, now);
+                KbmV72Input v72in;
+                v72in.injector_hz = hz;
+                v72in.class_hz = d47.class_hz;
+                v72in.gap_p50_us = d47.gap_p50_us;
+                v72in.evidence_age_ms = d47.evidence_age_ms;
+                pthread_mutex_lock(&g_v72_lock);
+                if (!g_v72_state_init) {
+                    kbm_v72_init(&g_v72_state);
+                    g_v72_state_init = 1;
+                }
+                KbmV72Decision v72d =
+                    kbm_v72_decide(&g_v72_state, &v72in, now);
+                pthread_mutex_unlock(&g_v72_lock);
+                pthread_mutex_lock(&g_v71_lock);
+                if (!g_v71_state_init) {
+                    kbm_v71_init(&g_v71_state);
+                    g_v71_state_init = 1;
+                }
+                kbm_v71_step_ex(&g_v71_state, hz, v72d.interval_us,
+                                now, fdx, fdy, &fdx, &fdy);
+                pthread_mutex_unlock(&g_v71_lock);
+            }
             while (fdx || fdy) {   /* chunk into the int milli feed */
                 int64_t cx = fdx > 1000000000ll ? 1000000000ll
                              : fdx < -1000000000ll ? -1000000000ll : fdx;
@@ -1656,7 +3736,7 @@ static void *inject_thread(void *unused) {
             g_rt.move_x = (int)f.lx - 128; g_rt.move_y = (int)f.ly - 128;
             g_rt.lx = f.lx; g_rt.ly = f.ly; g_rt.rx = f.rx; g_rt.ry = f.ry;
             g_rt.buttons = f.buttons;
-            g_raw_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+            g_raw_ads_active = kbm_aim_is_down(&g_engine) &&
                                g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
                                !g_overlay && !g_engine.pointer_mode;
             g_rt.ads_active = g_raw_ads_active;
@@ -1699,6 +3779,175 @@ static void *inject_thread(void *unused) {
             int long_window = (t1 - g_start_ns) > 120000000000ull;
             KLOG("INJECT %ds hz=%d frames=%u insert_us p50=%u p95=%u max=%u | usb_event->insert_us n=%u p50=%u p95=%u p99=%u max=%u | total=%llu\n",
                  long_window ? 60 : 5, hz, n1, a50, a95, amx, n2, b50, b95, b99, bmx, (unsigned long long)frames);
+            {   /* v66 tick-latency window, same cadence as INJECT */
+                KbmV66Diag d66;
+                api_v66_summary(NULL, &d66);
+                KLOG("v66 tick hz=%d verdict=%s win=%u late=%u%% severe=%u skipped=%u late_us p50=%u p95=%u max=%u work_us p50=%u p95=%u max=%u dev_max_us=%u\n",
+                     d66.hz, d66.verdict, d66.window_ticks,
+                     d66.late_pct, d66.severe_ticks,
+                     d66.skipped_deadlines, d66.lateness_p50_us,
+                     d66.lateness_p95_us, d66.lateness_max_us,
+                     d66.work_p50_us, d66.work_p95_us,
+                     d66.work_max_us, d66.interval_dev_max_us);
+            }
+            {   /* v67 raw-age window, same cadence as INJECT */
+                KbmV67Diag d67;
+                api_v67_summary(NULL, &d67);
+                if (d67.flushes)
+                    KLOG("v67 rawage hz=%d verdict=%s win_reports=%u per_flush_x100=%u oldest_us p50=%u p95=%u max=%u weighted_us p50=%u p95=%u mean=%u stale=%u\n",
+                         d67.hz, d67.verdict, d67.window_reports,
+                         d67.reports_per_flush_x100,
+                         d67.oldest_p50_us, d67.oldest_p95_us,
+                         d67.oldest_max_us, d67.weighted_p50_us,
+                         d67.weighted_p95_us, d67.weighted_mean_us,
+                         d67.stale_reports);
+            }
+            {   /* v68 early-wake window, same cadence as INJECT */
+                KbmV68Diag d68;
+                api_v68_summary(NULL, &d68);
+                if (d68.wakes_total)
+                    KLOG("v68 earlywake hz=%d verdict=%s win_wakes=%u suppressed_soon=%u suppressed_cap=%u saved_us p50=%u p95=%u mean=%u max=%u event_age_mean_us=%u\n",
+                         d68.hz, d68.verdict, d68.window_wakes,
+                         d68.window_suppressed_soon,
+                         d68.window_suppressed_cap, d68.saved_p50_us,
+                         d68.saved_p95_us, d68.saved_mean_us,
+                         d68.saved_max_us, d68.event_age_mean_us);
+            }
+            {   /* v71 anti-judder window, same cadence as INJECT */
+                KbmV71Diag d71;
+                api_v71_summary(NULL, &d71);
+                if (d71.enabled || d71.smoothed_flushes)
+                    KLOG("v71 antijudder hz=%d verdict=%s enabled=%d k=%d flushes=%llu smoothed=%llu flick_bypass=%llu reversal=%llu age=%llu pending=%lld,%lld max_pending=%lld\n",
+                         d71.hz, d71.verdict, d71.enabled, d71.k,
+                         (unsigned long long)d71.flushes,
+                         (unsigned long long)d71.smoothed_flushes,
+                         (unsigned long long)d71.bypass_flick,
+                         (unsigned long long)d71.reversal_flushes,
+                         (unsigned long long)d71.age_flushes,
+                         (long long)d71.pending_x, (long long)d71.pending_y,
+                         (long long)d71.max_pending);
+            }
+            {   /* v72 adaptive-interval window, INJECT cadence */
+                KbmV72Diag d72;
+                api_v72_summary(NULL, &d72);
+                if (d72.decisions)
+                    KLOG("v72 adaptjudder hz=%d verdict=%s source=%s interval_us=%u candidate_us=%u k=%d holding=%d class_hz=%d gap_p50_us=%u evidence_age_ms=%d adoptions=%llu\n",
+                         d72.injector_hz, d72.verdict, d72.source,
+                         d72.interval_us, d72.candidate_us, d72.k,
+                         d72.holding, d72.class_hz, d72.gap_p50_us,
+                         d72.evidence_age_ms,
+                         (unsigned long long)d72.adoptions);
+            }
+            {   /* v73 remembered-preference window, INJECT cadence */
+                KbmV73Diag d73;
+                api_v73_summary(NULL, &d73);
+                if (d73.restored_on || d73.toggles || d73.save_pending)
+                    KLOG("v73 judderpref verdict=%s saved=%d live=%d restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d73.verdict, d73.saved, d73.live,
+                         d73.restored_on, d73.save_pending,
+                         (unsigned long long)d73.toggles,
+                         (unsigned long long)d73.saves_ok,
+                         (unsigned long long)d73.saves_failed);
+            }
+            {   /* v86 remembered-preference window, INJECT cadence */
+                KbmV86Diag d86;
+                api_v86_summary(NULL, &d86);
+                if (d86.restored_on || d86.toggles || d86.save_pending)
+                    KLOG("v86 tvreadable verdict=%s saved=%d live=%d font_pct=%d restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d86.verdict, d86.saved, d86.live, d86.font_pct,
+                         d86.restored_on, d86.save_pending,
+                         (unsigned long long)d86.toggles,
+                         (unsigned long long)d86.saves_ok,
+                         (unsigned long long)d86.saves_failed);
+            }
+            {   /* v87 remembered-preference window, INJECT cadence */
+                KbmV87Diag d87;
+                pthread_mutex_lock(&g_lock);
+                api_v87_summary(NULL, &d87);
+                pthread_mutex_unlock(&g_lock);
+                if (d87.restored_on || d87.toggles || d87.save_pending ||
+                    d87.latch_presses)
+                    KLOG("v87 aimtoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d87.verdict, d87.saved, d87.live,
+                         d87.latch_active, d87.physical_down,
+                         (unsigned long long)d87.latch_presses,
+                         (unsigned long long)d87.latch_resets,
+                         d87.restored_on, d87.save_pending,
+                         (unsigned long long)d87.toggles,
+                         (unsigned long long)d87.saves_ok,
+                         (unsigned long long)d87.saves_failed);
+            }
+            {   /* v88 remembered-preference window, INJECT cadence */
+                KbmV88Diag d88;
+                pthread_mutex_lock(&g_lock);
+                api_v88_summary(NULL, &d88);
+                pthread_mutex_unlock(&g_lock);
+                if (d88.restored_on || d88.toggles || d88.save_pending ||
+                    d88.latch_presses)
+                    KLOG("v88 sprinttoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d88.verdict, d88.saved, d88.live,
+                         d88.latch_active, d88.physical_down,
+                         (unsigned long long)d88.latch_presses,
+                         (unsigned long long)d88.latch_resets,
+                         d88.restored_on, d88.save_pending,
+                         (unsigned long long)d88.toggles,
+                         (unsigned long long)d88.saves_ok,
+                         (unsigned long long)d88.saves_failed);
+            }
+            {   /* v89 remembered-preference window, INJECT cadence */
+                KbmV89Diag d89;
+                pthread_mutex_lock(&g_lock);
+                api_v89_summary(NULL, &d89);
+                pthread_mutex_unlock(&g_lock);
+                if (d89.restored_on || d89.toggles || d89.save_pending ||
+                    d89.latch_presses)
+                    KLOG("v89 walktoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu cancels=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d89.verdict, d89.saved, d89.live,
+                         d89.latch_active, d89.physical_down,
+                         (unsigned long long)d89.latch_presses,
+                         (unsigned long long)d89.latch_resets,
+                         (unsigned long long)d89.latch_cancels,
+                         d89.restored_on, d89.save_pending,
+                         (unsigned long long)d89.toggles,
+                         (unsigned long long)d89.saves_ok,
+                         (unsigned long long)d89.saves_failed);
+            }
+            {   /* v90 remembered-preference window, INJECT cadence */
+                KbmV90Diag d90;
+                pthread_mutex_lock(&g_lock);
+                api_v90_summary(NULL, &d90);
+                pthread_mutex_unlock(&g_lock);
+                if (d90.restored_on || d90.toggles || d90.save_pending ||
+                    d90.latch_presses)
+                    KLOG("v90 crouchtoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu cancels=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d90.verdict, d90.saved, d90.live,
+                         d90.latch_active, d90.physical_down,
+                         (unsigned long long)d90.latch_presses,
+                         (unsigned long long)d90.latch_resets,
+                         (unsigned long long)d90.latch_cancels,
+                         d90.restored_on, d90.save_pending,
+                         (unsigned long long)d90.toggles,
+                         (unsigned long long)d90.saves_ok,
+                         (unsigned long long)d90.saves_failed);
+            }
+            {   /* v91 remembered-preference window, INJECT cadence */
+                KbmV91Diag d91;
+                pthread_mutex_lock(&g_lock);
+                api_v91_summary(NULL, &d91);
+                pthread_mutex_unlock(&g_lock);
+                if (d91.restored_on || d91.toggles || d91.save_pending ||
+                    d91.latch_presses)
+                    KLOG("v91 wheeltoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu cancels=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d91.verdict, d91.saved, d91.live,
+                         d91.latch_active, d91.physical_down,
+                         (unsigned long long)d91.latch_presses,
+                         (unsigned long long)d91.latch_resets,
+                         (unsigned long long)d91.latch_cancels,
+                         d91.restored_on, d91.save_pending,
+                         (unsigned long long)d91.toggles,
+                         (unsigned long long)d91.saves_ok,
+                         (unsigned long long)d91.saves_failed);
+            }
             if (wd.reports || wd.dropped || wd.frames) {
                 /* steering / pedals the wheel sent vs what the virtual DualSense got (LX 128 = centre) */
                 unsigned secs = long_window ? 60u : 5u;
@@ -1738,10 +3987,23 @@ static void *inject_thread(void *unused) {
             }
             next_cam_stats = t1 + 5000000000ull;
         }
-        next += period;
-        now = mono_ns();
-        if (next > now) sleep_ns(next - now);
-        else next = now;
+        /* v66: phase-preserving deadline grid. A late tick no
+         * longer resets the cadence phase (the v65 judder source);
+         * past grid points are skipped+counted, never burst.
+         * v68: an early tick does not consume or shift the grid
+         * deadline; the wait that follows is sliced so a pending
+         * input event can wake the next extra tick early. */
+        {
+            uint64_t tick_end = mono_ns();
+            if (!early_tick) {
+                pthread_mutex_lock(&g_v66_lock);
+                kbm_v66_advance(&g_v66_state, hz, tick_deadline,
+                                now, tick_end);
+                next = g_v66_state.next_deadline_ns;
+                pthread_mutex_unlock(&g_v66_lock);
+            }
+            early_tick = v68_wait_until(next, hz, now);
+        }
     }
     return NULL;
 }
@@ -1787,6 +4049,25 @@ static void log_unused_once(const char *path, uint16_t vid, uint16_t pid, const 
     KLOG("USB %04x:%04x at %s not used (interfaces class/sub/proto: %s)\n", vid, pid, path, cls[0] ? cls : "?");
 }
 
+/* v46 cheap identity check for the scanner cache: open + device
+ * descriptor only (no full config fetch/parse). 1 = identity read
+ * (Sony excluded, same rule as probe_device), 0 = absent/unreadable. */
+static int probe_identity(const char *path, uint16_t *vid_out,
+                          uint16_t *pid_out) {
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct usb_device_descriptor dev;
+    memset(&dev, 0, sizeof(dev));
+    int have = ioctl(fd, USB_GET_DEVICE_DESC, &dev) == 0 &&
+               UGETW(dev.idVendor) != KBM_SONY_VID;
+    if (have) {
+        *vid_out = UGETW(dev.idVendor);
+        *pid_out = UGETW(dev.idProduct);
+    }
+    close(fd);
+    return have;
+}
+
 static int probe_device(const char *path, HidBootLayout *layout, KbmPadLayout *pad, uint16_t *vid_out, uint16_t *pid_out, KbmHidInventory *inventory_out) {
     HidBootLayout dummy;
     KbmHidInventory inv_dummy;
@@ -1798,7 +4079,12 @@ static int probe_device(const char *path, HidBootLayout *layout, KbmPadLayout *p
     if (pad) { memset(pad, 0, sizeof(*pad)); pad->type = KBM_PAD_NONE; pad->iface = pad->ep_in = pad->ep_out = -1; }
     int fd = open(path, O_RDONLY | O_NONBLOCK);
     if (fd < 0) return 0;
-    uint8_t data[2048];
+    /* v41: composite gamer devices (audio+RGB+vendor) exceed 2048 B of
+     * config descriptor and were invisible. Static 8 KiB, serialized:
+     * probe runs on scanner/watcher threads. */
+    static uint8_t data[8192];
+    static pthread_mutex_t probe_lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&probe_lock);
     struct usb_gen_descriptor ugd;
     memset(&ugd, 0, sizeof(ugd));
     ugd.ugd_data = data;
@@ -1853,6 +4139,7 @@ static int probe_device(const char *path, HidBootLayout *layout, KbmPadLayout *p
     if (vid_out) *vid_out = have ? UGETW(dev.idVendor) : 0;
     if (pid_out) *pid_out = have ? UGETW(dev.idProduct) : 0;
     close(fd);
+    pthread_mutex_unlock(&probe_lock);
     return ok;
 }
 static int probe_boot_device(const char *path, HidBootLayout *layout, uint16_t *vid_out, uint16_t *pid_out) {
@@ -1891,6 +4178,83 @@ static int set_hid_protocol(int fd, int iface, int protocol) {
     USETW(req.ucr_request.wIndex, (uint16_t)iface);
     USETW(req.ucr_request.wLength, 0);
     return ioctl(fd, USB_DO_REQUEST, &req);
+}
+/* v42 SET_IDLE(0): report only on change. An idle rate inherited
+ * from the PS5 driver makes keyboards repeat the same report,
+ * inflating polling stats and confusing anti-stuck. Failure is
+ * non-fatal: some receivers stall this request and keep working. */
+static int set_hid_idle_zero(int fd, int iface) {
+    uint8_t b_request = 0;
+    uint16_t wvalue = kbm_v42_set_idle_wvalue(0, 0, &b_request);
+    struct usb_ctl_request req;
+    memset(&req, 0, sizeof(req));
+    req.ucr_request.bmRequestType = UT_WRITE_CLASS_INTERFACE;
+    req.ucr_request.bRequest = b_request;
+    USETW(req.ucr_request.wValue, wvalue);
+    USETW(req.ucr_request.wIndex, (uint16_t)iface);
+    USETW(req.ucr_request.wLength, 0);
+    return ioctl(fd, USB_DO_REQUEST, &req);
+}
+/* v43 LED sync: SET_REPORT(Output) with the lock state. Descriptor
+ * fields win; a boot keyboard without proven LED fields gets the
+ * standard boot LED byte. Failure is non-fatal (some receivers
+ * stall output reports) and counted. Runs on the worker thread
+ * that owns the fd, never under g_lock. */
+static int send_led_report(int fd, int iface, const KbmHidReportMap *map,
+                           int map_valid, const KbmV43LockState *st) {
+    uint8_t data[1 + KBM_HID_MAX_REPORT_BYTES];
+    uint8_t report_id = 0;
+    int len = 0;
+    if (fd < 0 || iface < 0 || !st) return -1;
+    if (map_valid && map && map->has_leds) {
+        len = kbm_v43_build_led_report(map, st, data + 1,
+                                       KBM_HID_MAX_REPORT_BYTES, &report_id);
+        if (len <= 0) return -1;
+        if (report_id) data[0] = report_id;
+        else memmove(data, data + 1, (size_t)len);
+    } else {
+        data[0] = kbm_v43_boot_led_byte(st);
+        len = 1;
+    }
+    uint8_t b_request = 0;
+    uint16_t wvalue = kbm_v43_set_report_wvalue(report_id, &b_request);
+    struct usb_ctl_request req;
+    memset(&req, 0, sizeof(req));
+    req.ucr_data = data;
+    req.ucr_request.bmRequestType = UT_WRITE_CLASS_INTERFACE;
+    req.ucr_request.bRequest = b_request;
+    USETW(req.ucr_request.wValue, wvalue);
+    USETW(req.ucr_request.wIndex, (uint16_t)iface);
+    USETW(req.ucr_request.wLength, (uint16_t)(len + (report_id ? 1 : 0)));
+    return ioctl(fd, USB_DO_REQUEST, &req);
+}
+/* v44 receiver resync: GET_REPORT(Input) for the current key/button
+ * state. Runs on the worker thread that owns the fd, never under
+ * g_lock. Failure (stall/refusal) is non-fatal and counted by the
+ * caller; no state is invented without an answer. *got follows the
+ * fetch_report_map convention: actlen when the driver sets it, else
+ * the requested length (buffer is pre-zeroed by the caller, so a
+ * silent receiver reads as an empty/zeroed report = released). */
+static int get_input_report(int fd, int iface, uint8_t report_id,
+                            uint8_t *buf, uint16_t want, int *got) {
+    if (fd < 0 || iface < 0 || !buf || !want) return -1;
+    uint8_t b_request = 0;
+    uint16_t wvalue = kbm_v44_get_report_wvalue(report_id, &b_request);
+    struct usb_ctl_request req;
+    memset(&req, 0, sizeof(req));
+    req.ucr_data = buf;
+    req.ucr_request.bmRequestType = UT_READ_CLASS_INTERFACE;
+    req.ucr_request.bRequest = b_request;
+    USETW(req.ucr_request.wValue, wvalue);
+    USETW(req.ucr_request.wIndex, (uint16_t)iface);
+    USETW(req.ucr_request.wLength, want);
+    int rc = ioctl(fd, USB_DO_REQUEST, &req);
+    if (got) {
+        int n = req.ucr_actlen ? (int)req.ucr_actlen : (int)want;
+        if (n > (int)want) n = (int)want;
+        *got = rc == 0 ? n : 0;
+    }
+    return rc;
 }
 static int sys_ioctl(int fd, unsigned long req, void *arg) { return ioctl(fd, req, arg); }
 
@@ -1944,6 +4308,12 @@ static int fetch_report_map(int fd, const KbmHidCandidate *cand, KbmHidReportMap
     uint16_t got = req.ucr_actlen ? req.ucr_actlen : want;
     if (got > want) got = want;
     int rc = kbm_hid_parse_report_descriptor(raw, got, map);
+    /* v50: record against old/new caps; declared length over the
+     * buffer is an honest over-cap refusal, never a silent cut. */
+    v50_record(cand->report_desc_len,
+               rc == KBM_HID_OK ? map->field_count : 0,
+               rc == KBM_HID_OK ? map->max_input_bytes : 0,
+               rc == KBM_HID_OK && cand->report_desc_len <= sizeof(raw));
     pthread_mutex_unlock(&raw_lock);
     return rc;
 }
@@ -1952,11 +4322,12 @@ static int fetch_report_map(int fd, const KbmHidCandidate *cand, KbmHidReportMap
 /* kb_protocol/mouse_protocol: the protocols chosen at take time (v22 mouse
  * may be Report); -1 = unknown, fall back to the report-only flag. */
 static int reclaim_ifaces_inv(int fd, const HidBootLayout *l, const KbmHidInventory *inv, const char *path,
-                              int kb_protocol, int mouse_protocol) {
+                              int kb_protocol, int mouse_protocol,
+                              int consumer_iface) {
     int n = 0;
     int seen[16]; int nseen = 0;
-    for (int pass = 0; pass < 2; ++pass) {
-        int count = pass == 0 ? 2 : (inv ? inv->candidate_count : 0);
+    for (int pass = 0; pass < 3; ++pass) {
+        int count = pass == 0 ? 2 : pass == 1 ? (inv ? inv->candidate_count : 0) : 1;
         for (int k = 0; k < count; ++k) {
             int iface, protocol = 0;
             const char *what = "hid";
@@ -1969,6 +4340,10 @@ static int reclaim_ifaces_inv(int fd, const HidBootLayout *l, const KbmHidInvent
                 }
                 int chosen = k == 0 ? kb_protocol : mouse_protocol;
                 if (chosen == 0 || chosen == 1) protocol = chosen;
+            } else if (pass == 2) {
+                iface = consumer_iface; /* v42 media interface, report proto */
+                protocol = 1;
+                what = "consumer";
             } else {
                 const KbmHidCandidate *c = &inv->candidates[k];
                 if (c->flags & KBM_HID_CAND_IGNORED) continue;
@@ -2027,11 +4402,63 @@ typedef struct {
     unsigned proto_undecodable;  /* consecutive mouse decode failures */
     int proto_fallback_done;
     int mouse_owner_buttons;
+    int consumer_iface;      /* v42 media interface taken, -1 none */
+    int kb_iface;            /* v43 keyboard iface for LED SET_REPORT */
+    int led_map_valid;       /* v43 descriptor LED fields proven */
+    KbmHidReportMap led_map; /* v43 kb report map (LED output part) */
+    KbmV46EpHealth ep_health[KBM_MAX_EP]; /* v46 per-endpoint health */
+    uint32_t ep_prev_ok[KBM_MAX_EP], ep_prev_stall[KBM_MAX_EP];
+    uint32_t ep_prev_other[KBM_MAX_EP], ep_prev_start_ok[KBM_MAX_EP];
+    uint32_t ep_prev_start_err[KBM_MAX_EP];
+    uint64_t next_health_check_ns; /* v46 decision throttle */
+    KbmV47State v47;               /* v47 measured polling + drain */
+    int v47_poll_ms;               /* v47 timeout for the next poll */
+    int v47_adaptive_logged;
+    int mouse_ep_idx;              /* v47 mouse endpoint, -1 none */
+    int mouse_nominal_hz;          /* v47 descriptor nominal, 0 unknown */
+    int mouse_usb_speed;           /* v47 v30 speed, 0 unknown */
+    uint64_t v47_prev_total;       /* mouse total_reports at last window */
+    uint64_t v47_prev_ns;
+    uint64_t next_v47_check_ns;
+    uint32_t v47_poll_ready_total, v47_poll_idle_total;
+    uint32_t v47_poll_late_total, v47_poll_err_total;
+    uint32_t v47_prev_ready, v47_prev_idle, v47_prev_late, v47_prev_err;
+    uint32_t v47_max_batch_sub;    /* largest service batch, sub-window */
+    KbmV44Resync kb_resync;    /* v44 GET_REPORT resync, keyboard */
+    KbmV44Resync mouse_resync; /* v44 GET_REPORT resync, mouse */
+    uint64_t next_resync_check_ns; /* v44 decision throttle */
     KbmHidMouseState mouse_state[KBM_MAX_EP]; /* axis carry per endpoint */
+    KbmV49State v49[KBM_MAX_EP];   /* v49 absolute pointer per endpoint */
+    int v49_logged;                /* v49 absolute mouse announced once */
 } KbmSinkCtx;
 #define KBM_KIND_BOTH 3
 
 typedef struct { uint8_t buttons; int32_t dx, dy, wheel, hwheel; } KbmMouseI32;
+/* v49: absolute pointer (trackball/trackpad/tablet) -> relative
+ * delta. Returns 1 when this report carried an absolute X/Y pair
+ * (mi dx/dy replaced with the converted delta, possibly zero after
+ * a rebase); 0 when relative axes own the report or there is no
+ * absolute pair. Buttons/wheel already decoded stay untouched. */
+static int v49_apply_absolute(KbmSinkCtx *c, int ep_idx,
+                              const KbmHidReportMap *map,
+                              const uint8_t *buf, uint32_t len,
+                              uint64_t t_ns, KbmMouseI32 *mi) {
+    if (ep_idx < 0 || ep_idx >= KBM_MAX_EP) return 0;
+    int32_t adx = 0, ady = 0;
+    if (!kbm_v49_decode(&c->v49[ep_idx], map, buf, len, t_ns,
+                        &adx, &ady))
+        return 0;
+    mi->dx = adx;
+    mi->dy = ady;
+    v49_publish(&c->v49[ep_idx]);
+    if (!c->v49_logged) {
+        c->v49_logged = 1;
+        KLOG("worker %d: v49 absolute pointer mouse (range %d x %d, "
+             "position->delta, rebase on lift/jump)\n",
+             c->owner, c->v49[ep_idx].range_x, c->v49[ep_idx].range_y);
+    }
+    return 1;
+}
 static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns,
                            const KbmReportMeta *meta, const KbmMouseI32 *mouse_override);
 static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns, const KbmReportMeta *meta) {
@@ -2045,8 +4472,81 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     uint8_t synth[4] = {0, 0, 0, 0};
     KbmMouseI32 mi = {0, 0, 0, 0, 0};
     int mouse_i32_valid = 0;
+    /* v41 NKRO full set; boot view in decoded[] feeds guided/hotkeys. */
+    KbmHidKeyboardState kb_full;
+    int kb_full_valid = 0;
+    memset(&kb_full, 0, sizeof(kb_full));
     if (mouse_override) { mi = *mouse_override; mouse_i32_valid = 1; }
     int ep_idx = meta ? meta->idx : -1;
+    /* v42 consumer/media: extra interface (KBM_KIND_CONSUMER) or a
+     * consumer report ID riding the kb/mouse interface in report
+     * protocol. Applied before kb/mouse decode; MEDIA_* codes live
+     * outside the keyboard range, so neither side clears the other.
+     * Boot-protocol reports are never read as consumer. */
+    int consumer_decoded = 0;
+    if (!mouse_i32_valid && ep_idx >= 0 && ep_idx < KBM_MAX_EP &&
+        c->map_valid[ep_idx] && c->maps[ep_idx].has_consumer &&
+        (kind == KBM_KIND_CONSUMER || kind == KBM_KIND_BOTH ||
+         (meta && meta->protocol == 1))) {
+        KbmV42ConsumerState cs;
+        int cr = kbm_v42_decode_consumer(&c->maps[ep_idx], buf, len, &cs);
+        if (cr == 1) {
+            consumer_decoded = 1;
+            char cmoved[64] = {0};
+            int ccaptured = -1;
+            pthread_mutex_lock(&g_lock);
+            int cok = kbm_consumer_keys(&g_engine, c->owner,
+                                        cs.keys, cs.count);
+            if (cok) {
+                ++g_hid_diag.consumer_reports;
+                g_hid_diag.consumer_last_count = cs.count;
+                g_hid_diag.consumer_unknown += (uint32_t)cs.unknown;
+                if (g_engine.captured >= 0) {
+                    ccaptured = g_engine.captured;
+                    g_engine.captured = -1;
+                    if (g_rt.capture_active) {
+                        if (kbm_key_reserved((uint8_t)ccaptured)) {
+                            snprintf(g_rt.cap_result,
+                                     sizeof(g_rt.cap_result), "reserved");
+                        } else {
+                            int brc = kbm_config_bind(
+                                &g_cfg, g_rt.cap_profile, g_rt.cap_action,
+                                g_rt.cap_slot, (uint8_t)ccaptured,
+                                cmoved, sizeof(cmoved));
+                            if (brc < 0) {
+                                snprintf(g_rt.cap_result,
+                                         sizeof(g_rt.cap_result), "rejected");
+                            } else {
+                                const char *nm =
+                                    kbm_key_name((uint8_t)ccaptured);
+                                snprintf(g_rt.cap_result,
+                                         sizeof(g_rt.cap_result), "%s",
+                                         nm ? nm : "?");
+                                config_changed(NULL);
+                            }
+                        }
+                        g_rt.capture_active = 0;
+                    }
+                }
+                if (g_injection_enabled && g_pending_evt_ns == 0)
+                    g_pending_evt_ns = t_ns;
+            }
+            pthread_mutex_unlock(&g_lock);
+            if (ccaptured >= 0) {
+                const char *nm = kbm_key_name((uint8_t)ccaptured);
+                KLOG("capture -> %s%s%s\n", nm ? nm : "?",
+                     cmoved[0] ? " (moved from " : "",
+                     cmoved[0] ? cmoved : "");
+            }
+            if (kind == KBM_KIND_CONSUMER) {
+                g_last_input_ns = t_ns;
+                return cok ? 0 : -1;
+            }
+        } else if (kind == KBM_KIND_CONSUMER) {
+            return -1; /* consumer endpoint, undecodable report */
+        }
+    }
+    if (kind == KBM_KIND_CONSUMER) return -1;
     if (!mouse_i32_valid && ep_idx >= 0 && ep_idx < KBM_MAX_EP && c->map_valid[ep_idx]) {
         const KbmHidReportMap *map = &c->maps[ep_idx];
         /* v21: a Boot-protocol report is already in boot shape. Never
@@ -2067,9 +4567,18 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             if (kind == KBM_KIND_BOTH) {
                 uint8_t kb_dec[8]; int32_t hw = 0;
                 KbmMouseI32 half = {0, 0, 0, 0, 0};
-                int both = kbm_hid_decode_both_i32(map, buf, len, kb_dec,
+                int both = kbm_hid_decode_both_full_i32(map, buf, len, &kb_full,
                                                    &half.buttons, &half.dx, &half.dy,
                                                    &half.wheel, &hw); half.hwheel = hw;
+                /* v49: absolute axes on a shared interface. */
+                if (v49_apply_absolute(c, ep_idx, map, buf, len, t_ns,
+                                       &half))
+                    both |= 2;
+                if (both & 1) {
+                    kb_full_valid = 1;
+                    kbm_v41_boot_view(kb_full.modifiers, kb_full.keys,
+                                      kb_full.count, kb_full.rollover, kb_dec);
+                }
                 if (both & 2) {
                     KbmReportMeta m2 = *meta; m2.idx = -1; m2.protocol = 0;
                     uint8_t dummy[4] = {half.buttons, 0, 0, 0};
@@ -2084,12 +4593,23 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                     r = both < 0 ? both : 0;
                 }
             } else if (kind == KBM_KIND_KEYBOARD) {
-                r = kbm_hid_decode_keyboard(map, buf, len, decoded);
-                if (r == 1) { buf = decoded; len = 8; }
+                r = kbm_hid_decode_keyboard_full(map, buf, len, &kb_full);
+                if (r == 1) {
+                    kb_full_valid = 1;
+                    kbm_v41_boot_view(kb_full.modifiers, kb_full.keys,
+                                      kb_full.count, kb_full.rollover, decoded);
+                    buf = decoded; len = 8;
+                }
             } else if (kind == KBM_KIND_MOUSE) {
                 int32_t hw = 0;
                 r = kbm_hid_decode_mouse_i32(map, buf, len, &mi.buttons, &mi.dx,
                                              &mi.dy, &mi.wheel, &hw); mi.hwheel = hw;
+                /* v49: absolute pointer axes (skipped by the relative
+                 * decoder) become a delta; an absolute-only report
+                 * with no buttons/wheel decodes here too. */
+                if (v49_apply_absolute(c, ep_idx, map, buf, len, t_ns,
+                                       &mi))
+                    r = 1;
                 if (r == 1) mouse_i32_valid = 1;
             }
             if (r == 1 && kind != KBM_KIND_KEYBOARD && meta->protocol == 1) {
@@ -2116,6 +4636,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                                  "no_decodable_reports");
                     }
                 }
+                if (consumer_decoded) return 0; /* v42 media-only report */
                 pthread_mutex_lock(&g_lock);
                 if (test_hot_path_locked(t_ns))
                     kbm_test_rejected(&g_test, kind == KBM_KIND_MOUSE ? KBM_KIND_MOUSE : KBM_KIND_KEYBOARD, t_ns);
@@ -2175,6 +4696,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         buf = synth; len = 4;
     }
     char moved[64] = {0};
+    int led_changed = 0;              /* v43 lock toggle this report */
+    KbmV43LockState led_snapshot;     /* state to push after unlock */
+    memset(&led_snapshot, 0, sizeof(led_snapshot));
     uint8_t guided_suppressed[8];
     const uint8_t *engine_buf = buf;
     int guided_enter_pending = 0;
@@ -2186,6 +4710,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         !kbm_test_key_down(&g_test, 0x28)) {
         int enter_present = 0;
         for (int j = 2; j < 8; ++j) if (buf[j] == 0x28) enter_present = 1;
+        if (kb_full_valid)
+            for (int j = 0; j < kb_full.count; ++j)
+                if (kb_full.keys[j] == 0x28) enter_present = 1;
         if (enter_present) {
             /* v22: no full snapshot/evaluate for one Enter edge; sync the
              * runtime gates and read g_test directly (lock held). */
@@ -2197,6 +4724,8 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                 for (int j = 2; j < 8; ++j)
                     if (guided_suppressed[j] == 0x28) guided_suppressed[j] = 0;
                 engine_buf = guided_suppressed;
+                if (kb_full_valid)
+                    kb_full.count = kbm_v41_remove_key(kb_full.keys, kb_full.count, 0x28);
             }
         }
     }
@@ -2211,6 +4740,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         !((buf[0] & 0x11) && (buf[0] & 0x44))) {
         int m_down = 0;
         for (int j = 2; j < 8; ++j) if (buf[j] == 0x10) m_down = 1; /* M */
+        if (kb_full_valid)
+            for (int j = 0; j < kb_full.count; ++j)
+                if (kb_full.keys[j] == 0x10) m_down = 1;
         if (m_down && !c->touchpad_was &&
             kbm_luna_triple_tap_edge(&c->touchpad_tap, t_ns)) {
             triple_touchpad_menu = 1;
@@ -2218,11 +4750,16 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             for (int j = 2; j < 8; ++j)
                 if (guided_suppressed[j] == 0x10) guided_suppressed[j] = 0;
             engine_buf = guided_suppressed;
+            if (kb_full_valid)
+                kb_full.count = kbm_v41_remove_key(kb_full.keys, kb_full.count, 0x10);
         }
         c->touchpad_was = m_down;
     } else if (kind == KBM_KIND_KEYBOARD && len >= 8) {
         int m_down = 0;
         for (int j = 2; j < 8; ++j) if (buf[j] == 0x10) m_down = 1;
+        if (kb_full_valid)
+            for (int j = 0; j < kb_full.count; ++j)
+                if (kb_full.keys[j] == 0x10) m_down = 1;
         c->touchpad_was = m_down;
         if (!m_down && g_cfg.menu_hotkey != KBM_MENU_HOTKEY_TRIPLE_TOUCHPAD &&
             g_cfg.menu_hotkey != KBM_MENU_HOTKEY_ALL)
@@ -2236,6 +4773,13 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             if (buf[j] == 0x10 || buf[j] == KBM_KEY_UP || buf[j] == KBM_KEY_DOWN ||
                 buf[j] == KBM_KEY_LEFT || buf[j] == KBM_KEY_RIGHT ||
                 buf[j] == 0x4b || buf[j] == 0x4e) hot = 1;
+        if (kb_full_valid)
+            for (int j = 0; j < kb_full.count; ++j) {
+                uint8_t k = kb_full.keys[j];
+                if (k == 0x10 || k == KBM_KEY_UP || k == KBM_KEY_DOWN ||
+                    k == KBM_KEY_LEFT || k == KBM_KEY_RIGHT ||
+                    k == 0x4b || k == 0x4e) hot = 1;
+            }
         if (hot) {
             memcpy(guided_suppressed, buf, sizeof(guided_suppressed));
             guided_suppressed[0] &= (uint8_t)~0x55; /* only Ctrl/Alt bits; Shift etc. stay */
@@ -2245,6 +4789,13 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                     guided_suppressed[j] == KBM_KEY_RIGHT || guided_suppressed[j] == 0x4b ||
                     guided_suppressed[j] == 0x4e) guided_suppressed[j] = 0;
             engine_buf = guided_suppressed;
+            if (kb_full_valid) {
+                static const uint8_t hot_keys[] = {0x10, KBM_KEY_UP, KBM_KEY_DOWN,
+                                                   KBM_KEY_LEFT, KBM_KEY_RIGHT, 0x4b, 0x4e};
+                for (size_t j = 0; j < sizeof(hot_keys); ++j)
+                    kb_full.count = kbm_v41_remove_key(kb_full.keys, kb_full.count, hot_keys[j]);
+                kb_full.modifiers &= (uint8_t)~0x55;
+            }
         }
     }
     int layer_before = g_engine.layer;
@@ -2254,10 +4805,40 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     cam_ensure_init_locked();
     int cam_raw_owner = kind != KBM_KIND_KEYBOARD &&
                         kbm_v26_owner_raw(g_cam_hyst.state);
-    ok = kind == KBM_KIND_KEYBOARD ? kbm_keyboard(&g_engine, c->owner, engine_buf, len)
-                                   : kbm_mouse_i32_ex(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns, cam_raw_owner);
+    if (kind == KBM_KIND_KEYBOARD && kb_full_valid) {
+        /* v41: engine gets every decoded key, not the 6-slot boot view. */
+        ok = kbm_keyboard_keys(&g_engine, c->owner, kb_full.modifiers,
+                               kb_full.keys, kb_full.count, kb_full.rollover);
+        g_hid_diag.kb_last_count = kb_full.total;
+        if (kb_full.total > g_hid_diag.kb_keys_max)
+            g_hid_diag.kb_keys_max = kb_full.total;
+        if (kb_full.total > 6) ++g_hid_diag.kb_over6_reports;
+        if (kb_full.truncated) ++g_hid_diag.kb_truncated_reports;
+    } else {
+        ok = kind == KBM_KIND_KEYBOARD ? kbm_keyboard(&g_engine, c->owner, engine_buf, len)
+                                       : kbm_mouse_i32_ex(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns, cam_raw_owner);
+    }
     if (kind != KBM_KIND_KEYBOARD && mi.hwheel)
         kbm_mouse_hwheel(&g_engine, c->owner, mi.hwheel, t_ns); /* v30 AC Pan */
+    /* v43 LED lock sync: edge-triggered toggle from the real key
+     * set (NKRO full when decoded, boot slots otherwise). The
+     * SET_REPORT itself runs after g_lock is released. */
+    if (kind == KBM_KIND_KEYBOARD && ok) {
+        unsigned down = kb_full_valid
+            ? kbm_v43_down_mask(kb_full.keys, kb_full.count)
+            : kbm_v43_down_mask(engine_buf + 2, len >= 8 ? 6 : 0);
+        if (!g_led_state_init) {
+            kbm_v43_lock_init(&g_led_state);
+            g_led_state_init = 1;
+        }
+        if (kbm_v43_lock_feed(&g_led_state, down)) {
+            led_changed = 1;
+            led_snapshot = g_led_state;
+            g_hid_diag.led_caps = g_led_state.caps;
+            g_hid_diag.led_num = g_led_state.num;
+            g_hid_diag.led_scroll = g_led_state.scroll;
+        }
+    }
     if (g_engine.layer != layer_before) {
         g_rt.layer = g_engine.layer;
         if (g_engine.layer_reason && !strcmp(g_engine.layer_reason, "manual_end"))
@@ -2279,9 +4860,9 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         if (g_rt.title[0]) g_ps_edge_pending = 1; /* watcher reconciles with focus/gameplay */
     }
     /* v22: ADS sensitivity follows the RMB edge immediately, not at the
-     * next injector tick. Only the physical right mouse button counts;
-     * the T key (or any L2 action) never turns ADS on. */
-    g_raw_ads_active = kbm_is_down(&g_engine, KBM_KEY_MOUSE2) &&
+     * next injector tick. Only RMB counts (v87: or its toggle-aim
+     * latch on foot); the T key (or any L2 action) never turns ADS on. */
+    g_raw_ads_active = kbm_aim_is_down(&g_engine) &&
                        g_engine.layer == KBM_LAYER_FOOT && !g_engine.menu_mode &&
                        !g_overlay && !g_engine.pointer_mode;
     if (ok && kind != KBM_KIND_KEYBOARD) {
@@ -2304,7 +4885,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             g_cam_last_move_ns = t_ns;
             g_cam_moved_since_frame = 1;
             if (cam_raw_owner)
-                kbm_v26_accum_add(&g_cam_accum, t_ns / 1000000ull,
+                kbm_v26_accum_add_ex(&g_cam_accum, t_ns,
                                   (int64_t)mi.dx * 1000, (int64_t)mi.dy * 1000);
         }
     }
@@ -2316,16 +4897,27 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             if (kbm_key_reserved((uint8_t)captured)) {
                 snprintf(g_rt.cap_result, sizeof(g_rt.cap_result), "reserved");
             } else {
-                kbm_config_bind(&g_cfg, g_rt.cap_profile, g_rt.cap_action, g_rt.cap_slot,
-                                (uint8_t)captured, moved, sizeof(moved));
-                const char *nm = kbm_key_name((uint8_t)captured);
-                snprintf(g_rt.cap_result, sizeof(g_rt.cap_result), "%s", nm ? nm : "?");
-                config_changed(NULL);
+                int brc = kbm_config_bind(&g_cfg, g_rt.cap_profile, g_rt.cap_action,
+                                          g_rt.cap_slot, (uint8_t)captured,
+                                          moved, sizeof(moved));
+                if (brc < 0) {
+                    snprintf(g_rt.cap_result, sizeof(g_rt.cap_result), "rejected");
+                } else {
+                    const char *nm = kbm_key_name((uint8_t)captured);
+                    snprintf(g_rt.cap_result, sizeof(g_rt.cap_result), "%s", nm ? nm : "?");
+                    config_changed(NULL);
+                }
             }
             g_rt.capture_active = 0;
         }
     }
     if (ok) {
+        /* v44: a real report proves the stream is alive; clear the
+         * resync fail streak/escalation for that stream. A report
+         * applied from GET_REPORT also lands here; the caller then
+         * records the attempt, which re-arms the rate limit. */
+        if (kind == KBM_KIND_KEYBOARD) kbm_v44_note_real_report(&c->kb_resync);
+        else kbm_v44_note_real_report(&c->mouse_resync);
         /* v22 hot path: the guided-test state machine (sync + evaluate per
          * report) only runs while /test is being watched or the guided
          * launch flow needs it. Otherwise light counters only: the USB
@@ -2353,7 +4945,174 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         }
         if (kind != KBM_KIND_KEYBOARD) {
             kbm_luna_mouse_calib_feed(&g_mouse_calib, mi.dx, mi.dy, t_ns);
+            {   /* v69: raw counts for measured-DPI session;
+                 * brief own lock, only while armed/measuring */
+                pthread_mutex_lock(&g_v69_lock);
+                if (g_v69_state_init &&
+                    (g_v69_state.phase == KBM_V69_ARMED ||
+                     g_v69_state.phase == KBM_V69_MEASURING))
+                    kbm_v69_feed(&g_v69_state, mi.dx, mi.dy, t_ns);
+                pthread_mutex_unlock(&g_v69_lock);
+            }
+            {   /* v70: same raw counts for the accel session */
+                pthread_mutex_lock(&g_v70_lock);
+                if (g_v70_state_init &&
+                    (g_v70_state.phase == KBM_V70_ARMED_SLOW ||
+                     g_v70_state.phase == KBM_V70_MEASURING_SLOW ||
+                     g_v70_state.phase == KBM_V70_ARMED_FAST ||
+                     g_v70_state.phase == KBM_V70_MEASURING_FAST))
+                    kbm_v70_feed(&g_v70_state, mi.dx, mi.dy, t_ns);
+                pthread_mutex_unlock(&g_v70_lock);
+            }
+            {   /* v74: same raw counts for the jitter session */
+                pthread_mutex_lock(&g_v74_lock);
+                if (g_v74_state_init &&
+                    (g_v74_state.phase == KBM_V74_SETTLING ||
+                     g_v74_state.phase == KBM_V74_MEASURING)) {
+                    kbm_v74_feed(&g_v74_state, mi.dx, mi.dy, t_ns);
+                    if (g_v74_state.phase == KBM_V74_DONE ||
+                        g_v74_state.phase == KBM_V74_REFUSED)
+                        KLOG("v74 jitter feed verdict=%s total=%lld net=%lld cps_x10=%d duration=%ums\n",
+                             g_v74_state.verdict,
+                             (long long)g_v74_state.path,
+                             (long long)(g_v74_state.sum_dx < 0
+                                 ? -g_v74_state.sum_dx
+                                 : g_v74_state.sum_dx) +
+                             (long long)(g_v74_state.sum_dy < 0
+                                 ? -g_v74_state.sum_dy
+                                 : g_v74_state.sum_dy),
+                             g_v74_state.counts_per_sec_x10,
+                             g_v74_state.duration_ms);
+                }
+                pthread_mutex_unlock(&g_v74_lock);
+            }
+            {   /* v75: raw button byte for the click session */
+                pthread_mutex_lock(&g_v75_lock);
+                if (g_v75_state_init &&
+                    g_v75_state.phase >= KBM_V75_GRACE &&
+                    g_v75_state.phase <= KBM_V75_SETTLE) {
+                    KbmV75Phase before75 = g_v75_state.phase;
+                    kbm_v75_feed(&g_v75_state, mi.buttons, t_ns);
+                    if (before75 != g_v75_state.phase &&
+                        (g_v75_state.phase == KBM_V75_DONE ||
+                         g_v75_state.phase == KBM_V75_REFUSED))
+                        KLOG("v75 click feed verdict=%s clicks=%d/%d bounce=%d dropouts=%d duration=%ums\n",
+                             g_v75_state.verdict, g_v75_state.clicks,
+                             KBM_V75_CLICKS_TARGET,
+                             g_v75_state.bounce_events,
+                             g_v75_state.dropouts,
+                             g_v75_state.duration_ms);
+                }
+                pthread_mutex_unlock(&g_v75_lock);
+            }
+            {   /* v76: raw wheel delta + buttons for the scroll session */
+                pthread_mutex_lock(&g_v76_lock);
+                if (g_v76_state_init &&
+                    g_v76_state.phase >= KBM_V76_GRACE &&
+                    g_v76_state.phase <= KBM_V76_SETTLE) {
+                    KbmV76Phase before76 = g_v76_state.phase;
+                    kbm_v76_feed(&g_v76_state, mi.wheel, mi.buttons, t_ns);
+                    if (before76 != g_v76_state.phase &&
+                        (g_v76_state.phase == KBM_V76_DONE ||
+                         g_v76_state.phase == KBM_V76_REFUSED))
+                        KLOG("v76 scroll feed verdict=%s steps=%d+%d/%d reverse=%d burst=%d multi=%d duration=%ums\n",
+                             g_v76_state.verdict, g_v76_state.steps_leg1,
+                             g_v76_state.steps_leg2,
+                             KBM_V76_STEPS_TARGET,
+                             g_v76_state.reverse_events,
+                             g_v76_state.burst_events,
+                             g_v76_state.multi_reports,
+                             g_v76_state.duration_ms);
+                }
+                pthread_mutex_unlock(&g_v76_lock);
+            }
+            {   /* v77: raw button byte for the aim session */
+                pthread_mutex_lock(&g_v77_lock);
+                if (g_v77_state_init &&
+                    g_v77_state.phase >= KBM_V77_GRACE &&
+                    g_v77_state.phase <= KBM_V77_SETTLE) {
+                    KbmV77Phase before77 = g_v77_state.phase;
+                    kbm_v77_feed(&g_v77_state, mi.buttons, t_ns);
+                    if (before77 != g_v77_state.phase &&
+                        (g_v77_state.phase == KBM_V77_DONE ||
+                         g_v77_state.phase == KBM_V77_REFUSED))
+                        KLOG("v77 aim feed verdict=%s clicks=%d/%d bounce=%d dropouts=%d duration=%ums\n",
+                             g_v77_state.verdict, g_v77_state.clicks,
+                             KBM_V77_CLICKS_TARGET,
+                             g_v77_state.bounce_events,
+                             g_v77_state.dropouts,
+                             g_v77_state.duration_ms);
+                }
+                pthread_mutex_unlock(&g_v77_lock);
+            }
+            {   /* v78: raw deltas for the flick session */
+                pthread_mutex_lock(&g_v78_lock);
+                if (g_v78_state_init &&
+                    g_v78_state.phase >= KBM_V78_GRACE &&
+                    g_v78_state.phase <= KBM_V78_COLLECTING) {
+                    KbmV78Phase before78 = g_v78_state.phase;
+                    kbm_v78_feed(&g_v78_state, mi.dx, mi.dy, t_ns);
+                    if (before78 != g_v78_state.phase &&
+                        (g_v78_state.phase == KBM_V78_DONE ||
+                         g_v78_state.phase == KBM_V78_REFUSED))
+                        KLOG("v78 flick feed verdict=%s flicks=%d/%d clip=%d/%d reversals=%d duration=%ums\n",
+                             g_v78_state.verdict, g_v78_state.flicks,
+                             KBM_V78_FLICKS_TARGET,
+                             g_v78_state.clip_reports,
+                             g_v78_state.clip_flicks,
+                             g_v78_state.reversal_events,
+                             g_v78_state.duration_ms);
+                }
+                pthread_mutex_unlock(&g_v78_lock);
+            }
             mouse_calib_poll_locked(t_ns);
+        } else {
+            /* v79: real key set reduced to W/other for the
+             * keyboard session; brief own lock, only while
+             * active. Nothing is suppressed: W on the /test
+             * screen stays ordinary input. */
+            int w_down = 0, other_down = 0;
+            if (kb_full_valid) {
+                other_down = kb_full.modifiers != 0;
+                for (int j = 0; j < kb_full.count; ++j) {
+                    if (kb_full.keys[j] == 0x1A) w_down = 1; /* W */
+                    else if (kb_full.keys[j]) other_down = 1;
+                }
+                /* Guided/hotkey suppression may have removed a
+                 * key (Enter/M/chord) from kb_full above; the
+                 * original boot view in buf still shows it, so
+                 * OR it in: another key must refuse by name,
+                 * never slip through suppressed. */
+                if (len >= 8) {
+                    if (buf[0]) other_down = 1;
+                    for (int j = 2; j < 8; ++j)
+                        if (buf[j] && buf[j] != 0x1A) other_down = 1;
+                }
+            } else {
+                other_down = len >= 1 && buf[0] != 0;
+                if (len >= 8)
+                    for (int j = 2; j < 8; ++j) {
+                        if (engine_buf[j] == 0x1A) w_down = 1;
+                        else if (engine_buf[j]) other_down = 1;
+                    }
+            }
+            pthread_mutex_lock(&g_v79_lock);
+            if (g_v79_state_init &&
+                g_v79_state.phase >= KBM_V79_GRACE &&
+                g_v79_state.phase <= KBM_V79_SETTLE) {
+                KbmV79Phase before79 = g_v79_state.phase;
+                kbm_v79_feed(&g_v79_state, w_down, other_down, t_ns);
+                if (before79 != g_v79_state.phase &&
+                    (g_v79_state.phase == KBM_V79_DONE ||
+                     g_v79_state.phase == KBM_V79_REFUSED))
+                    KLOG("v79 key feed verdict=%s taps=%d/%d chatter=%d dropouts=%d duration=%ums\n",
+                         g_v79_state.verdict, g_v79_state.taps,
+                         KBM_V79_TAPS_TARGET,
+                         g_v79_state.chatter_events,
+                         g_v79_state.dropouts,
+                         g_v79_state.duration_ms);
+            }
+            pthread_mutex_unlock(&g_v79_lock);
         }
         /* Plug-and-play: once the guided keyboard+mouse tests are green,
          * request the virtual DualSense even if an old config disabled
@@ -2371,6 +5130,15 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
         ++g_test.mouse_rejected;
     }
     pthread_mutex_unlock(&g_lock);
+    if (led_changed && c->kb_iface >= 0 && c->fd > 0) {
+        int lrc = send_led_report(c->fd, c->kb_iface, &c->led_map,
+                                  c->led_map_valid, &led_snapshot);
+        if (lrc == 0) ++g_hid_diag.led_reports_ok;
+        else ++g_hid_diag.led_reports_fail;
+        KLOG("LED sync caps=%d num=%d scroll=%d rc=%d%s\n",
+             led_snapshot.caps, led_snapshot.num, led_snapshot.scroll,
+             lrc, lrc == 0 ? "" : " (non-fatal)");
+    }
     if (guided_enter_pending) {
         char launch_msg[224];
         if (confirm_and_launch(launch_msg, sizeof(launch_msg)) != 0)
@@ -2608,6 +5376,224 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     return active ? 1 : 0;
 }
 
+/* v44 receiver resync for one stream (kind 1 keyboard, 2 mouse) on
+ * the worker thread that owns the fd. Held input + >2 s of silence
+ * on a captured stream issues GET_REPORT(Input) outside g_lock; the
+ * answer goes through the same decode/apply path as a real report
+ * (mouse motion zeroed first: the answer is button state, not fresh
+ * deltas). Empty/zeroed = released, keys/buttons = real state,
+ * stall/error = counted and non-fatal. Never invents state. */
+static void resync_stream(KbmSinkCtx *c, KbmUsbFs *u, int fd, int kind,
+                          uint64_t now) {
+    int idx = -1;
+    int owner_ep = kind == 1 ? c->kb_ep_owner : c->mouse_ep_owner;
+    if (owner_ep >= 0 && owner_ep < u->n_ep &&
+        (c->ep_kind[owner_ep] == kind || c->ep_kind[owner_ep] == KBM_KIND_BOTH))
+        idx = owner_ep;
+    for (int i = 0; idx < 0 && i < u->n_ep; ++i)
+        if (c->ep_kind[i] == kind || c->ep_kind[i] == KBM_KIND_BOTH) idx = i;
+    if (idx < 0 || fd < 0) return;
+    int held = 0, healthy = 0;
+    uint64_t last_ns = 0;
+    pthread_mutex_lock(&g_lock);
+    if (kind == 1) {
+        if (g_engine.keyboard_owner == c->owner)
+            for (int code = 0x04; code <= 0xE7 && !held; ++code)
+                held = g_engine.down[code] != 0;
+        last_ns = g_test.kb_last_ns;
+    } else {
+        if (g_engine.mouse_owner == c->owner)
+            for (int code = KBM_KEY_MOUSE1; code <= KBM_KEY_MOUSE8 && !held; ++code)
+                held = g_engine.down[code] != 0;
+        last_ns = g_test.mouse_last_ns;
+    }
+    healthy = g_rt.receiver;
+    pthread_mutex_unlock(&g_lock);
+    KbmV44Resync *st = kind == 1 ? &c->kb_resync : &c->mouse_resync;
+    const char *name = kind == 1 ? "kb" : "mouse";
+    KbmV44Action action = kbm_v44_decide(st, held, last_ns, now, healthy);
+    if (action == KBM_V44_NONE) return;
+    if (action == KBM_V44_ESCALATE) {
+        snprintf(g_hid_diag.resync_last_reason,
+                 sizeof(g_hid_diag.resync_last_reason), "%s_escalated", name);
+        KLOG("resync %s: %d GET_REPORT attempts without answer; warning user (capture continues)\n",
+             name, KBM_V44_MAX_CONSEC_FAIL);
+        NOTIFY("%s", "LUNA KBM VI: tecla/botão segurado sem sinal do USB e o receiver não responde. Se travou, confira o cabo ou aperte F8.");
+        return;
+    }
+    int iface = u->ep[idx].iface;
+    int protocol = u->ep[idx].protocol;
+    const KbmHidReportMap *map = c->map_valid[idx] ? &c->maps[idx] : NULL;
+    uint8_t report_id = (protocol == 1 && map)
+        ? kbm_v44_report_id(map, kind) : 0;
+    uint16_t want = (uint16_t)(kind == 1 ? 8 : 4);
+    if (protocol == 1 && map && map->max_input_bytes) {
+        want = map->max_input_bytes;
+        if (want > KBM_MAX_REPORT) want = KBM_MAX_REPORT;
+    }
+    uint8_t buf[KBM_MAX_REPORT];
+    memset(buf, 0, sizeof(buf));
+    int got = 0;
+    int rc = get_input_report(fd, iface, report_id, buf, want, &got);
+    KbmV44Resp resp = kbm_v44_classify(rc, buf, got, report_id != 0);
+    int applied = 0;
+    /* Boot answers must be full-size before the decode path sees
+     * them; report-protocol answers are length-checked by decode. */
+    int full_enough = protocol == 1 || got >= (kind == 1 ? 8 : 3);
+    if (resp != KBM_V44_RESP_ERROR && got > 0 && full_enough) {
+        if (kind == 2) kbm_v44_zero_mouse_motion(map, buf, (size_t)got);
+        KbmReportMeta meta = { idx, u->ep[idx].ep_addr, iface,
+                               u->ep[idx].candidate, protocol };
+        applied = on_report(c, c->ep_kind[idx], buf, (uint32_t)got,
+                            now, &meta) >= 0;
+    }
+    int ok = resp != KBM_V44_RESP_ERROR && applied;
+    kbm_v44_note_attempt(st, now, ok);
+    ++g_hid_diag.resync_attempts;
+    if (ok) ++g_hid_diag.resync_ok; else ++g_hid_diag.resync_fail;
+    snprintf(g_hid_diag.resync_last_reason,
+             sizeof(g_hid_diag.resync_last_reason), "%s_%s", name,
+             ok ? kbm_v44_resp_name(resp) : "error");
+    KLOG("resync %s: GET_REPORT iface=%d id=%u rc=%d got=%d %s%s (attempts=%u ok=%u fail=%u)\n",
+         name, iface, report_id, rc, got,
+         ok ? kbm_v44_resp_name(resp) : "error",
+         ok ? "" : " (non-fatal)",
+         g_hid_diag.resync_attempts, g_hid_diag.resync_ok,
+         g_hid_diag.resync_fail);
+}
+
+/* v46 endpoint health: feed each captured endpoint's health from the
+ * deltas of the existing window stats (st_ok/st_stalled/st_other+
+ * st_timeout/start_ok/start_err; cancelled is teardown, ignored).
+ * A threshold crossing inside the window escalates ONCE per episode
+ * (latched in kbm_v46 until success/reset) through the existing
+ * bounded request_recovery — budget/cooldown there still apply, so
+ * this can never loop a retake. Runs on the worker thread. */
+static uint32_t v46_delta(uint32_t cur, uint32_t prev) {
+    return cur >= prev ? cur - prev : cur; /* window reset by log_window */
+}
+static void health_check(KbmSinkCtx *c, KbmUsbFs *u, const char *path,
+                         uint64_t now) {
+    unsigned worst_stall = 0, worst_other = 0, worst_start = 0;
+    for (int i = 0; i < u->n_ep; ++i) {
+        KbmEp *e = &u->ep[i];
+        if (!e->open) continue;
+        KbmEpStats *s = &e->win;
+        unsigned ok = v46_delta(s->st_ok, c->ep_prev_ok[i]);
+        unsigned stall = v46_delta(s->st_stalled, c->ep_prev_stall[i]);
+        unsigned other = v46_delta(s->st_other + s->st_timeout,
+                                   c->ep_prev_other[i]);
+        unsigned sok = v46_delta(s->start_ok, c->ep_prev_start_ok[i]);
+        unsigned serr = v46_delta(s->start_err, c->ep_prev_start_err[i]);
+        c->ep_prev_ok[i] = s->st_ok;
+        c->ep_prev_stall[i] = s->st_stalled;
+        c->ep_prev_other[i] = s->st_other + s->st_timeout;
+        c->ep_prev_start_ok[i] = s->start_ok;
+        c->ep_prev_start_err[i] = s->start_err;
+        KbmV46EpHealth *h = &c->ep_health[i];
+        KbmV46Reason reason = kbm_v46_health_note_batch(
+            h, ok, stall, other, sok, serr, now);
+        if (h->consec_stall > worst_stall) worst_stall = h->consec_stall;
+        if (h->consec_other > worst_other) worst_other = h->consec_other;
+        if (h->consec_start > worst_start) worst_start = h->consec_start;
+        if (reason == KBM_V46_REASON_NONE) continue;
+        const char *rname = kbm_v46_reason_name(reason);
+        pthread_mutex_lock(&g_v46_lock);
+        ++g_v46_diag.escalations;
+        snprintf(g_v46_diag.last_reason, sizeof(g_v46_diag.last_reason),
+                 "%s_ep%02x", rname, e->ep_addr);
+        g_v46_diag.consec_stall = worst_stall;
+        g_v46_diag.consec_other = worst_other;
+        g_v46_diag.consec_start = worst_start;
+        pthread_mutex_unlock(&g_v46_lock);
+        KLOG("v46 endpoint health: %s ep=0x%02x %s streak stall=%u other=%u start=%u; escalating to bounded USB recovery (once per episode)\n",
+             path, e->ep_addr, rname, h->consec_stall, h->consec_other,
+             h->consec_start);
+        NOTIFY("LUNA KBM VI: endpoint USB com erro repetido (%s). Recuperando teclado e mouse USB; se continuar, confira o cabo ou aperte F8.",
+               rname);
+        request_recovery(reason == KBM_V46_REASON_STALL
+                             ? "v46 endpoint stall"
+                             : reason == KBM_V46_REASON_OTHER
+                                   ? "v46 endpoint other_status"
+                                   : "v46 endpoint start_fail",
+                         0);
+        return; /* retake requested: no second escalation this pass */
+    }
+    pthread_mutex_lock(&g_v46_lock);
+    g_v46_diag.consec_stall = worst_stall;
+    g_v46_diag.consec_other = worst_other;
+    g_v46_diag.consec_start = worst_start;
+    pthread_mutex_unlock(&g_v46_lock);
+}
+
+/* v47 measured polling: feed one 250 ms sub-window (mouse report
+ * delta from the monotonic total, gap percentiles peeked without
+ * clearing, poll-counter deltas, sub-window max batch) into the
+ * pure kbm_v47 state and publish it for the API/UI. Runs on the
+ * worker thread at the same 250 ms cadence as the v46 health
+ * check, so a high-rate mouse is classified within a second of
+ * moving instead of at the 5 s/60 s log window. */
+static void polling_check(KbmSinkCtx *c, KbmUsbFs *u, const char *path,
+                          uint64_t now, int sleep_mode) {
+    if (c->mouse_ep_idx < 0 || c->mouse_ep_idx >= u->n_ep) return;
+    KbmEp *e = &u->ep[c->mouse_ep_idx];
+    if (!c->v47_prev_ns) { /* first pass only arms the deltas */
+        c->v47_prev_ns = now;
+        c->v47_prev_total = e->total_reports;
+        c->v47_prev_ready = c->v47_poll_ready_total;
+        c->v47_prev_idle = c->v47_poll_idle_total;
+        c->v47_prev_late = c->v47_poll_late_total;
+        c->v47_prev_err = c->v47_poll_err_total;
+        c->v47_max_batch_sub = 0;
+        return;
+    }
+    uint32_t n, p50, p95, p99, mx;
+    kbm_samples_peek(&e->gaps, &n, &p50, &p95, &p99, &mx);
+    KbmV47Window w;
+    memset(&w, 0, sizeof(w));
+    w.reports = (uint32_t)(e->total_reports - c->v47_prev_total);
+    w.window_ms = (uint32_t)((now - c->v47_prev_ns) / 1000000ull);
+    w.gap_p50_us = p50; w.gap_p95_us = p95;
+    w.gap_p99_us = p99; w.gap_max_us = mx;
+    w.gap_samples = n;
+    w.max_batch = c->v47_max_batch_sub;
+    w.poll_ready = c->v47_poll_ready_total - c->v47_prev_ready;
+    w.poll_idle = c->v47_poll_idle_total - c->v47_prev_idle;
+    w.poll_late = c->v47_poll_late_total - c->v47_prev_late;
+    w.poll_err = c->v47_poll_err_total - c->v47_prev_err;
+    w.nominal_hz = c->mouse_nominal_hz;
+    w.usb_speed = c->mouse_usb_speed;
+    w.poll_timeout_ms = c->v47_poll_ms;
+    w.sleep_mode = sleep_mode;
+    KbmV47Verdict before = c->v47.verdict;
+    KbmV47Verdict verdict = kbm_v47_note_window(&c->v47, &w, now);
+    v47_publish(&c->v47);
+    /* Fresher than the log window: gap percentiles (incl. p99) and
+     * the sub-window report rate for /api/test_state. */
+    g_hid_diag.gap_us_p50 = p50;
+    g_hid_diag.gap_us_p95 = p95;
+    g_hid_diag.gap_us_p99 = p99;
+    g_hid_diag.gap_us_max = mx;
+    g_hid_diag.max_batch = w.max_batch;
+    g_hid_diag.polling_hz = c->v47.window_hz;
+    if (verdict != before && verdict != KBM_V47_VERDICT_IDLE &&
+        verdict != KBM_V47_VERDICT_UNKNOWN)
+        KLOG("v47 polling %s measured=%dHz window=%d gap=%d class=%d "
+             "peak=%d nominal=%d verdict=%s batch=%u late=%u/%u "
+             "timeout=%dms%s\n",
+             path, c->v47.measured_hz, c->v47.window_hz, c->v47.gap_hz,
+             c->v47.class_hz, c->v47.peak_class_hz, w.nominal_hz,
+             kbm_v47_verdict_name(verdict), w.max_batch, w.poll_late,
+             w.reports, c->v47_poll_ms, sleep_mode ? " sleep_mode" : "");
+    c->v47_prev_ns = now;
+    c->v47_prev_total = e->total_reports;
+    c->v47_prev_ready = c->v47_poll_ready_total;
+    c->v47_prev_idle = c->v47_poll_idle_total;
+    c->v47_prev_late = c->v47_poll_late_total;
+    c->v47_prev_err = c->v47_poll_err_total;
+    c->v47_max_batch_sub = 0;
+}
+
 static void log_window(KbmUsbFs *u, const char *path, uint32_t pr, uint32_t pi, uint32_t pl, uint32_t pe, uint64_t now, int secs) {
     static const char *names[3] = {"?", "kb", "mouse"};
     for (int i = 0; i < u->n_ep; ++i) {
@@ -2617,15 +5603,16 @@ static void log_window(KbmUsbFs *u, const char *path, uint32_t pr, uint32_t pi, 
         kbm_samples_take(&e->gaps, &n, &p50, &p95, &p99, &mx);
         uint64_t age_ms = e->last_report_ns ? (now - e->last_report_ns) / 1000000ull : 0;
         KLOG("RATE%ds %s ep=0x%02x rep=%u act=%u rej=%u st[ok=%u can=%u stall=%u to=%u oth=%u/%d] "
-             "start[ok=%u busy=%u err=%u/%d] gap_us p50=%u p95=%u max=%u last_ms=%llu total=%llu\n",
+             "start[ok=%u busy=%u err=%u/%d] gap_us p50=%u p95=%u p99=%u max=%u last_ms=%llu total=%llu\n",
              secs, names[e->kind < 3 ? e->kind : 0], e->ep_addr, s->reports, s->active, s->rejected,
              s->st_ok, s->st_cancelled, s->st_stalled, s->st_timeout, s->st_other, s->last_other_status,
              s->start_ok, s->start_ebusy, s->start_err, s->last_start_errno,
-             p50, p95, mx, (unsigned long long)age_ms, (unsigned long long)e->total_reports);
+             p50, p95, p99, mx, (unsigned long long)age_ms, (unsigned long long)e->total_reports);
         if (e->kind == KBM_KIND_MOUSE || e->kind == 3) {
             /* v22 diagnostics for /api/test_state (last window values). */
             g_hid_diag.gap_us_p50 = p50;
             g_hid_diag.gap_us_p95 = p95;
+            g_hid_diag.gap_us_p99 = p99;
             g_hid_diag.gap_us_max = mx;
             g_hid_diag.max_batch = u->max_batch;
             g_hid_diag.polling_hz = secs > 0 ? (int)(s->reports / (uint32_t)secs) : 0;
@@ -2641,6 +5628,23 @@ static void log_window(KbmUsbFs *u, const char *path, uint32_t pr, uint32_t pi, 
          secs, path, u->completions, u->bad_index, u->complete_err, u->last_complete_errno,
          u->max_batch, pr, pi, pl, pe);
     u->completions = u->bad_index = u->complete_err = u->max_batch = 0;
+    /* v47: one polling summary per log window (measured class,
+     * bottleneck verdict, drain timeout in force). */
+    for (int i = 0; i < u->n_ep; ++i) {
+        if (u->ep[i].kind != KBM_KIND_MOUSE && u->ep[i].kind != 3)
+            continue;
+        KbmV47Diag d47;
+        v47_diag_snapshot(&d47, now);
+        KLOG("v47 polling%ds %s measured=%dHz class=%d peak=%d "
+             "nominal=%d verdict=%s timeout=%dms hs=%d batch=%u "
+             "late=%u evidence_age_ms=%d transitions=%u backlog=%u\n",
+             secs, path, d47.measured_hz, d47.class_hz,
+             d47.peak_class_hz, d47.nominal_hz, d47.verdict,
+             d47.poll_timeout_ms, d47.hs_proven, d47.max_batch,
+             d47.poll_late, d47.evidence_age_ms,
+             d47.drain_transitions, d47.backlog_drains);
+        break;
+    }
 }
 
 /* ---------------------------------------------------------------- device worker */
@@ -2658,6 +5662,11 @@ static void *device_thread(void *arg) {
     memset(&ctx, 0, sizeof(ctx));
     ctx.owner = w->idx;
     ctx.kb_ep_owner = ctx.mouse_ep_owner = -1;
+    ctx.consumer_iface = -1; /* v42 */
+    ctx.kb_iface = -1;       /* v43 LED target */
+    kbm_v47_init(&ctx.v47);  /* v47 measured polling + adaptive drain */
+    ctx.v47_poll_ms = KBM_POLL_MS;
+    ctx.mouse_ep_idx = -1;
     ctx.has_mouse = l->mouse_ep >= 0;
     kbm_mouse_fmt_init(&ctx.mfmt, w->vid, w->pid);
     if (ctx.mfmt.known) KLOG("worker %d: mouse sends 16-bit X/Y despite boot protocol (%04x:%04x)\n", w->idx, w->vid, w->pid);
@@ -2788,6 +5797,74 @@ static void *device_thread(void *arg) {
              pass == 0 ? "kb" : "mouse", iface, protocol,
              protocol == 1 ? "report" : "boot");
     }
+    /* v42 HID amplo: SET_IDLE(0) on every captured interface, then
+     * look for ONE extra consumer/media interface (gamer keyboards
+     * put volume/play/next there; until v41 it stayed with the PS5
+     * driver and media keys never reached the engine). Descriptor
+     * must prove consumer-only; vendor/macro/NKRO-secondary
+     * interfaces are never stolen. All failures are non-fatal:
+     * kb/mouse capture is the product, media is a bonus. */
+    int consumer_cand = -1, set_idle_ok = 0, set_idle_fail = 0;
+    KbmHidReportMap consumer_map;
+    memset(&consumer_map, 0, sizeof(consumer_map));
+    {
+        int idle_ifaces[3] = {l->keyboard_iface, l->mouse_iface, -1};
+        for (int i = 0; i < 2; ++i) {
+            int iface = idle_ifaces[i];
+            if (iface < 0) continue;
+            if (i == 1 && iface == idle_ifaces[0]) continue;
+            int irc = set_hid_idle_zero(fd, iface);
+            if (irc == 0) ++set_idle_ok; else ++set_idle_fail;
+            KLOG("SET_IDLE(0) iface=%d rc=%d%s\n", iface, irc,
+                 irc == 0 ? "" : " (non-fatal)");
+        }
+    }
+    /* v43 LED target: the keyboard interface + its descriptor LED
+     * fields when proven. Boot keyboards fall back to the standard
+     * boot LED byte in send_led_report. */
+    ctx.kb_iface = (w->inventory_valid && w->inventory.best_keyboard >= 0)
+        ? w->inventory.candidates[w->inventory.best_keyboard].interface_number
+        : l->keyboard_iface;
+    if (pre_map_ok[0]) {
+        ctx.led_map = pre_maps[0];
+        ctx.led_map_valid = 1;
+    }
+    if (w->inventory_valid) {
+        for (int i = 0; i < w->inventory.candidate_count; ++i) {
+            if (!kbm_v42_candidate_maybe_consumer(&w->inventory, i))
+                continue;
+            const KbmHidCandidate *cand = &w->inventory.candidates[i];
+            KbmHidReportMap map;
+            memset(&map, 0, sizeof(map));
+            if (fetch_report_map(fd, cand, &map) != KBM_HID_OK) continue;
+            if (!kbm_v42_map_consumer_only(&map)) {
+                KLOG("HID extra iface=%u not consumer-only (kb=%u mouse=%u consumer=%u); left alone\n",
+                     cand->interface_number, map.has_keyboard,
+                     map.has_mouse, map.has_consumer);
+                continue;
+            }
+            int iface = cand->interface_number;
+            int q = iface;
+            int drc = ioctl(fd, USB_IFACE_DRIVER_DETACH, &q);
+            if (cand->alt_setting > 0) {
+                struct usb_alt_interface alt = {(uint8_t)iface,
+                                                cand->alt_setting};
+                int arc = ioctl(fd, USB_SET_ALTINTERFACE, &alt);
+                KLOG("consumer set alt iface=%d alt=%u rc=%d\n",
+                     iface, cand->alt_setting, arc);
+            }
+            int prc = ensure_hid_protocol(fd, iface, 1, "consumer");
+            int irc = set_hid_idle_zero(fd, iface);
+            if (irc == 0) ++set_idle_ok; else ++set_idle_fail;
+            consumer_cand = i;
+            consumer_map = map;
+            ctx.consumer_iface = iface;
+            KLOG("consumer/media iface=%d captured detach rc=%d protocol rc=%d SET_IDLE rc=%d fields=%u max_bytes=%u\n",
+                 iface, drc, prc, irc, map.field_count,
+                 map.max_input_bytes);
+            break; /* one consumer interface per device */
+        }
+    }
     {
         int a = l->keyboard_iface, b = l->mouse_iface;
         int kd = a >= 0 && ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &a) == 0;
@@ -2801,7 +5878,7 @@ static void *device_thread(void *arg) {
          * (seen on FW 5.02 when taking a device back): take it back at once */
         for (int k = 0; (kd || md) && k < 10; ++k) {
             sleep_ns(100000000ull);
-            reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol);
+            reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol, ctx.consumer_iface);
             a = l->keyboard_iface; b = l->mouse_iface;
             kd = a >= 0 && ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &a) == 0;
             md = b >= 0 && ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &b) == 0;
@@ -2867,13 +5944,61 @@ static void *device_thread(void *arg) {
             if (l->keyboard_ep >= 0 && kbm_usbfs_open_ep(u, idx++, (uint8_t)l->keyboard_ep, KBM_KIND_KEYBOARD) != 0) { KLOG("FS_OPEN kb errno=%d\n", errno); goto done; }
             if (l->mouse_ep >= 0 && kbm_usbfs_open_ep(u, idx++, (uint8_t)l->mouse_ep, KBM_KIND_MOUSE) != 0) { KLOG("FS_OPEN mouse errno=%d\n", errno); goto done; }
         }
+        /* v42: consumer endpoint(s) after kb/mouse; failure here
+         * never kills the worker. */
+        if (consumer_cand >= 0 && idx < KBM_MAX_EP) {
+            const KbmHidCandidate *cand =
+                &w->inventory.candidates[consumer_cand];
+            for (int e = 0; e < cand->endpoint_count && idx < KBM_MAX_EP; ++e) {
+                const KbmHidEndpoint *ep = &cand->endpoints[e];
+                if (kbm_usbfs_open_ep_ex(u, idx, ep->address,
+                                         KBM_KIND_CONSUMER,
+                                         cand->interface_number,
+                                         consumer_cand, 1,
+                                         ep->max_packet) != 0) {
+                    KLOG("FS_OPEN consumer iface=%u ep=0x%02x errno=%d (non-fatal)\n",
+                         cand->interface_number, ep->address, errno);
+                    continue;
+                }
+                ctx.ep_kind[idx] = KBM_KIND_CONSUMER;
+                ctx.maps[idx] = consumer_map;
+                ctx.map_valid[idx] = 1;
+                if (consumer_map.max_input_bytes > 0) {
+                    uint32_t cap = u->ep[idx].max_packet
+                        ? u->ep[idx].max_packet * 2u : 16u;
+                    uint32_t want = consumer_map.max_input_bytes;
+                    if (want > cap) want = cap;
+                    if (want > KBM_MAX_REPORT) want = KBM_MAX_REPORT;
+                    if (want > u->ep[idx].req_len) u->ep[idx].req_len = want;
+                }
+                ++idx;
+            }
+        }
         if (idx == 0) { KLOG("no HID endpoints opened on %s\n", w->path); goto done; }
     }
     for (int i = 0; i < u->n_ep; ++i)
         if (kbm_usbfs_arm(u, i) < 0) { KLOG("initial arm %d errno=%d\n", i, errno); goto done; }
+    /* v47: the mouse endpoint this worker measures/drains for. */
+    for (int i = 0; i < u->n_ep; ++i)
+        if (u->ep[i].kind == KBM_KIND_MOUSE || u->ep[i].kind == 3) {
+            ctx.mouse_ep_idx = i;
+            break;
+        }
     {
-        /* v22 diagnostics snapshot for /api/test_state. */
+        /* v22 diagnostics snapshot for /api/test_state. v42:
+         * consumer counters may already have moved (endpoints are
+         * armed above); preserve them across the reset. */
+        uint32_t cons_reports = g_hid_diag.consumer_reports;
+        uint32_t cons_unknown = g_hid_diag.consumer_unknown;
+        int cons_last = g_hid_diag.consumer_last_count;
         memset(&g_hid_diag, 0, sizeof(g_hid_diag));
+        g_hid_diag.consumer_reports = cons_reports;
+        g_hid_diag.consumer_unknown = cons_unknown;
+        g_hid_diag.consumer_last_count = cons_last;
+        g_hid_diag.consumer_present = consumer_cand >= 0;
+        g_hid_diag.consumer_iface = ctx.consumer_iface;
+        g_hid_diag.set_idle_ok = set_idle_ok;
+        g_hid_diag.set_idle_fail = set_idle_fail;
         g_hid_diag.present = l->mouse_ep >= 0 || (w->inventory_valid && w->inventory.best_mouse >= 0);
         g_hid_diag.vid = w->vid;
         g_hid_diag.pid = w->pid;
@@ -2922,6 +6047,47 @@ static void *device_thread(void *arg) {
              w->vid, w->pid, g_hid_diag.protocol_name, g_hid_diag.bits_x,
              g_hid_diag.bits_y, g_hid_diag.b_interval, g_hid_diag.max_packet,
              g_hid_diag.req_len, g_hid_diag.fallback_reason[0] ? g_hid_diag.fallback_reason : "-");
+        /* v47: descriptor nominal/speed for this worker's mouse
+         * (0 = unknown, never guessed) and a fresh published state
+         * for a new mouse capture; a keyboard-only worker leaves
+         * the previous mouse measurement untouched. */
+        if (ctx.mouse_ep_idx >= 0) {
+            ctx.mouse_nominal_hz = g_hid_diag.nominal_hz;
+            ctx.mouse_usb_speed = g_hid_diag.usb_speed;
+            v47_publish(&ctx.v47);
+            KLOG("v47 polling armed %s nominal=%dHz speed=%d "
+                 "timeout=%dms (adaptive only with HS/high-rate proof)\n",
+                 w->path, ctx.mouse_nominal_hz, ctx.mouse_usb_speed,
+                 ctx.v47_poll_ms);
+        }
+    }
+    /* v43 initial LED sync: physical LEDs start from the bridge
+     * lock state (Num on, Caps/Scroll off, or whatever toggles
+     * already happened this session), not the PS5 driver's leftover.
+     * Diag snapshot above reset counters; LED fields are set here. */
+    if (ctx.kb_iface >= 0) {
+        KbmV43LockState st;
+        pthread_mutex_lock(&g_lock);
+        if (!g_led_state_init) {
+            kbm_v43_lock_init(&g_led_state);
+            g_led_state_init = 1;
+        }
+        st = g_led_state;
+        pthread_mutex_unlock(&g_lock);
+        int lrc = send_led_report(fd, ctx.kb_iface, &ctx.led_map,
+                                  ctx.led_map_valid, &st);
+        g_hid_diag.led_present = 1;
+        g_hid_diag.led_iface = ctx.kb_iface;
+        g_hid_diag.led_caps = st.caps;
+        g_hid_diag.led_num = st.num;
+        g_hid_diag.led_scroll = st.scroll;
+        if (lrc == 0) ++g_hid_diag.led_reports_ok;
+        else ++g_hid_diag.led_reports_fail;
+        KLOG("LED initial sync iface=%d descriptor=%s caps=%d num=%d scroll=%d rc=%d%s\n",
+             ctx.kb_iface,
+             (ctx.led_map_valid && ctx.led_map.has_leds) ? "led-fields" : "boot-byte",
+             st.caps, st.num, st.scroll, lrc,
+             lrc == 0 ? "" : " (non-fatal)");
     }
     KLOG("USB HID v" KBM_VERSION " ready: %s%s%s req=%u/%u%s\n", w->path,
          l->keyboard_ep >= 0 ? " keyboard" : "", l->mouse_ep >= 0 ? " mouse" : "",
@@ -2946,22 +6112,73 @@ static void *device_thread(void *arg) {
         int p = 0;
         if (!sleep_mode) {
             struct pollfd pfd = { fd, POLLIN | POLLRDNORM | POLLOUT | POLLWRNORM, 0 };
-            p = poll(&pfd, 1, KBM_POLL_MS);
-            if (p > 0) ++pr; else if (p == 0) ++pi; else { ++pe; if (errno != EINTR) sleep_ns(1000000); }
+            /* v47 adaptive drain: 2 ms default, 1 ms proven
+             * high-rate + active, 0 ms proven backlog only. */
+            p = poll(&pfd, 1, ctx.v47_poll_ms);
+            if (p > 0) { ++pr; ++ctx.v47_poll_ready_total; }
+            else if (p == 0) { ++pi; ++ctx.v47_poll_idle_total; }
+            else { ++pe; ++ctx.v47_poll_err_total; if (errno != EINTR) sleep_ns(1000000); }
         } else sleep_ns(1000000);
         uint64_t now = mono_ns();
         /* now=0: each completion stamped at reap time, and the endpoint
          * is re-armed before on_report takes g_lock / kernel_copyin. */
         int rc = kbm_usbfs_service(u, 0, 1);
         if (rc < 0) { KLOG("USB lost/fatal on %s errno=%d\n", w->path, errno); goto done; }
-        if (p == 0 && rc > 0) pl += (uint32_t)rc;
+        /* v47: sub-window batch + next poll timeout. The decision
+         * is pure (kbm_v47): idle/generic keeps the v46 2 ms, so
+         * this can never busy-loop a quiet device. */
+        if ((uint32_t)rc > ctx.v47_max_batch_sub)
+            ctx.v47_max_batch_sub = (uint32_t)rc;
+        {
+            uint32_t age_ms = UINT32_MAX;
+            if (ctx.mouse_ep_idx >= 0 &&
+                u->ep[ctx.mouse_ep_idx].last_report_ns &&
+                now > u->ep[ctx.mouse_ep_idx].last_report_ns) {
+                uint64_t age = (now - u->ep[ctx.mouse_ep_idx].last_report_ns)
+                               / 1000000ull;
+                age_ms = age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
+            }
+            int next_ms = kbm_v47_drain_timeout_ms(
+                &ctx.v47, ctx.mouse_nominal_hz, ctx.mouse_usb_speed,
+                age_ms, rc, sleep_mode, now);
+            if (next_ms < KBM_POLL_MS && !ctx.v47_adaptive_logged) {
+                ctx.v47_adaptive_logged = 1;
+                KLOG("v47 adaptive drain %s: poll timeout %dms -> %dms "
+                     "(nominal=%d class=%d rc=%d)\n",
+                     w->path, KBM_POLL_MS, next_ms,
+                     ctx.mouse_nominal_hz,
+                     kbm_v47_effective_class_hz(&ctx.v47, now), rc);
+            }
+            ctx.v47_poll_ms = next_ms;
+        }
+        /* v44: receiver resync decision, throttled; the GET_REPORT
+         * itself is rate-limited inside kbm_v44_decide. */
+        if (now >= ctx.next_resync_check_ns) {
+            ctx.next_resync_check_ns = now + 250000000ull;
+            resync_stream(&ctx, u, fd, 1, now);
+            resync_stream(&ctx, u, fd, 2, now);
+        }
+        /* v46: endpoint-health escalation from window-stat deltas. */
+        if (now >= ctx.next_health_check_ns) {
+            ctx.next_health_check_ns = now + 250000000ull;
+            health_check(&ctx, u, w->path, now);
+        }
+        /* v47: measured-polling sub-window, same cadence. */
+        if (now >= ctx.next_v47_check_ns) {
+            ctx.next_v47_check_ns = now + 250000000ull;
+            polling_check(&ctx, u, w->path, now, sleep_mode);
+        }
+        if (p == 0 && rc > 0) {
+            pl += (uint32_t)rc;
+            ctx.v47_poll_late_total += (uint32_t)rc;
+        }
         if (p > 0 && rc == 0 && ++spurious > 5000 && !sleep_mode) {
             sleep_mode = 1;
             KLOG("poll() spurious wakeups: falling back to 1 ms sleep\n");
         }
         if (now >= next_reclaim) {   /* cheap: ioctls every 5 s; never stop checking */
             int before = reclaims;
-            reclaims += reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol);
+            reclaims += reclaim_ifaces_inv(fd, l, w->inventory_valid ? &w->inventory : NULL, w->path, w->kb_protocol, w->mouse_protocol, ctx.consumer_iface);
             if (reclaims > before && (reclaims <= 10 || reclaims % 20 == 0))
                 KLOG("RECLAIM %s: %d time(s) this take; continuing rate-limited checks\n", w->path, reclaims);
             next_reclaim = now + 5000000000ull;
@@ -2995,6 +6212,16 @@ done:
     if (release && !g_stop_requested) {
         sleep_ns(3000000000ull);
         log_native_driver_state();
+    }
+    /* v46 replug debounce: a flapping device that reappears on the
+     * same path < 2 s after this release is held one pass instead of
+     * recapturing in a loop. An intentional recovery retake is NOT
+     * debounced (F8/silent-mouse/v46 recovery must retake at once). */
+    if (have_fs && !g_retake_req) {
+        pthread_mutex_lock(&g_v46_lock);
+        kbm_v46_cache_note_released(&g_v46_cache, w->path, w->vid, w->pid,
+                                    mono_ns());
+        pthread_mutex_unlock(&g_v46_lock);
     }
     pthread_mutex_lock(&g_lock);
     w->active = 0;
@@ -3517,7 +6744,9 @@ static void *scanner_thread(void *unused) {
                 g_test.now_ns = now;
                 /* Silence alone is a legit hold on change-only HID.
                  * Only release when the stream is unhealthy (no receiver
-                 * captured); otherwise resync via GET_REPORT instead. */
+                 * captured); on a healthy stream the device worker
+                 * resyncs via GET_REPORT (v44) and this watchdog only
+                 * warns as a backstop. */
                 int stream_healthy = g_rt.receiver;
                 KbmLunaStuckAction kb = kbm_luna_stuck_decision2(
                     g_test.keys_down_since_ns != 0, g_test.keys_down_since_ns,
@@ -3601,21 +6830,86 @@ static void *scanner_thread(void *unused) {
         can = can && n_kbm < KBM_MAX_KBM_WORKERS;
         (void)have_kb; (void)have_mouse;
         int want_pad = !have_pad && !g_diag_release_until; /* the Xbox controller doesn't care about native games */
-        for (int bus = KBM_BUS_MIN; free_slot >= 0 && (can || want_pad) && bus <= KBM_BUS_MAX; bus++) {
-            for (int dev = KBM_DEV_MIN; free_slot >= 0 && (can || want_pad) && dev <= KBM_DEV_MAX; dev++) {
+        /* v48 extended scan range: primary box (bus 0-2 x dev 2-31,
+         * the whole v47 range) every pass, plus one slice of the
+         * extended box (bus 3 / dev 32-63, hub/KVM territory) per
+         * pass, cost-measured with adaptive slicing (kbm_v48). */
+        KbmV48State scan48;
+        pthread_mutex_lock(&g_v48_lock);
+        if (!g_v48_state_init) {
+            kbm_v48_init(&g_v48_state);
+            g_v48_state_init = 1;
+        }
+        scan48 = g_v48_state;
+        pthread_mutex_unlock(&g_v48_lock);
+        int scan48_active = free_slot >= 0 && (can || want_pad);
+        uint64_t scan48_start_ns = mono_ns();
+        if (scan48_active) kbm_v48_begin_pass(&scan48);
+        unsigned scan48_cursor = 0;
+        KbmV48Coord coord48;
+        while (scan48_active && free_slot >= 0 && (can || want_pad) &&
+               kbm_v48_next(&scan48, &scan48_cursor, &coord48)) {
                 char path[32];
                 HidBootLayout layout;
                 KbmPadLayout pad;
                 uint16_t vid = 0, pid = 0;
-                snprintf(path, sizeof(path), "/dev/ugen%d.%d", bus, dev);
+                snprintf(path, sizeof(path), "/dev/ugen%d.%d",
+                         coord48.bus, coord48.dev);
+                int scan48_skipped = 1; /* in use until a probe runs */
                 int in_use = 0;
                 for (int i = 0; i < MAX_WORKERS; ++i) in_use |= !strcmp(used[i], path);
                 KbmWheelId wid;
                 memset(&wid, 0, sizeof(wid));
                 g_probe_wid = &wid;
                 KbmHidInventory inventory;
-                int found = in_use ? 0 : probe_device(path, &layout, &pad, &vid, &pid, &inventory);
+                /* v46 scanner cache: a known non-HID/no-match path is
+                 * skipped for a short TTL instead of a full probe on
+                 * every pass. Present devices are identity-checked
+                 * cheaply (VID/PID): a swap on the same path, or TTL
+                 * expiry, re-probes at once. Absent paths skip even
+                 * the open (shorter TTL, fresh plug seen within it). */
+                int found = 0;
+                if (!in_use) {
+                    int skip = 0, neg = 0;
+                    uint16_t cvid = 0;
+                    pthread_mutex_lock(&g_v46_lock);
+                    const KbmV46CacheEntry *ce =
+                        kbm_v46_cache_lookup(&g_v46_cache, path);
+                    if (ce && ce->negative && now < ce->expires_ns) {
+                        neg = 1;
+                        cvid = ce->vid;
+                        if (!cvid)
+                            skip = kbm_v46_cache_should_skip(
+                                &g_v46_cache, path, 0, 0, now);
+                    }
+                    pthread_mutex_unlock(&g_v46_lock);
+                    if (neg && cvid && !skip) {
+                        uint16_t ivid = 0, ipid = 0;
+                        if (probe_identity(path, &ivid, &ipid)) {
+                            pthread_mutex_lock(&g_v46_lock);
+                            skip = kbm_v46_cache_should_skip(
+                                &g_v46_cache, path, ivid, ipid, now);
+                            pthread_mutex_unlock(&g_v46_lock);
+                        }
+                    }
+                    if (!skip) {
+                        found = probe_device(path, &layout, &pad, &vid,
+                                             &pid, &inventory);
+                        pthread_mutex_lock(&g_v46_lock);
+                        kbm_v46_cache_record(&g_v46_cache, path, vid, pid,
+                                             found, now);
+                        pthread_mutex_unlock(&g_v46_lock);
+                    }
+                    scan48_skipped = skip;
+                }
                 g_probe_wid = NULL;
+                /* v48 cost/coverage accounting for this coordinate. */
+                kbm_v48_note(&scan48, coord48.extended,
+                             scan48_skipped, found != 0);
+                if (coord48.extended && found)
+                    KLOG("v48 extended scan: matched %04x:%04x at %s "
+                         "(outside the v47 bus/dev range)\n",
+                         vid, pid, path);
                 if ((found & PROBE_PAD) && want_pad) {
                     KLOG("matched USB %04x:%04x at %s: %s (iface %d, in 0x%02x, out 0x%02x)\n", vid, pid, path,
                          pad.type == KBM_PAD_WHEEL ? kbm_wheel_name(&wid) : kbm_pad_name(pad.type), pad.iface, pad.ep_in & 0xff, pad.ep_out & 0xff);
@@ -3638,6 +6932,17 @@ static void *scanner_thread(void *unused) {
                 }
                 if (!can || !(found & PROBE_BOOT)) continue;
                 if (layout.keyboard_ep < 0 && layout.mouse_ep < 0) continue;
+                /* v46 replug debounce: same VID/PID + path < 2 s after
+                 * release is held this pass, not recaptured in a loop. */
+                pthread_mutex_lock(&g_v46_lock);
+                int debounced = kbm_v46_cache_debounce(
+                    &g_v46_cache, path, vid, pid, now);
+                pthread_mutex_unlock(&g_v46_lock);
+                if (debounced) {
+                    KLOG("v46 replug debounce: %s %04x:%04x held (<2s after release)\n",
+                         path, vid, pid);
+                    continue;
+                }
                 KLOG("matched USB %04x:%04x at %s:%s%s\n", vid, pid, path,
                      layout.keyboard_ep >= 0 ? " keyboard" : "", layout.mouse_ep >= 0 ? " mouse" : "");
                 pthread_mutex_lock(&g_lock);
@@ -3656,7 +6961,22 @@ static void *scanner_thread(void *unused) {
                 if (pthread_create(&tid, NULL, device_thread, w) == 0) pthread_detach(tid);
                 else { pthread_mutex_lock(&g_lock); w->active = 0; pthread_mutex_unlock(&g_lock); }
                 can = 0; free_slot = -1;   /* one new device per pass; the next pass looks for what's still missing */
-            }
+        }
+        if (scan48_active) {
+            uint32_t scan48_ms = (uint32_t)(
+                (mono_ns() - scan48_start_ns) / 1000000ull);
+            unsigned slices_before = scan48.slices;
+            kbm_v48_end_pass(&scan48, scan48_ms);
+            if (scan48.slices != slices_before)
+                KLOG("v48 scan cost: pass %u ms, paths=%u probes=%u "
+                     "skips=%u; slices %u -> %u (%s)\n",
+                     scan48_ms, scan48.last_paths, scan48.last_probes,
+                     scan48.last_skips, slices_before, scan48.slices,
+                     kbm_v48_verdict_name(scan48.verdict));
+            pthread_mutex_lock(&g_v48_lock);
+            g_v48_state = scan48;
+            g_v48_state_init = 1;
+            pthread_mutex_unlock(&g_v48_lock);
         }
         sleep_ns(1000000000ull);
     }
@@ -4080,6 +7400,9 @@ static void *watch_thread(void *unused) {
         pthread_mutex_lock(&g_lock);
         ds_check_locked();
         pthread_mutex_unlock(&g_lock);
+        v53_maybe_collect(tid, now);
+        v60_maybe_probe(now); /* v60 profile-key stack/model probe */
+        gta6_v54_maybe_collect(tid); /* v54 AOB rung-2 + v55 context rung-3 + v56 cave/state rung-4 collector */
         maybe_auto_launch();
         snprintf(last, sizeof(last), "%s", tid);
         first = 0;
@@ -4367,6 +7690,77 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
             KLOG("etaHEN: %s is from PS5 KBM Bridge; replace it with ps5-control-hub.elf\n", KBM_OLD_AUTOSTART_ELF);
     }
     load_config();
+    {   /* v73: restore the remembered anti-judder before the
+         * first flush; default saved=0 keeps raw 1:1 identity. */
+        pthread_mutex_lock(&g_v71_lock);
+        kbm_v71_init(&g_v71_state);
+        g_v71_state_init = 1;
+        kbm_v71_set_enabled(&g_v71_state, g_cfg.anti_judder);
+        kbm_v73_init(&g_v73_state, g_cfg.anti_judder);
+        g_v73_state_init = 1;
+        pthread_mutex_unlock(&g_v71_lock);
+        KLOG("v73 anti-judder restored=%s (saved in config)\n",
+             g_cfg.anti_judder ? "on" : "off");
+    }
+    {   /* v86: restore the remembered TV-readable mode before
+         * the test screen is served; default saved=0 = v85 look. */
+        pthread_mutex_lock(&g_v86_lock);
+        kbm_v86_init(&g_v86_state, g_cfg.tv_readable);
+        g_v86_state_init = 1;
+        pthread_mutex_unlock(&g_v86_lock);
+        KLOG("v86 tv-readable restored=%s (saved in config)\n",
+             g_cfg.tv_readable ? "on" : "off");
+    }
+    {   /* v87: restore the remembered toggle aim before the
+         * first frame; default saved=0 = hold-to-aim (v86).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v87_lock);
+        kbm_v87_init(&g_v87_state, g_cfg.aim_toggle);
+        g_v87_state_init = 1;
+        pthread_mutex_unlock(&g_v87_lock);
+        KLOG("v87 aim-toggle restored=%s (saved in config)\n",
+             g_cfg.aim_toggle ? "on" : "off");
+    }
+    {   /* v88: restore the remembered toggle sprint before the
+         * first frame; default saved=0 = hold-Shift (v87).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v88_lock);
+        kbm_v88_init(&g_v88_state, g_cfg.sprint_toggle);
+        g_v88_state_init = 1;
+        pthread_mutex_unlock(&g_v88_lock);
+        KLOG("v88 sprint-toggle restored=%s (saved in config)\n",
+             g_cfg.sprint_toggle ? "on" : "off");
+    }
+    {   /* v89: restore the remembered toggle walk before the
+         * first frame; default saved=0 = hold-W (v88).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v89_lock);
+        kbm_v89_init(&g_v89_state, g_cfg.walk_toggle);
+        g_v89_state_init = 1;
+        pthread_mutex_unlock(&g_v89_lock);
+        KLOG("v89 walk-toggle restored=%s (saved in config)\n",
+             g_cfg.walk_toggle ? "on" : "off");
+    }
+    {   /* v90: restore the remembered toggle crouch before the
+         * first frame; default saved=0 = hold-Ctrl (v89).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v90_lock);
+        kbm_v90_init(&g_v90_state, g_cfg.crouch_toggle);
+        g_v90_state_init = 1;
+        pthread_mutex_unlock(&g_v90_lock);
+        KLOG("v90 crouch-toggle restored=%s (saved in config)\n",
+             g_cfg.crouch_toggle ? "on" : "off");
+    }
+    {   /* v91: restore the remembered toggle weapon wheel before the
+         * first frame; default saved=0 = hold-Tab (v90).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v91_lock);
+        kbm_v91_init(&g_v91_state, g_cfg.weapon_wheel_toggle);
+        g_v91_state_init = 1;
+        pthread_mutex_unlock(&g_v91_lock);
+        KLOG("v91 weapon-wheel-toggle restored=%s (saved in config)\n",
+             g_cfg.weapon_wheel_toggle ? "on" : "off");
+    }
     if (g_cfg.input_repair_applied)
         NOTIFY("LUNA KBM VI: mapa reparado na v16. Confira WASD na tela de teste (F10).");
     read_launch_hint();
@@ -4405,6 +7799,57 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
     g_api.exf_command = api_exf_command;
     g_api.exf_json = api_exf_json;
     g_api.exf_summary = api_exf_summary;
+    g_api.v46_summary = api_v46_summary;
+    g_api.v47_summary = api_v47_summary;
+    g_api.v48_summary = api_v48_summary;
+    g_api.v49_summary = api_v49_summary;
+    g_api.v50_summary = api_v50_summary;
+    g_api.v53_summary = api_v53_summary;
+    g_api.v54_summary = api_v54_summary;
+    g_api.v55_summary = api_v55_summary;
+    g_api.v56_summary = api_v56_summary;
+    g_api.v57_summary = api_v57_summary;
+    g_api.v58_summary = api_v58_summary;
+    g_api.v60_summary = api_v60_summary;
+    g_api.v64_baseline_load = api_v64_baseline_load;
+    g_api.v64_baseline_save = api_v64_baseline_save;
+    g_api.v65_baseline_quarantine = api_v65_baseline_quarantine;
+    g_api.v66_summary = api_v66_summary;
+    g_api.v67_summary = api_v67_summary;
+    g_api.v68_summary = api_v68_summary;
+    g_api.v69_summary = api_v69_summary;
+    g_api.v69_command = api_v69_command;
+    g_api.v70_summary = api_v70_summary;
+    g_api.v70_command = api_v70_command;
+    g_api.v71_summary = api_v71_summary;
+    g_api.v71_command = api_v71_command;
+    g_api.v72_summary = api_v72_summary;
+    g_api.v73_summary = api_v73_summary;
+    g_api.v86_summary = api_v86_summary;
+    g_api.v86_command = api_v86_command;
+    g_api.v87_summary = api_v87_summary;
+    g_api.v87_command = api_v87_command;
+    g_api.v88_summary = api_v88_summary;
+    g_api.v88_command = api_v88_command;
+    g_api.v89_summary = api_v89_summary;
+    g_api.v89_command = api_v89_command;
+    g_api.v90_summary = api_v90_summary;
+    g_api.v90_command = api_v90_command;
+    g_api.v91_summary = api_v91_summary;
+    g_api.v91_command = api_v91_command;
+    g_api.v74_summary = api_v74_summary;
+    g_api.v74_command = api_v74_command;
+    g_api.v75_summary = api_v75_summary;
+    g_api.v75_command = api_v75_command;
+    g_api.v76_summary = api_v76_summary;
+    g_api.v76_command = api_v76_command;
+    g_api.v77_summary = api_v77_summary;
+    g_api.v77_command = api_v77_command;
+    g_api.v78_summary = api_v78_summary;
+    g_api.v78_command = api_v78_command;
+    g_api.v79_summary = api_v79_summary;
+    g_api.v79_command = api_v79_command;
+    g_api.v81_summary = api_v81_summary;
     g_api.test_token = g_test_token;
     /* Single instance: the settings port doubles as a lock. If it is taken,
      * another bridge (e.g. autostarted by etaHEN) already owns the receiver. */

@@ -51,6 +51,11 @@ button,select,input{min-height:56px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .luna-fontscale{position:fixed;right:5vw;bottom:5vh;z-index:99;display:flex;gap:10px}
 .luna-fontscale button{min-width:64px;font-size:24px;font-weight:800;border-radius:16px;border:2px solid #8b5cf6;background:#1b102e;color:#fff7fb;cursor:pointer}
+/* v86 modo TV legível: fonte 140% + alto contraste, salvo no console. */
+html.tv-readable{--bg:#000;--panel:#0a0a0a;--panel2:#161616;--text:#ffffff;--muted:#f5f5f5;--line:#ffffff;--blue:#fde047}
+html.tv-readable body{font-size:140%}
+html.tv-readable small{font-size:1.05em;line-height:1.6}
+html.tv-readable button{font-size:1.15em;min-height:72px}
 </style>
 </head>
 <body>
@@ -233,6 +238,15 @@ button,select,input{min-height:56px}
     <div><b>max_batch</b><span data-hid="max_batch">— aguardando API</span></div>
     <div><b>frame_hits / camtime</b><span data-hid="frame">— aguardando API</span></div>
     <div><b>Camada</b><span data-hid="layer">— aguardando API</span></div>
+    <div><b>NKRO teclas (v41)</b><span data-hid="nkro">— aguardando API</span></div>
+    <div><b>Consumer/media (v42)</b><span data-hid="consumer">— aguardando API</span></div>
+    <div><b>LEDs Caps/Num/Scroll (v43)</b><span data-hid="leds">— aguardando API</span></div>
+    <div><b>Resync receiver (v44)</b><span data-hid="resync">— aguardando API</span></div>
+    <div><b>Saúde endpoint/scanner (v46)</b><span data-hid="v46">— aguardando API</span></div>
+    <div><b>Polling medido/gargalo (v47)</b><span data-hid="v47">— aguardando API</span></div>
+    <div><b>Scanner faixa estendida (v48)</b><span data-hid="v48">— aguardando API</span></div>
+    <div><b>Ponteiro absoluto (v49)</b><span data-hid="v49">— aguardando API</span></div>
+    <div><b>Descriptor/report grande (v50)</b><span data-hid="v50">— aguardando API</span></div>
   </div>
   <p class="stats">Leitura: protocolo <b>report (1)</b> com 16 bits é o alvo; <b>boot (0)</b> limita a ±127 por report. Flick rápido com clip127 subindo = teto do boot. Campo “aguardando API” significa que o estado ainda não expôs o dado — nada aqui é inventado.</p>
   <h2 style="margin-top:22px">Ajustes dentro do GTA VI (uma vez, sem editar save)</h2>
@@ -280,10 +294,110 @@ button,select,input{min-height:56px}
   <div class="item" style="margin-top:14px" data-i18n-fallback="pt-BR"><span class="mark">v25</span><span><b>Ícones reais no GTA (triângulo→F primeiro)</b><br>
   <small id="promptEvidence">carregando…</small><br>
   <small id="promptV25State">estado v25: carregando…</small>
+  <small id="promptV35State">prompts v35 (tecla atual de cada ação): carregando…</small><br>
+  <small id="promptV51State">escada de perfil v51: carregando…</small><br>
+  <small id="promptV52State">identidade do sistema v52: carregando…</small><br>
+  <small id="promptV53State">coletor de identidade v53: carregando…</small><br>
+  <small id="promptV54State">assinatura AOB v54: carregando…</small><br>
+  <small id="promptV55State">contexto do site v55: carregando…</small><br>
+  <small id="promptV56State">cave/state v56: carregando…</small><br>
+  <small id="promptV57State">escrita provada v57: carregando…</small>
+  <small id="promptV58State">rollback ensaiado v58: carregando…</small><br>
+  <small id="promptV59State">prova no console v59: carregando…</small><br>
+  <small id="promptV60State">chave de perfil v60: carregando…</small>
+  <small id="promptV61State">provas congeladas v61: carregando…</small><br>
+  <small id="promptV62State">pronto p/ congelar v62: carregando…</small><br>
+  <small id="promptV63State">guarda de combo v63: carregando…</small><br>
+  <small id="promptV64State">referência salva v64: carregando…</small>
+  <br><small id="promptV65State">reconhecer mudança v65: carregando…</small>
+  <br><small id="promptV66State">cadência do tick v66: carregando…</small>
+  <br><small id="promptV67State">idade do movimento v67: carregando…</small>
+  <br><small id="promptV68State">despertar cedo v68: carregando…</small>
+  <br><small id="promptV69State">DPI medido v69: carregando…</small>
+  <br><small id="promptV70State">aceleração do mouse v70: carregando…</small>
+  <br><small id="promptV71State">anti-judder v71 (opcional, desligado por padrão): carregando…</small>
+  <br><small id="promptV72State">anti-judder adaptativo v72: carregando…</small>
+  <br><small id="promptV73State">anti-judder lembrado v73: carregando…</small>
+  <br><small id="promptV74State">tremor do mouse v74: carregando…</small>
+  <br><small id="promptV75State">saúde do clique v75: carregando…</small>
+  <br><small id="promptV76State">saúde da roda v76: carregando…</small>
+  <br><small id="promptV77State">saúde do botão de mirar v77: carregando…</small>
+  <br><small id="promptV78State">flick rápido v78: carregando…</small>
+  <br><small id="promptV79State">teclado W v79: carregando…</small>
+  <br><small id="promptV80State"><strong>qualidade PC v80: carregando…</strong></small>
+  <br><small id="promptV81State"><strong>pronto para jogar v81: carregando…</strong></small>
+  <br><small id="promptV83State"><strong>estabilidade da sessão v83: carregando…</strong></small>
+  <br><small id="promptV84State"><strong>tempo de recuperação v84: carregando…</strong></small>
+  <br><small id="promptV85State"><strong>tempo até jogar v85: carregando…</strong></small>
+  <br><small id="promptV86State">modo TV legível v86: carregando…</small>
+  <br><small id="promptV87State">mirar por toque v87: carregando…</small>
+  <br><small id="promptV88State">correr por toque v88: carregando…</small>
+   <br><small id="promptV89State">andar por toque v89: carregando…</small>
+   <br><small id="promptV90State">agachar por toque v90: carregando…</small>
+   <br><small id="promptV91State">roda de armas por toque v91: carregando…</small>
+  <br><small id="promptV82State"><strong>diagnóstico em 1 botão v82: carregando…</strong></small>
+  <div class="controls" style="margin-top:8px">
+    <button id="diagCopy" class="secondary" type="button">Copiar diagnóstico (1 botão)</button>
+    <span class="stats" id="diagCopyMsg"></span>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <label>Distância do arraste (cm) <input id="dpiCalDist" type="number" min="5" max="50" step="0.5" value="10" style="width:70px"></label>
+    <button id="dpiCalStart" class="secondary">Iniciar calibração de DPI</button>
+    <button id="dpiCalStop" class="secondary">Parar e medir</button>
+    <button id="dpiCalApply" class="secondary">Aplicar DPI medido</button>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <button id="accelStart" class="secondary">Iniciar teste de aceleração (arraste lento)</button>
+    <button id="accelStop" class="secondary">Parar arraste</button>
+    <button id="accelCancel" class="secondary">Cancelar teste</button>
+    <button id="judderOn" class="secondary">Ligar anti-judder (fica salvo)</button>
+    <button id="judderOff" class="secondary">Desligar anti-judder</button>
+    <button id="tvReadOn" class="secondary">Ligar modo TV legível (fica salvo)</button>
+    <button id="tvReadOff" class="secondary">Desligar modo TV legível</button>
+    <button id="aimToggleOn" class="secondary">Ligar mirar por toque (fica salvo)</button>
+    <button id="aimToggleOff" class="secondary">Desligar mirar por toque</button>
+    <button id="sprintToggleOn" class="secondary">Ligar correr por toque (fica salvo)</button>
+    <button id="sprintToggleOff" class="secondary">Desligar correr por toque</button>
+     <button id="walkToggleOn" class="secondary">Ligar andar por toque (fica salvo)</button>
+     <button id="walkToggleOff" class="secondary">Desligar andar por toque</button>
+     <button id="crouchToggleOn" class="secondary">Ligar agachar por toque (fica salvo)</button>
+     <button id="crouchToggleOff" class="secondary">Desligar agachar por toque</button>
+     <button id="wheelToggleOn" class="secondary">Ligar roda de armas por toque (fica salvo)</button>
+     <button id="wheelToggleOff" class="secondary">Desligar roda de armas por toque</button>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <button id="jitterStart" class="secondary">Iniciar teste de tremor (não encostar ~3 s)</button>
+    <button id="jitterStop" class="secondary">Parar e medir tremor</button>
+    <button id="jitterCancel" class="secondary">Cancelar tremor</button>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <button id="clickStart" class="secondary">Iniciar teste de clique (segurar 3 s + 10 cliques devagar)</button>
+    <button id="clickStop" class="secondary">Parar e medir clique</button>
+    <button id="clickCancel" class="secondary">Cancelar clique</button>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <button id="scrollStart" class="secondary">Iniciar teste da roda (10 estalos devagar + 10 de volta)</button>
+    <button id="scrollStop" class="secondary">Parar e medir roda</button>
+    <button id="scrollCancel" class="secondary">Cancelar roda</button>
+  </div>
+  <div class="controls" style="margin-top:8px">
+    <button id="aimStart" class="secondary">Iniciar teste do botão de mirar (segurar direito 3 s + 10 cliques devagar)</button>
+    <button id="aimStop" class="secondary">Parar e medir botão de mirar</button>
+    <button id="aimCancel" class="secondary">Cancelar botão de mirar</button>
+    <button id="flickStart" class="secondary">Iniciar teste de flick rápido (5 giros rápidos)</button>
+    <button id="flickStop" class="secondary">Parar e medir flick</button>
+    <button id="flickCancel" class="secondary">Cancelar flick</button>
+    <button id="keyStart" class="secondary">Iniciar teste do teclado (segurar W 3 s + 10 toques devagar)</button>
+    <button id="keyStop" class="secondary">Parar e medir teclado</button>
+    <button id="keyCancel" class="secondary">Cancelar teclado</button>
+  </div>
+  <div class="controls" style="margin-top:8px"><button id="comboAckBtn" class="secondary" style="display:none">Confirmar</button></div>
   <div class="controls" style="margin-top:8px">
     <button id="iconsToggleBtn" class="secondary">Ícones reais: OFF (padrão seguro)</button>
     <label><input type="checkbox" id="iconsExperimental"> Experimental (outra versão/edição/firmware)</label>
     <label><input type="checkbox" id="iconsBackup"> Backup do save confirmado</label>
+    <label>Layout do teclado <select id="kbLayout"><option value="us">US</option><option value="abnt2">ABNT2</option><option value="azerty">AZERTY</option><option value="qwertz">QWERTZ</option><option value="jis">JIS</option><option value="iso">ISO</option></select></label>
+    <label>Mnemônicos (M=mapa…) <select id="kbMnemonics"><option value="positional">posicional (padrão)</option><option value="letter">por letra impressa</option></select></label>
   </div>
   <div id="exfWizard" style="margin-top:12px;border-top:1px solid #8884;padding-top:10px">
     <b>Coleta automática E×F (somente leitura)</b><br>
@@ -308,7 +422,65 @@ button,select,input{min-height:56px}
   var btn=document.getElementById('iconsToggleBtn');
   var exp=document.getElementById('iconsExperimental');
   var bak=document.getElementById('iconsBackup');
+  var lay=document.getElementById('kbLayout');
+  var mn=document.getElementById('kbMnemonics');
   var tok=new URLSearchParams(location.search).get('token')||'';
+  var ackBtn=document.getElementById('comboAckBtn');var ackState=null;
+  function dpiCal(act){var dist=Math.round((parseFloat(document.getElementById('dpiCalDist').value)||10)*10);fetch('/api/dpi_calibrate?action='+act+'&distance_cm_x10='+dist+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error);}).catch(function(){});}
+  document.getElementById('dpiCalStart').onclick=function(){dpiCal('start')};
+  document.getElementById('dpiCalStop').onclick=function(){dpiCal('stop')};
+  document.getElementById('dpiCalApply').onclick=function(){if(confirm('Aplicar o DPI medido no perfil GTA VI? Isso muda a velocidade da câmera para o cm/360 real.'))dpiCal('apply')};
+  function accelTest(act){var dist=Math.round((parseFloat(document.getElementById('dpiCalDist').value)||10)*10);fetch('/api/accel_test?action='+act+'&distance_cm_x10='+dist+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('accelStart').onclick=function(){accelTest('start')};
+  document.getElementById('accelStop').onclick=function(){accelTest('stop')};
+  document.getElementById('accelCancel').onclick=function(){accelTest('cancel')};
+  function judder(act){fetch('/api/anti_judder?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('judderOn').onclick=function(){judder('on')};
+  document.getElementById('diagCopy').onclick=function(){var txt=window.__lunaDiag82||'';var msg=document.getElementById('diagCopyMsg');if(!txt){msg.textContent='diagnóstico ainda carregando';return;}function ok(){msg.textContent='diagnóstico copiado — é só colar e mandar';}function fallback(){var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok();}catch(e){msg.textContent='não copiou: tire foto da linha v82';}document.body.removeChild(ta);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(ok).catch(fallback);}else{fallback();}};
+  document.getElementById('judderOff').onclick=function(){judder('off')};
+  function tvRead(act){fetch('/api/tv_readable?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('tvReadOn').onclick=function(){tvRead('on')};
+  document.getElementById('tvReadOff').onclick=function(){tvRead('off')};
+  function aimToggle(act){fetch('/api/aim_toggle?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('aimToggleOn').onclick=function(){aimToggle('on')};
+  document.getElementById('aimToggleOff').onclick=function(){aimToggle('off')};
+  function sprintToggle(act){fetch('/api/sprint_toggle?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('sprintToggleOn').onclick=function(){sprintToggle('on')};
+  document.getElementById('sprintToggleOff').onclick=function(){sprintToggle('off')};
+  function walkToggle(act){fetch('/api/walk_toggle?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('walkToggleOn').onclick=function(){walkToggle('on')};
+  document.getElementById('walkToggleOff').onclick=function(){walkToggle('off')};
+  function crouchToggle(act){fetch('/api/crouch_toggle?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('crouchToggleOn').onclick=function(){crouchToggle('on')};
+  document.getElementById('crouchToggleOff').onclick=function(){crouchToggle('off')};
+  function wheelToggle(act){fetch('/api/weapon_wheel_toggle?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('wheelToggleOn').onclick=function(){wheelToggle('on')};
+  document.getElementById('wheelToggleOff').onclick=function(){wheelToggle('off')};
+  function jitterTest(act){fetch('/api/jitter_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('jitterStart').onclick=function(){jitterTest('start')};
+  document.getElementById('jitterStop').onclick=function(){jitterTest('stop')};
+  document.getElementById('jitterCancel').onclick=function(){jitterTest('cancel')};
+  function clickTest(act){fetch('/api/click_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('clickStart').onclick=function(){clickTest('start')};
+  document.getElementById('clickStop').onclick=function(){clickTest('stop')};
+  document.getElementById('clickCancel').onclick=function(){clickTest('cancel')};
+  function scrollTest(act){fetch('/api/scroll_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('scrollStart').onclick=function(){scrollTest('start')};
+  document.getElementById('scrollStop').onclick=function(){scrollTest('stop')};
+  document.getElementById('scrollCancel').onclick=function(){scrollTest('cancel')};
+  function aimTest(act){fetch('/api/aim_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('aimStart').onclick=function(){aimTest('start')};
+  document.getElementById('aimStop').onclick=function(){aimTest('stop')};
+  document.getElementById('aimCancel').onclick=function(){aimTest('cancel')};
+  function flickTest(act){fetch('/api/flick_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('flickStart').onclick=function(){flickTest('start')};
+  document.getElementById('flickStop').onclick=function(){flickTest('stop')};
+  document.getElementById('flickCancel').onclick=function(){flickTest('cancel')};
+  function keyTest(act){fetch('/api/key_test?action='+act+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&(j.message||j.error))alert(j.message||j.error)}).catch(function(){})}
+  document.getElementById('keyStart').onclick=function(){keyTest('start')};
+  document.getElementById('keyStop').onclick=function(){keyTest('stop')};
+  document.getElementById('keyCancel').onclick=function(){keyTest('cancel')};
+  ackBtn.onclick=function(){if(!ackState||!ackState.code)return;var act=ackState.quarantine_ready?'quarantine':'ack_change';var txt=act==='quarantine'?'Guardar o registro corrompido de lado (sem apagar) e começar uma referência nova?':'Adotar o combo atual como nova referência? As provas recomeçam do zero para ele.';if(!confirm(txt))return;fetch('/api/combo_ack?action='+act+'&code='+encodeURIComponent(ackState.code)+'&token='+encodeURIComponent(tok),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){render(d)}).catch(function(){});};
   var cur=null;
   function render(d){cur=d;var v=d.v25||{};
     el.textContent=(d.summary_pt||'sem dados')+' [title='+(d.title_id||'?')+
@@ -318,8 +490,54 @@ button,select,input{min-height:56px}
       ' perfil='+(v.profile_class||'?')+' ('+(v.profile_id||'sem perfil')+')'+
       ' state='+(v.state||'?')+' write_allowed='+(v.write_allowed)+
       ' falta: '+(v.missing_pt||'nada');
+    var v51=(d.v35||{}).v51||{};document.getElementById('promptV51State').textContent='escada de perfil v51: veredito='+(v51.verdict||'unknown_combo')+' classe='+(v51.cls||'unknown')+' degraus='+(v51.steps_done_count||0)+'/7 próximo='+(v51.next_step_name||'identity_system')+' coleta='+(v51.collect_only?'sim':'não');
+    var v52=(d.v35||{}).v52||{};document.getElementById('promptV52State').textContent='identidade do sistema v52: veredito='+(v52.verdict||'not_collected')+' degrau1='+(v52.rung1_may_count?'provado':'não provado');
+    var v54=(d.v35||{}).v54||{};document.getElementById('promptV54State').textContent='assinatura AOB v54: veredito='+(v54.verdict||'not_collected')+' degrau2='+(v54.rung2_may_count?'provado':'não provado')+' hits='+(v54.orig_hits)+' jump='+(v54.jump_hits)+' texto legível/XO='+(v54.text_readable||0)+'/'+(v54.text_xo||0);
+    var v55=(d.v35||{}).v55||{};document.getElementById('promptV55State').textContent='contexto do site v55: veredito='+(v55.verdict||'not_collected')+' degrau3='+(v55.rung3_may_count?'provado':'não provado')+' site='+(v55.site_kind||'none')+' janela='+(v55.pre_len||0)+'+13+'+(v55.post_len||0)+' hash='+(v55.context_hash||'0000000000000000');
+    var v56=(d.v35||{}).v56||{};document.getElementById('promptV56State').textContent='cave/state v56: veredito='+(v56.verdict||'not_collected')+' degrau4='+(v56.rung4_may_count?'provado':'não provado')+' cave='+(v56.cave_class||'unknown')+' state='+(v56.state_class||'unknown')+' proveniência='+(v56.provenance||'none');
+    var v57=(d.v35||{}).v57||{};document.getElementById('promptV57State').textContent='escrita provada v57: veredito='+(v57.verdict||'not_collected')+' degrau5='+(v57.rung5_may_count?'provado':'não provado')+' proveniência='+(v57.provenance||'none')+' etapa='+(v57.failure_stage||'none')+' tentativas='+(v57.attempts||0)+' sucessos='+(v57.successes||0);
+    var v58=(d.v35||{}).v58||{};document.getElementById('promptV58State').textContent='rollback ensaiado v58: veredito='+(v58.verdict||'not_collected')+' degrau6='+(v58.rung6_may_count?'provado':'não provado')+' proveniência='+(v58.provenance||'none')+' etapa='+(v58.failure_stage||'none')+' tentativas='+(v58.attempts||0)+' sucessos='+(v58.successes||0)+(v58.running?' (ensaiando…)':'');
+    var v59=(d.v35||{}).v59||{};document.getElementById('promptV59State').textContent='prova no console v59: veredito='+(v59.verdict||'not_collected')+' degrau7='+(v59.rung7_may_count?'provado':'não provado')+' pronto p/ foto='+(v59.ready_for_photo?'sim':'não')+' código='+(v59.proof_code||'—')+' digest='+(v59.digest||'0000000000000000')+' faltam máscara='+(v59.missing_mask===undefined?127:v59.missing_mask);
+    var v60=(d.v35||{}).v60||{};document.getElementById('promptV60State').textContent='chave de perfil v60: veredito='+(v60.verdict||'not_collected')+' completa='+(v60.complete_for_ladder?'sim':'não')+' instalação='+(v60.install||'—')+' modelo='+(v60.model||'—')+' kstuff visto='+(v60.kstuff_seen||'—')+' elfldr visto='+(v60.elfldr_seen||'—')+' falta: '+(v60.missing_pt||'—');
+    var v61=(d.v35||{}).v61||{};document.getElementById('promptV61State').textContent='provas congeladas v61: veredito='+(v61.verdict||'not_collected')+' motivo='+(v61.reason||'—')+' linhas na tabela='+(v61.table_rows||0)+' prova='+(v61.proof_ref||'—');
+    var v62=(d.v35||{}).v62||{};document.getElementById('promptV62State').textContent='pronto p/ congelar v62: veredito='+(v62.verdict||'not_collected')+' pronto='+(v62.ready?'sim (falta conferencia externa)':'não')+' falta: '+(v62.missing_pt||'—')+' próximo passo: '+(v62.next_action_pt||'—');
+    var v53=(d.v35||{}).v53||{};var v63=(d.v35||{}).v63||{};var v64=(d.v35||{}).v64||{};document.getElementById('promptV64State').textContent='referência salva v64: veredito='+(v64.verdict||'not_collected')+' salva no console='+(v64.persisted?'sim':'não')+' veio do disco='+(v64.baseline_from_disk?'sim':'não')+' seq='+(v64.baseline_seq||0)+' próximo passo: '+(v64.next_action_pt||'—');document.getElementById('promptV63State').textContent='guarda de combo v63: veredito='+(v63.verdict||'not_collected')+' prova reaproveitada='+(v63.proof_carryover_allowed?'sim':'não')+' '+(v63.changed_pt||'—')+' próximo passo: '+(v63.next_action_pt||'—');var v65=(d.v35||{}).v65||{};ackState=v65;document.getElementById('promptV65State').textContent='reconhecer mudança v65: veredito='+(v65.verdict||'not_collected')+(v65.code?' código='+v65.code:'')+(v65.last_verdict?' último='+v65.last_verdict:'')+' próximo passo: '+(v65.next_action_pt||'—');ackBtn.style.display=(v65.ack_ready||v65.quarantine_ready)?'':'none';var v66=(d.v35||{}).v66||{};document.getElementById('promptV66State').textContent='cadência do tick v66: veredito='+(v66.verdict||'not_collected')+' hz='+(v66.hz||0)+' atrasados='+(v66.late_pct||0)+'% pulados='+(v66.skipped_deadlines||0)+' atraso p95='+(v66.lateness_p95_us||0)+'us trabalho p95='+(v66.work_p95_us||0)+'us próximo passo: '+(v66.next_action_pt||'—');var v67=(d.v35||{}).v67||{};document.getElementById('promptV67State').textContent='idade do movimento v67: veredito='+(v67.verdict||'not_collected')+' hz='+(v67.hz||0)+' reports/janela='+(v67.window_reports||0)+' por flush=' +((v67.reports_per_flush_x100||0)/100)+' idade ponderada p95='+(v67.weighted_p95_us||0)+'us mais velho p95='+(v67.oldest_p95_us||0)+'us descartados='+(v67.stale_reports||0)+' próximo passo: '+(v67.next_action_pt||'—');var v68=(d.v35||{}).v68||{};document.getElementById('promptV68State').textContent='despertar cedo v68: veredito='+(v68.verdict||'not_collected')+' hz='+(v68.hz||0)+' despertares/janela='+(v68.window_wakes||0)+' espera economizada média='+(v68.saved_mean_us||0)+'us p95='+(v68.saved_p95_us||0)+'us teto='+(v68.window_suppressed_cap||0)+' próximo passo: '+(v68.next_action_pt||'—');var v69=(d.v35||{}).v69||{};document.getElementById('promptV69State').textContent='DPI medido v69: veredito='+(v69.verdict||'not_collected')+' medido='+(v69.measured_dpi||0)+' informado='+(v69.informed_dpi||0)+' desvio='+(v69.deviation_pct||0)+'% counts='+(v69.counts_x||0)+' reto='+(v69.straight_pct||0)+'% deriva='+(v69.drift_pct||0)+'% próximo passo: '+(v69.next_action_pt||'—');var v70=(d.v35||{}).v70||{};document.getElementById('promptV70State').textContent='aceleração do mouse v70: veredito='+(v70.verdict||'not_collected')+' lento='+(v70.slow_counts||0)+' counts/'+(v70.slow_ms||0)+'ms rápido='+(v70.fast_counts||0)+' counts/'+(v70.fast_ms||0)+'ms desvio='+(v70.deviation_pct||0)+'% próximo passo: '+(v70.next_action_pt||'—');var v71=(d.v35||{}).v71||{};document.getElementById('promptV71State').textContent='anti-judder v71: veredito='+(v71.verdict||'not_collected')+' ligado='+(v71.enabled?'sim':'não')+' k='+(v71.k||1)+' espalhados='+(v71.smoothed_flushes||0)+' flick sem atraso='+(v71.bypass_flick||0)+' pendente='+(v71.pending_x||0)+','+(v71.pending_y||0)+' próximo passo: '+(v71.next_action_pt||'—');var v72=(d.v35||{}).v72||{};document.getElementById('promptV72State').textContent='anti-judder adaptativo v72: veredito='+(v72.verdict||'not_collected')+' fonte='+(v72.source||'assumed_125')+' intervalo='+(v72.interval_us||0)+'us k='+(v72.k||1)+' classe='+(v72.class_hz||0)+'Hz gap p50='+(v72.gap_p50_us||0)+'us próximo passo: '+(v72.next_action_pt||'—');var v73=(d.v35||{}).v73||{};document.getElementById('promptV73State').textContent='anti-judder lembrado v73: veredito='+(v73.verdict||'not_collected')+' salvo='+(v73.saved?'ligado':'desligado')+' agora='+(v73.live?'ligado':'desligado')+(v73.restored_on?' voltou do boot anterior':'')+(v73.save_pending?' salvando de novo…':'')+' próximo passo: '+(v73.next_action_pt||'—');var v74=(d.v35||{}).v74||{};document.getElementById('promptV74State').textContent='tremor do mouse v74: veredito='+(v74.verdict||'not_collected')+' counts='+(v74.total_counts||0)+' em '+(v74.duration_ms||0)+'ms ('+(((v74.counts_per_sec_x10||0)/10))+' counts/s) líquido='+(v74.net_counts||0)+' ('+(v74.net_ratio_pct||0)+'% do total) maior report='+(v74.max_single||0)+' próximo passo: '+(v74.next_action_pt||'—');var v75=(d.v35||{}).v75||{};document.getElementById('promptV75State').textContent='saúde do clique v75: veredito='+(v75.verdict||'not_collected')+' cliques='+(v75.clicks||0)+'/'+(v75.clicks_target||10)+' extras='+(v75.bounce_events||0)+' soltando segurando='+(v75.dropouts||0)+' menor intervalo='+(v75.min_gap_ms||0)+'ms próximo passo: '+(v75.next_action_pt||'—');var v76=(d.v35||{}).v76||{};document.getElementById('promptV76State').textContent='saúde da roda v76: veredito='+(v76.verdict||'not_collected')+' estalos='+(v76.steps_leg1||0)+'+'+(v76.steps_leg2||0)+'/'+(v76.steps_target||10)+' para trás='+(v76.reverse_events||0)+' extras='+((v76.burst_events||0)+(v76.multi_reports||0))+' menor intervalo='+(v76.min_gap_ms||0)+'ms próximo passo: '+(v76.next_action_pt||'—');var v77=(d.v35||{}).v77||{};document.getElementById('promptV77State').textContent='saúde do botão de mirar v77: veredito='+(v77.verdict||'not_collected')+' cliques='+(v77.clicks||0)+'/'+(v77.clicks_target||10)+' extras='+(v77.bounce_events||0)+' soltando segurando='+(v77.dropouts||0)+' menor intervalo='+(v77.min_gap_ms||0)+'ms próximo passo: '+(v77.next_action_pt||'—');var v78=(d.v35||{}).v78||{};document.getElementById('promptV78State').textContent='flick rápido v78: veredito='+(v78.verdict||'not_collected')+' flicks='+(v78.flicks||0)+'/'+(v78.flicks_target||5)+' teto='+(v78.clip_reports||0)+' reports em '+(v78.clip_flicks||0)+' flicks inversões='+(v78.reversal_events||0)+' pico='+(v78.peak_report||0)+' melhor='+(v78.best_cps||0)+' counts/s próximo passo: '+(v78.next_action_pt||'—');var v79=(d.v35||{}).v79||{};document.getElementById('promptV79State').textContent='teclado W v79: veredito='+(v79.verdict||'not_collected')+' toques='+(v79.taps||0)+'/'+(v79.taps_target||10)+' extras='+(v79.chatter_events||0)+' soltando segurando='+(v79.dropouts||0)+' menor intervalo='+(v79.min_gap_ms||0)+'ms próximo passo: '+(v79.next_action_pt||'—');var v80=(d.v35||{}).v80||{};document.getElementById('promptV80State').textContent='qualidade PC v80: veredito='+(v80.verdict||'not_collected')+' limpos='+(v80.clean||0)+'/'+(v80.total||10)+' alertas='+(v80.warn||0)+' defeitos='+(v80.fault||0)+' inconclusivos='+(v80.inconclusive||0)+' faltando='+(v80.pending||0)+(v80.worst_id?' pior='+v80.worst_id+' ('+(v80.worst_state||'')+')':'')+' próximo passo: '+(v80.next_action_pt||'—');var v81=(d.v35||{}).v81||{};document.getElementById('promptV81State').textContent='pronto para jogar v81: veredito='+(v81.verdict||'not_collected')+' portões='+(v81.gates_ok||0)+'/'+(v81.gates_total||7)+' pode jogar='+(v81.ready_to_play?'sim':'não')+' mira crua='+(v81.raw_ready?'sim':'não')+(v81.blocker_id?' falta='+v81.blocker_id:'')+' próximo passo: '+(v81.next_action_pt||'—');var v82=(d.v35||{}).v82||{};window.__lunaDiag82=v82.share_text_pt||'';document.getElementById('promptV82State').textContent='diagnóstico em 1 botão v82: veredito='+(v82.verdict||'not_collected')+(v82.worst_id?' pior='+v82.worst_id:'')+' próximo passo: '+(v82.next_action_pt||'—');var v83=(d.v35||{}).v83||{};document.getElementById('promptV83State').textContent='estabilidade da sessão v83: veredito='+(v83.verdict||'not_collected')+' sequência='+Math.floor((v83.streak_s||0)/60)+'min maior='+Math.floor((v83.longest_streak_s||0)/60)+'min meta 30min='+(v83.goal_pct||0)+'% interrupções='+(v83.interruptions||0)+(v83.last_interrupt_id?' última='+v83.last_interrupt_id:'')+' próximo passo: '+(v83.next_action_pt||'—');var v84=(d.v35||{}).v84||{};document.getElementById('promptV84State').textContent='tempo de recuperação v84: veredito='+(v84.verdict||'not_collected')+' quedas='+(v84.episodes||0)+' recuperou='+(v84.recoveries||0)+' última='+((v84.last_recovery_s>=0)?v84.last_recovery_s+'s':'—')+' pior='+(v84.worst_recovery_s||0)+'s'+(v84.down_now?' fora há '+(v84.current_down_s||0)+'s':'')+(v84.blocker_id?' motivo='+v84.blocker_id:'')+' próximo passo: '+(v84.next_action_pt||'—');var v85=(d.v35||{}).v85||{};document.getElementById('promptV85State').textContent='tempo até jogar v85: veredito='+(v85.verdict||'not_collected')+' jogável em='+((v85.time_to_playable_s>=0)?v85.time_to_playable_s+'s':'—')+' mira crua em='+((v85.time_to_ready_s>=0)?v85.time_to_ready_s+'s':'—')+' esperando='+((v85.waiting_observed_s||0))+'s'+(v85.slowest_blocker_id?' portão mais lento='+v85.slowest_blocker_id+' ('+(v85.slowest_blocker_s||0)+'s)':'')+(v85.current_blocker_id?' falta='+v85.current_blocker_id:'')+' próximo passo: '+(v85.next_action_pt||'—');var v86=(d.v35||{}).v86||{};document.documentElement.classList.toggle('tv-readable',!!v86.live);document.getElementById('promptV86State').textContent='modo TV legível v86: veredito='+(v86.verdict||'not_collected')+' salvo='+(v86.saved?'ligado':'desligado')+' agora='+(v86.live?'ligado':'desligado')+' fonte='+(v86.font_pct||100)+'%'+(v86.restored_on?' voltou do boot anterior':'')+(v86.save_pending?' salvando de novo…':'')+' próximo passo: '+(v86.next_action_pt||'—');var v87=(d.v35||{}).v87||{};document.getElementById('promptV87State').textContent='mirar por toque v87: veredito='+(v87.verdict||'not_collected')+' salvo='+(v87.saved?'ligado':'desligado')+' agora='+(v87.live?'ligado':'desligado')+' mira travada='+(v87.latch_active?'sim':'não')+' botão direito='+(v87.physical_down?'apertado':'solto')+(v87.restored_on?' voltou do boot anterior':'')+(v87.save_pending?' salvando de novo…':'')+' próximo passo: '+(v87.next_action_pt||'—');var v88=(d.v35||{}).v88||{};document.getElementById('promptV88State').textContent='correr por toque v88: veredito='+(v88.verdict||'not_collected')+' salvo='+(v88.saved?'ligado':'desligado')+' agora='+(v88.live?'ligado':'desligado')+' correr travado='+(v88.latch_active?'sim':'não')+' Shift='+(v88.physical_down?'apertado':'solto')+(v88.restored_on?' voltou do boot anterior':'')+(v88.save_pending?' salvando de novo…':'')+' próximo passo: '+(v88.next_action_pt||'—');var v89=(d.v35||{}).v89||{};document.getElementById('promptV89State').textContent='andar por toque v89: veredito='+(v89.verdict||'not_collected')+' salvo='+(v89.saved?'ligado':'desligado')+' agora='+(v89.live?'ligado':'desligado')+' andar travado='+(v89.latch_active?'sim':'não')+' W='+(v89.physical_down?'apertado':'solto')+(v89.restored_on?' voltou do boot anterior':'')+(v89.save_pending?' salvando de novo…':'')+' próximo passo: '+(v89.next_action_pt||'—');var v90=(d.v35||{}).v90||{};document.getElementById('promptV90State').textContent='agachar por toque v90: veredito='+(v90.verdict||'not_collected')+' salvo='+(v90.saved?'ligado':'desligado')+' agora='+(v90.live?'ligado':'desligado')+' agachado travado='+(v90.latch_active?'sim':'não')+' Ctrl='+(v90.physical_down?'apertado':'solto')+(v90.restored_on?' voltou do boot anterior':'')+(v90.save_pending?' salvando de novo…':'')+' próximo passo: '+(v90.next_action_pt||'—');ackBtn.textContent=v65.quarantine_ready?'Guardar registro corrompido de lado':'A mudança é minha — adotar combo novo';
+var v91=(d.v35||{}).v91||{};document.getElementById('promptV91State').textContent='roda de armas por toque v91: veredito='+(v91.verdict||'not_collected')+' salvo='+(v91.saved?'ligado':'desligado')+' agora='+(v91.live?'ligado':'desligado')+' roda aberta travada='+(v91.latch_active?'sim':'não')+' Tab='+(v91.physical_down?'apertado':'solto')+(v91.restored_on?' voltou do boot anterior':'')+(v91.save_pending?' salvando de novo…':'')+' próximo passo: '+(v91.next_action_pt||'—');ackBtn.textContent=v65.quarantine_ready?'Guardar registro corrompido de lado':'A mudança é minha — adotar combo novo';
+    document.getElementById('promptV53State').textContent='coletor de identidade v53: veredito='+(v53.verdict||'not_collected')+' provado='+(v53.proven?'sim':'não')+' rodadas='+(v53.rounds||0)+' fonte='+(v53.source_path||'nenhuma')+' último erro='+(v53.last_error||'none');
+    var v35=d.v35||{},ps=v35.prompts||[],v36=v35.v36||{},v37=v35.v37||{},v38=v35.v38||{},ps38=v38.prompts||[],v39=v35.v39||{},ps39=v39.prompts||[],v40=v39.v40||{},ps40=v40.prompts||[],acts39=v39.actions||[],v45=v35.v45||{},v46=v35.v46||{},v47=v35.v47||{};
+    document.getElementById('promptV35State').textContent=
+      'prompts v35/v36: preset='+(v35.preset||'manual')+' resolvidos='+(v35.resolved||0)+'/'+(v35.total||0)+
+      ' alterados='+(v35.changed||0)+' keycaps planejados='+(v36.planned||0)+
+      ' (segurar='+(v36.hold||0)+' mouse='+(v36.mouse||0)+' roda='+(v36.wheel||0)+
+      ' chord='+(v36.chord||0)+' cabem='+(v36.labels_fit||0)+'/'+(v36.labels_total||0)+')'+
+      ' layout='+(v37.layout||'us')+' legendas do layout='+(v37.relabeled||0)+
+      ' mnemônicos v45='+(v45.mode||'positional')+' movimento impresso='+(v45.movement_cluster||'WASD')+' mapa='+(v45.map_label||'?')+' ('+(v45.map_position||'?')+') movidos='+(v45.changed||0)+' recusados-conflito='+(v45.refused_conflict||0)+
+      ' saúde/scanner v46: escalações='+(v46.escalations||0)+' último='+(v46.last_reason||'none')+' cache paths='+(v46.cache_paths||0)+' pulados='+(v46.cache_skipped||0)+' debounce='+(v46.debounce_hits||0)+
+      ' polling v47: medido='+(v47.measured_hz||0)+'Hz classe='+(v47.class_hz||0)+' pico='+(v47.peak_class_hz||0)+' nominal='+(v47.nominal_hz||'desconhecido')+' gargalo='+(v47.verdict||'unknown_no_evidence')+' timeout poll='+(v47.poll_timeout_ms===undefined?2:v47.poll_timeout_ms)+'ms'+
+      ' cobertura v38='+(v38.coverage_planned||0)+'/'+(v38.coverage_total||0)+
+      ' (estendidos planejados='+(v38.planned||0)+'/'+(v38.total||0)+
+      ' segurar='+(v38.hold||0)+' combo='+(v38.combo||0)+
+      ' segurar+combo='+(v38.hold_combo||0)+
+      ' ambiguos mantém='+(v38.ambiguous_refused||0)+') '+
+      'auditoria v40: cobertura ações '+(v40.classified||0)+'/'+(v40.total_actions||0)+' classificadas'+
+      ' (planejadas='+(v40.planned||0)+' ambiguas='+(v40.ambiguous||0)+
+      ' sem prompt por desenho='+(v40.no_prompt||0)+' faltando='+(v40.missing||0)+' gaps fechados='+(v40.gaps_closed||0)+
+      (v40.missing?': '+acts39.filter(function(x){return x.class==='faltando';}).map(function(x){return x.context+'/'+x.action;}).join(', '):'')+
+      ') cobertura prompts v40='+(v40.coverage_planned||0)+'/'+(v40.coverage_total||0)+' '+
+      ' renderer='+(v35.renderer_ready?'provado':'não provado (não troca ícone ainda)')+' · '+
+      ps.map(function(x){return x.ps_prompt+'→'+(x.keycap_label||x.key||'sem tecla')+
+        (x.keycap_gesture==='hold'?' (segurar)':'')+' ('+x.action+'/'+x.context+
+        (x.source==='binding'?', binding':', factory')+
+        (x.plan_allowed?', plano pronto':', mantém: '+(x.plan_reason||x.reason))+')';}).join(' · ')+
+      ' || estendidos: '+ps38.map(function(x){return x.ps_prompt+'→'+(x.keycap_label||x.key||'sem tecla')+
+        (x.gesture&&x.gesture!=='tap'?' ('+x.gesture+(x.hold_ms?' ~'+x.hold_ms+'ms':'')+')':'')+
+        ' ('+x.action+'/'+x.context+(x.plan_allowed?', plano pronto':', mantém: '+x.reason)+')';}).join(' · ')+
+      ' || suplemento v39: '+ps39.map(function(x){return x.ps_prompt+'→'+(x.keycap_label||x.key||'sem tecla')+
+        ' ('+x.action+'/'+x.context+(x.plan_allowed?', plano pronto':', mantém: '+x.reason)+')';}).join(' · ');
     btn.textContent='Ícones reais: '+(v.toggle_on?'ON — tocar desliga (kill switch)':'OFF (padrão seguro) — tocar liga');
-    btn.disabled=!tok; exp.disabled=!tok; bak.disabled=!tok;
+    btn.disabled=!tok; exp.disabled=!tok; bak.disabled=!tok; lay.disabled=!tok; mn.disabled=!tok;
+    if(document.activeElement!==lay&&v37.layout)lay.value=v37.layout;
+    if(document.activeElement!==mn&&v45.mode)mn.value=v45.mode;
     if(document.activeElement!==exp)exp.checked=!!v.experimental_ack;
     if(document.activeElement!==bak)bak.checked=!!v.backup_confirmed;
   }
@@ -330,6 +548,8 @@ button,select,input{min-height:56px}
   btn.onclick=function(){if(cur&&cur.v25)send({on:cur.v25.toggle_on?'0':'1'});};
   exp.onchange=function(){send({experimental:exp.checked?'1':'0'});};
   bak.onchange=function(){send({backup_confirmed:bak.checked?'1':'0'});};
+  lay.onchange=function(){send({layout:lay.value});};
+  mn.onchange=function(){send({mnemonics:mn.value});};
   poll();setInterval(poll,3000);
   var exfScene=document.getElementById('exfScene'),exfProg=document.getElementById('exfProgress'),
       exfVm=document.getElementById('exfVmmap'),exfCap=document.getElementById('exfCaptureBtn'),
@@ -496,6 +716,24 @@ function renderHidV22(s){
  set("max_batch",fmt(pick("max_batch","usb_max_batch")));
  set("frame",(fh===undefined&&ct===undefined)?"— aguardando API":fmt(fh)+" hits / "+fmt(ct)+" ms");
  set("layer",fmt(pick("layer_name","layer")));
+ const kbMax=pick("kb_keys_max"),kbOver=pick("kb_over6_reports");
+ set("nkro",(kbMax===undefined&&kbOver===undefined)?"— aguardando API":"max "+fmt(kbMax)+" teclas · >6 em "+fmt(kbOver)+" reports");
+ const consP=pick("consumer_present"),consR=pick("consumer_reports"),consU=pick("consumer_unknown"),idleOk=pick("set_idle_ok"),idleFail=pick("set_idle_fail");
+ set("consumer",consP===undefined?"— aguardando API":(Number(consP)?"capturada":"não detectada")+" · "+fmt(consR)+" reports · desconhecidos "+fmt(consU)+" · SET_IDLE ok "+fmt(idleOk)+"/falha "+fmt(idleFail));
+ const ledP=pick("led_present"),ledCaps=pick("led_caps"),ledNum=pick("led_num"),ledScr=pick("led_scroll"),ledOk=pick("led_reports_ok"),ledFail=pick("led_reports_fail");
+ set("leds",ledP===undefined?"— aguardando API":(Number(ledP)?"sincronizados":"não detectados")+" · Caps "+(Number(ledCaps)?"ON":"off")+" · Num "+(Number(ledNum)?"ON":"off")+" · Scroll "+(Number(ledScr)?"ON":"off")+" · SET_REPORT ok "+fmt(ledOk)+"/falha "+fmt(ledFail));
+ const rsA=pick("resync_attempts"),rsOk=pick("resync_ok"),rsFail=pick("resync_fail"),rsWhy=pick("resync_last_reason"),rsKb=pick("resync_kb_age_ms"),rsMs=pick("resync_mouse_age_ms");
+ set("resync",rsA===undefined?"— aguardando API":"GET_REPORT tentativas "+fmt(rsA)+" · ok "+fmt(rsOk)+"/falha "+fmt(rsFail)+" · último "+fmt(rsWhy)+" · idade kb "+fmt(rsKb)+" ms/mouse "+fmt(rsMs)+" ms");
+ const v46e=pick("v46_escalations"),v46why=pick("v46_last_reason"),v46cs=pick("v46_consec_stall"),v46co=pick("v46_consec_other"),v46ct=pick("v46_consec_start"),v46cp=pick("v46_cache_paths"),v46sk=pick("v46_cache_skipped"),v46rp=pick("v46_cache_reprobes"),v46db=pick("v46_debounce_hits");
+ set("v46",v46e===undefined?"— aguardando API":"escalações recovery "+fmt(v46e)+" · último "+fmt(v46why)+" · streak stall/outro/start "+fmt(v46cs)+"/"+fmt(v46co)+"/"+fmt(v46ct)+" · scanner cache paths "+fmt(v46cp)+" pulados "+fmt(v46sk)+" reprobes "+fmt(v46rp)+" debounce replug "+fmt(v46db));
+ const v47m=pick("v47_measured_hz"),v47c=pick("v47_class_hz"),v47pk=pick("v47_peak_class_hz"),v47nom=pick("v47_nominal_hz"),v47vd=pick("v47_verdict"),v47to=pick("v47_poll_timeout_ms"),v47hs=pick("v47_hs_proven"),v47bt=pick("v47_max_batch"),v47late=pick("v47_poll_late"),v47p99=pick("v47_gap_p99_us"),v47age=pick("v47_evidence_age_ms"),v47tr=pick("v47_drain_transitions"),v47bl=pick("v47_backlog_drains");
+ set("v47",v47m===undefined?"— aguardando API":"medido "+fmt(v47m)+" Hz · classe "+fmt(v47c)+" Hz (pico "+fmt(v47pk)+") · nominal "+(Number(v47nom)?fmt(v47nom)+" Hz":"desconhecido")+" · gargalo "+fmt(v47vd)+" · timeout poll "+fmt(v47to)+" ms"+(Number(v47hs)?" · HS provado":"")+" · batch "+fmt(v47bt)+" late "+fmt(v47late)+" · gap p99 "+fmt(v47p99)+" µs · evidência há "+fmt(v47age)+" ms · transições drain "+fmt(v47tr)+" backlog "+fmt(v47bl));
+ const v48p=pick("v48_passes"),v48sl=pick("v48_slices"),v48vd=pick("v48_verdict"),v48lp=pick("v48_last_paths"),v48pr=pick("v48_last_probes"),v48sk=pick("v48_last_skips"),v48ef=pick("v48_total_extended_finds"),v48ms=pick("v48_last_duration_ms"),v48mx=pick("v48_max_duration_ms"),v48bo=pick("v48_backoffs");
+ set("v48",v48p===undefined?"— aguardando API":"passadas "+fmt(v48p)+" · fatias "+fmt(v48sl)+" (primário 90 + ~20 estendidos/passada) · última: "+fmt(v48lp)+" paths, "+fmt(v48pr)+" probes, "+fmt(v48sk)+" pulados, "+fmt(v48ms)+" ms (máx "+fmt(v48mx)+") · achados fora da faixa v47: "+fmt(v48ef)+" · custo "+fmt(v48vd)+" · backoffs "+fmt(v48bo));
+ const v49r=pick("v49_reports"),v49e=pick("v49_emitted"),v49why=pick("v49_reason"),v49rb=pick("v49_rebases"),v49j=pick("v49_jumps"),v49tip=pick("v49_tip_releases"),v49rx=pick("v49_range_x"),v49ry=pick("v49_range_y"),v49a=pick("v49_active");
+ set("v49",v49r===undefined?"— aguardando API":(Number(v49r)?"trackball/trackpad/tablet ativo":"nenhum ponteiro absoluto visto")+" · reports "+fmt(v49r)+" · deltas "+fmt(v49e)+" · rebases "+fmt(v49rb)+" (saltos suprimidos "+fmt(v49j)+", soltar dedo/caneta "+fmt(v49tip)+") · faixa "+fmt(v49rx)+"×"+fmt(v49ry)+" · estado "+fmt(v49why)+(Number(v49a)?" · ativo":""));
+ const v50why=pick("v50_verdict"),v50p=pick("v50_parsed"),v50l=pick("v50_large_ok"),v50o=pick("v50_over_cap"),v50md=pick("v50_max_desc_len"),v50mf=pick("v50_max_fields"),v50mr=pick("v50_max_report");
+ set("v50",v50why===undefined?"— aguardando API":(Number(v50l)?"device grande aceito (v50)":"nenhum device grande visto")+" · descriptors "+fmt(v50p)+" · grandes aceitos "+fmt(v50l)+" · recusados "+fmt(v50o)+" · maior desc "+fmt(v50md)+" B · campos "+fmt(v50mf)+" · report "+fmt(v50mr)+" B · estado "+fmt(v50why));
  const menu=(s&&s.menu)||{};
  const aimLabel=menu.aim_label||inp.aim_label||"";
  if(aimLabel) $("aimBanner").innerHTML="<b>"+esc(aimLabel)+"</b>";

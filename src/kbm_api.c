@@ -9,12 +9,74 @@
 #include "kbm_v25.h"
 #include "kbm_v31.h"
 #include "kbm_exf_collect.h"
+#include "kbm_v34.h"
+#include "kbm_v35.h"
+#include "kbm_v36.h"
+#include "kbm_v37.h"
+#include "kbm_v38.h"
+#include "kbm_v39.h"
+#include "kbm_v40.h"
+#include "kbm_v45.h"
+#include "kbm_v51.h"
+#include "kbm_v52.h"
+#include "kbm_v53.h"
+#include "kbm_v54.h"
+#include "kbm_v55.h"
+#include "kbm_v56.h"
+#include "kbm_v57.h"
+#include "kbm_v58.h"
+#include "kbm_v59.h"
+#include "kbm_v60.h"
+#include "kbm_v61.h"
+#include "kbm_v62.h"
+#include "kbm_v63.h"
+#include "kbm_v64.h"
+#include "kbm_v65.h"
+#include "kbm_v66.h"
+#include "kbm_v67.h"
+#include "kbm_v68.h"
+#include "kbm_v69.h"
+#include "kbm_v70.h"
+#include "kbm_v71.h"
+#include "kbm_v72.h"
+#include "kbm_v73.h"
+#include "kbm_v86.h"
+#include "kbm_v87.h"
+#include "kbm_v88.h"
+#include "kbm_v89.h"
+#include "kbm_v90.h"
+#include "kbm_v91.h"
+#include "kbm_v74.h"
+#include "kbm_v75.h"
+#include "kbm_v76.h"
+#include "kbm_v77.h"
+#include "kbm_v78.h"
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
 #endif
 #ifndef KBM_LAYER_PASSENGER
 #define KBM_LAYER_PASSENGER 6 /* v22 */
 #endif
+
+/* v65: one-shot human ack/quarantine request, set by the
+ * token-gated /api/combo_ack under the API lock and consumed
+ * by the next prompt-icons evaluation under the same lock.
+ * The code binds it to the exact state shown to the human;
+ * kbm_v65 refuses it by name if that state moved. */
+static int g_v65_pending_action;
+static char g_v65_pending_code[16];
+static char g_v65_last_verdict[44];
+static char g_v65_last_pt[224];
+
+static uint64_t v65_fingerprint(const void *data, size_t len) {
+    const unsigned char *p = (const unsigned char *)data;
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +137,8 @@ int kbm_config_bind(KbmConfig *c, const char *profile, const char *action, int s
             if (fight && (p->a[i].key[0] == code || p->a[i].key[1] == code)) return -2;
         }
     }
+    kbm_v34_snapshot(p, "bind"); /* v34: every live edit is undoable */
+    p->binding_preset[0] = 0;
     if (code) {
         for (int i = 0; i < p->n; ++i) {
             for (int s = 0; s < 2; ++s) {
@@ -463,15 +527,145 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
                      "\"max_packet\":%d,\"req_len\":%d,\"max_abs_dx\":%d,\"max_abs_dy\":%d,"
                      "\"max_dx\":%d,\"max_dy\":%d,\"clip_127_hits\":%u,\"boot_clip_127_hits\":%u,"
                      "\"polling_hz\":%d,\"poll_hz_est\":%d,\"gap_us_p50\":%u,\"gap_us_p95\":%u,"
-                     "\"gap_us_max\":%u,\"max_batch\":%u,\"reports\":%u,\"fallback_reason\":",
+                     "\"gap_us_p99\":%u,\"gap_us_max\":%u,\"max_batch\":%u,\"reports\":%u,"
+                     "\"kb_keys_max\":%d,\"kb_last_count\":%d,"
+                     "\"kb_over6_reports\":%u,\"kb_truncated_reports\":%u,"
+                     "\"consumer_present\":%d,\"consumer_iface\":%d,"
+                     "\"consumer_reports\":%u,\"consumer_last_count\":%d,"
+                     "\"consumer_unknown\":%u,\"set_idle_ok\":%d,"
+                     "\"set_idle_fail\":%d,"
+                     "\"led_present\":%d,\"led_iface\":%d,"
+                     "\"led_caps\":%d,\"led_num\":%d,\"led_scroll\":%d,"
+                     "\"led_reports_ok\":%u,\"led_reports_fail\":%u",
                  s.hid.bits_x, s.hid.bits_y, s.hid.xy_bits, s.hid.xy_bits,
                  s.hid.b_interval, s.hid.b_interval_ms, s.hid.b_interval_ms, s.hid.usb_speed, s.hid.interval_us, s.hid.nominal_hz,
                  s.hid.max_packet, s.hid.req_len, s.hid.max_abs_dx, s.hid.max_abs_dy,
                  s.hid.max_abs_dx, s.hid.max_abs_dy, s.hid.clip_127_hits,
                  s.hid.clip_127_hits, s.hid.polling_hz, s.hid.polling_hz,
-                 s.hid.gap_us_p50, s.hid.gap_us_p95, s.hid.gap_us_max,
-                 s.hid.max_batch, s.hid.reports);
+                 s.hid.gap_us_p50, s.hid.gap_us_p95, s.hid.gap_us_p99,
+                 s.hid.gap_us_max,
+                 s.hid.max_batch, s.hid.reports, s.hid.kb_keys_max,
+                 s.hid.kb_last_count, s.hid.kb_over6_reports,
+                 s.hid.kb_truncated_reports,
+                 s.hid.consumer_present, s.hid.consumer_iface,
+                 s.hid.consumer_reports, s.hid.consumer_last_count,
+                 s.hid.consumer_unknown, s.hid.set_idle_ok,
+                 s.hid.set_idle_fail, s.hid.led_present, s.hid.led_iface,
+                 s.hid.led_caps, s.hid.led_num, s.hid.led_scroll,
+                 s.hid.led_reports_ok, s.hid.led_reports_fail);
+    /* Second hid fmt call: one call outgrew kbm_json_fmt's
+     * 1024-byte scratch when gap_us_p99 landed (v47). */
+    kbm_json_fmt(&j, ",\"resync_attempts\":%u,\"resync_ok\":%u,"
+                     "\"resync_fail\":%u,\"resync_kb_age_ms\":%d,"
+                     "\"resync_mouse_age_ms\":%d,"
+                     "\"v46_escalations\":%u,\"v46_consec_stall\":%u,"
+                     "\"v46_consec_other\":%u,\"v46_consec_start\":%u,"
+                     "\"v46_cache_paths\":%zu,\"v46_cache_skipped\":%u,"
+                     "\"v46_cache_reprobes\":%u,\"v46_debounce_hits\":%u,"
+                     "\"fallback_reason\":",
+                 s.hid.resync_attempts, s.hid.resync_ok, s.hid.resync_fail,
+                 s.hid.resync_kb_age_ms, s.hid.resync_mouse_age_ms,
+                 s.hid.v46.escalations, s.hid.v46.consec_stall,
+                 s.hid.v46.consec_other, s.hid.v46.consec_start,
+                 s.hid.v46.cache_paths, s.hid.v46.cache_skipped,
+                 s.hid.v46.cache_reprobes, s.hid.v46.debounce_hits);
     kbm_json_str(&j, s.hid.fallback_reason);
+    kbm_json_raw(&j, ",\"resync_last_reason\":");
+    kbm_json_str(&j, s.hid.resync_last_reason[0]
+                     ? s.hid.resync_last_reason : "none");
+    kbm_json_raw(&j, ",\"v46_last_reason\":");
+    kbm_json_str(&j, s.hid.v46.last_reason[0]
+                     ? s.hid.v46.last_reason : "none");
+    kbm_json_raw(&j, ",\"v47_verdict\":");
+    kbm_json_str(&j, s.hid.v47.verdict[0]
+                     ? s.hid.v47.verdict : "unknown_no_evidence");
+    /* v47 numeric fields in their own fmt call: the hid fmt above
+     * already fills kbm_json_fmt's 1024-byte scratch. */
+    kbm_json_fmt(&j, ",\"v47_measured_hz\":%d,\"v47_window_hz\":%d,"
+                     "\"v47_gap_hz\":%d,\"v47_class_hz\":%d,"
+                     "\"v47_peak_class_hz\":%d,\"v47_nominal_hz\":%d,"
+                     "\"v47_poll_timeout_ms\":%d,\"v47_hs_proven\":%d,"
+                     "\"v47_sleep_mode\":%d,\"v47_max_batch\":%u,"
+                     "\"v47_poll_late\":%u,\"v47_reports_window\":%u,"
+                     "\"v47_gap_p50_us\":%u,\"v47_gap_p95_us\":%u,"
+                     "\"v47_gap_p99_us\":%u,\"v47_gap_max_us\":%u,"
+                     "\"v47_evidence_age_ms\":%d,"
+                     "\"v47_drain_transitions\":%u,"
+                     "\"v47_backlog_drains\":%u",
+                 s.hid.v47.measured_hz, s.hid.v47.window_hz,
+                 s.hid.v47.gap_hz, s.hid.v47.class_hz,
+                 s.hid.v47.peak_class_hz, s.hid.v47.nominal_hz,
+                 s.hid.v47.poll_timeout_ms, s.hid.v47.hs_proven,
+                 s.hid.v47.sleep_mode, s.hid.v47.max_batch,
+                 s.hid.v47.poll_late, s.hid.v47.reports_window,
+                 s.hid.v47.gap_p50_us, s.hid.v47.gap_p95_us,
+                 s.hid.v47.gap_p99_us, s.hid.v47.gap_max_us,
+                 s.hid.v47.evidence_age_ms,
+                 s.hid.v47.drain_transitions,
+                 s.hid.v47.backlog_drains);
+    /* v48 extended scan range: verdict string + numeric fields in
+     * their own calls (same 1024-byte scratch rule as v47). */
+    kbm_json_raw(&j, ",\"v48_verdict\":");
+    kbm_json_str(&j, s.hid.v48.verdict[0]
+                     ? s.hid.v48.verdict : "unknown_no_pass");
+    kbm_json_fmt(&j, ",\"v48_passes\":%u,\"v48_slices\":%u,"
+                     "\"v48_slice\":%u,\"v48_primary_paths\":%u,"
+                     "\"v48_extended_paths\":%u,"
+                     "\"v48_extended_per_pass\":%u,"
+                     "\"v48_last_paths\":%u,\"v48_last_probes\":%u,"
+                     "\"v48_last_skips\":%u,\"v48_last_finds\":%u,"
+                     "\"v48_last_extended_finds\":%u,"
+                     "\"v48_last_duration_ms\":%u,"
+                     "\"v48_max_duration_ms\":%u,"
+                     "\"v48_total_probes\":%u,\"v48_total_skips\":%u,"
+                     "\"v48_total_finds\":%u,"
+                     "\"v48_total_extended_finds\":%u,"
+                     "\"v48_backoffs\":%u,\"v48_speedups\":%u",
+                 s.hid.v48.passes, s.hid.v48.slices, s.hid.v48.slice,
+                 s.hid.v48.primary_paths, s.hid.v48.extended_paths,
+                 s.hid.v48.extended_per_pass, s.hid.v48.last_paths,
+                 s.hid.v48.last_probes, s.hid.v48.last_skips,
+                 s.hid.v48.last_finds, s.hid.v48.last_extended_finds,
+                 s.hid.v48.last_duration_ms, s.hid.v48.max_duration_ms,
+                 s.hid.v48.total_probes, s.hid.v48.total_skips,
+                 s.hid.v48.total_finds, s.hid.v48.total_extended_finds,
+                 s.hid.v48.backoffs, s.hid.v48.speedups);
+    /* v49 absolute pointer: reason string + numeric fields. */
+    kbm_json_raw(&j, ",\"v49_reason\":");
+    kbm_json_str(&j, s.hid.v49.reason[0]
+                     ? s.hid.v49.reason : "unknown_no_sample");
+    kbm_json_fmt(&j, ",\"v49_reports\":%u,\"v49_emitted\":%u,"
+                     "\"v49_rebases\":%u,\"v49_jumps\":%u,"
+                     "\"v49_stale\":%u,\"v49_tip_releases\":%u,"
+                     "\"v49_clamped\":%u,\"v49_relative_seen\":%u,"
+                     "\"v49_last_dx\":%d,\"v49_last_dy\":%d,"
+                     "\"v49_range_x\":%d,\"v49_range_y\":%d,"
+                     "\"v49_active\":%d",
+                 s.hid.v49.reports, s.hid.v49.emitted,
+                 s.hid.v49.rebases, s.hid.v49.jumps,
+                 s.hid.v49.stale, s.hid.v49.tip_releases,
+                 s.hid.v49.clamped, s.hid.v49.relative_seen,
+                 s.hid.v49.last_dx, s.hid.v49.last_dy,
+                 s.hid.v49.range_x, s.hid.v49.range_y,
+                 s.hid.v49.active);
+    /* v50 large descriptor/report: verdict string + numeric fields. */
+    kbm_json_raw(&j, ",\"v50_verdict\":");
+    kbm_json_str(&j, s.hid.v50.verdict[0]
+                     ? s.hid.v50.verdict : "unknown_no_descriptor");
+    kbm_json_fmt(&j, ",\"v50_parsed\":%u,\"v50_large_ok\":%u,"
+                     "\"v50_over_cap\":%u,\"v50_parse_fail\":%u,"
+                     "\"v50_max_desc_len\":%u,\"v50_max_fields\":%u,"
+                     "\"v50_max_report\":%u,\"v50_last_desc_len\":%u,"
+                     "\"v50_last_fields\":%u,\"v50_last_report\":%u,"
+                     "\"v50_cap_desc\":%u,\"v50_cap_fields\":%u,"
+                     "\"v50_cap_report\":%u,\"v50_large_active\":%d",
+                 s.hid.v50.parsed, s.hid.v50.large_ok,
+                 s.hid.v50.over_cap, s.hid.v50.parse_fail,
+                 s.hid.v50.max_desc_len, s.hid.v50.max_fields,
+                 s.hid.v50.max_report, s.hid.v50.last_desc_len,
+                 s.hid.v50.last_fields, s.hid.v50.last_report,
+                 s.hid.v50.cap_desc, s.hid.v50.cap_fields,
+                 s.hid.v50.cap_report, s.hid.v50.large_active);
     {   /* Gate1 B4: Boot protocol clips deltas at +-127: flicks lose
          * counts. Warn loudly instead of a silent counter. */
         int boot = s.hid.protocol == 0 || !strcmp(s.hid.protocol_name, "boot");
@@ -904,6 +1098,1921 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
         v31key[0] = 0;
     /* v31 decision is the authoritative write_allowed for icons. */
     KbmV31Decision v31d = kbm_v31_decide(&v31cls, v31key_complete, &v31in);
+    /* v35: binding-aware prompt resolution against the live GTA
+     * profile. pc_key/card/shadow follow the key currently bound to
+     * the action (preset/remap), never the factory table. Triangle
+     * prompts still refuse without a proven E x F signal, toggle OFF
+     * wins, and renderer_ready stays 0 (no icon swap is faked). */
+    const KbmProfile *v35prof = kbm_config_profile_c(api->cfg, "gta6");
+    if (!v35prof && api->rt)
+        v35prof = kbm_config_profile_c(api->cfg, api->rt->profile);
+    KbmV35Input v35in = { api->cfg->prompt_icons_enabled, 0,
+        ev.prompt_signal_ok,
+        api->rt ? kbm_layer_from_name(api->rt->layer_name) : -1,
+        0 /* renderer_ready: not proven */ };
+    KbmV35Summary v35sum = kbm_v35_summary(v35prof, &v35in);
+    KbmV36Summary v36sum = kbm_v36_summary(v35prof, &v35in);
+    /* v37: keycap legend follows the chosen keyboard layout. */
+    int layout37 = api->cfg->keyboard_layout;
+    KbmV37Summary v37sum = kbm_v37_summary(layout37, v35prof, &v35in);
+    /* v38: extended combo/hold prompt coverage (52 more prompts,
+     * ambiguity-audited); same gates, renderer still not proven. */
+    KbmV38Summary v38sum = kbm_v38_summary(layout37, v35prof, &v35in);
+    /* v39: reverse audit action -> prompt (161 inventory actions
+     * classified, supplement prompts, named gaps). Structural
+     * counts never move with toggle/kill; renderer still 0. */
+    KbmV39Summary v39sum = kbm_v39_summary(layout37, v35prof, &v35in);
+    KbmV40Summary v40sum = kbm_v40_summary(layout37, v35prof, &v35in);
+    /* v45: layout mnemonics (positional default; letter = mnemonic
+     * actions follow the printed letter, movement stays positional). */
+    KbmV45Summary v45sum = kbm_v45_summary(
+        layout37, api->cfg->layout_mnemonics, v35prof);
+    uint8_t v45map = kbm_v45_effective_key(
+        layout37, api->cfg->layout_mnemonics, v35prof, "map", 0);
+    /* v46: endpoint-health escalations + scanner cache diagnostics
+     * (own lock in the bridge; zeros when no provider, never faked). */
+    KbmV46Diag v46diag;
+    memset(&v46diag, 0, sizeof v46diag);
+    snprintf(v46diag.last_reason, sizeof v46diag.last_reason, "none");
+    if (api->v46_summary) api->v46_summary(api->user, &v46diag);
+    /* v47: measured polling / bottleneck verdict / adaptive drain
+     * (own lock in the bridge; zeros/unknown when no provider). */
+    KbmV47Diag v47diag;
+    memset(&v47diag, 0, sizeof v47diag);
+    snprintf(v47diag.verdict, sizeof v47diag.verdict,
+             "unknown_no_evidence");
+    v47diag.poll_timeout_ms = 2;
+    v47diag.evidence_age_ms = -1;
+    if (api->v47_summary) api->v47_summary(api->user, &v47diag);
+    /* v66: injector deadline grid / tick latency (own lock in the
+     * bridge; honest not_collected when no provider). */
+    KbmV66Diag v66diag;
+    kbm_v66_diag(NULL, 0, &v66diag);
+    if (api->v66_summary) api->v66_summary(api->user, &v66diag);
+    /* v67: raw movement age at flush (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV67Diag v67diag;
+    kbm_v67_diag(NULL, 0, &v67diag);
+    if (api->v67_summary) api->v67_summary(api->user, &v67diag);
+    /* v68: event-driven early wake (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV68Diag v68diag;
+    kbm_v68_diag(NULL, 0, &v68diag);
+    if (api->v68_summary) api->v68_summary(api->user, &v68diag);
+    /* v69: measured DPI calibration (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV69Diag v69diag;
+    kbm_v69_diag(NULL, 0, 0, &v69diag);
+    if (api->v69_summary) api->v69_summary(api->user, &v69diag);
+    /* v70: mouse acceleration linearity (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV70Diag v70diag;
+    kbm_v70_diag(NULL, 0, &v70diag);
+    if (api->v70_summary) api->v70_summary(api->user, &v70diag);
+    /* v71: optional anti-judder (own lock in the bridge). */
+    KbmV71Diag v71diag;
+    kbm_v71_diag(NULL, 0, &v71diag);
+    if (api->v71_summary) api->v71_summary(api->user, &v71diag);
+    /* v72: adaptive anti-judder interval (own lock in bridge). */
+    KbmV72Diag v72diag;
+    kbm_v72_diag(NULL, 0, &v72diag);
+    if (api->v72_summary) api->v72_summary(api->user, &v72diag);
+    /* v73: anti-judder preference remembered across boots. */
+    KbmV73Diag v73diag;
+    kbm_v73_diag(NULL, 0, &v73diag);
+    if (api->v73_summary) api->v73_summary(api->user, &v73diag);
+    /* v86: TV-readable preference remembered across boots. */
+    KbmV86Diag v86diag;
+    kbm_v86_diag(NULL, 0, &v86diag);
+    if (api->v86_summary) api->v86_summary(api->user, &v86diag);
+    /* v87: toggle-aim preference + live latch. */
+    KbmV87Diag v87diag;
+    kbm_v87_diag(NULL, 0, 0, 0, 0, 0, &v87diag);
+    if (api->v87_summary) api->v87_summary(api->user, &v87diag);
+    /* v88: toggle-sprint preference + live latch. */
+    KbmV88Diag v88diag;
+    kbm_v88_diag(NULL, 0, 0, 0, 0, 0, &v88diag);
+    if (api->v88_summary) api->v88_summary(api->user, &v88diag);
+    /* v89: toggle-walk preference + live latch. */
+    KbmV89Diag v89diag;
+    kbm_v89_diag(NULL, 0, 0, 0, 0, 0, 0, &v89diag);
+    if (api->v89_summary) api->v89_summary(api->user, &v89diag);
+    /* v90: toggle-crouch preference + live latch. */
+    KbmV90Diag v90diag;
+    kbm_v90_diag(NULL, 0, 0, 0, 0, 0, 0, &v90diag);
+    if (api->v90_summary) api->v90_summary(api->user, &v90diag);
+    /* v91: toggle-weapon-wheel preference + live latch. */
+    KbmV91Diag v91diag;
+    kbm_v91_diag(NULL, 0, 0, 0, 0, 0, 0, &v91diag);
+    if (api->v91_summary) api->v91_summary(api->user, &v91diag);
+    /* v74: still-mouse jitter test (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV74Diag v74diag;
+    kbm_v74_diag(NULL, 0, &v74diag);
+    if (api->v74_summary) api->v74_summary(api->user, &v74diag);
+    /* v75: click-health test (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV75Diag v75diag;
+    kbm_v75_diag(NULL, 0, &v75diag);
+    if (api->v75_summary) api->v75_summary(api->user, &v75diag);
+    /* v76: scroll-wheel encoder-health test (own lock in the
+     * bridge; honest not_collected when no provider). */
+    KbmV76Diag v76diag;
+    kbm_v76_diag(NULL, 0, &v76diag);
+    if (api->v76_summary) api->v76_summary(api->user, &v76diag);
+    /* v77: aim-button (right) health test (own lock in the
+     * bridge; honest not_collected when no provider). */
+    KbmV77Diag v77diag;
+    kbm_v77_diag(NULL, 0, &v77diag);
+    if (api->v77_summary) api->v77_summary(api->user, &v77diag);
+    /* v78: fast-flick sensor test (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV78Diag v78diag;
+    kbm_v78_diag(NULL, 0, &v78diag);
+    if (api->v78_summary) api->v78_summary(api->user, &v78diag);
+    /* v79: keyboard W health test (own lock in the bridge;
+     * honest not_collected when no provider). */
+    KbmV79Diag v79diag;
+    kbm_v79_diag(NULL, 0, &v79diag);
+    if (api->v79_summary) api->v79_summary(api->user, &v79diag);
+    /* v80: consolidated PC-quality verdict over v66-v79
+     * (read-only fold of the diags above; no new provider). */
+    KbmV80Input v80in;
+    v80in.verdict[KBM_V80_CHECK_TICK] = v66diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_RAW_AGE] = v67diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_DPI] = v69diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_ACCEL] = v70diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_JITTER] = v74diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_CLICK] = v75diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_SCROLL] = v76diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_AIM] = v77diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_FLICK] = v78diag.verdict;
+    v80in.verdict[KBM_V80_CHECK_KEY] = v79diag.verdict;
+    v80in.dpi_deviation_pct = v69diag.deviation_pct;
+    KbmV80Diag v80diag;
+    kbm_v80_evaluate(&v80in, &v80diag);
+    /* v81: one-glance startup readiness (bridge provider
+     * under this same API lock; honest not_collected when
+     * no provider). Read-only, no gate loosened. */
+    KbmV81Diag v81diag;
+    kbm_v81_evaluate(NULL, &v81diag);
+    if (api->v81_summary) api->v81_summary(api->user, &v81diag);
+    /* v48: extended scan range / sliced cost diagnostics. */
+    KbmV48Diag v48diag;
+    kbm_v48_diag(NULL, &v48diag);
+    if (api->v48_summary) api->v48_summary(api->user, &v48diag);
+    /* v49: absolute-pointer diagnostics. */
+    KbmV49Diag v49diag;
+    kbm_v49_diag(NULL, &v49diag);
+    if (api->v49_summary) api->v49_summary(api->user, &v49diag);
+    /* v50: large descriptor/report diagnostics. */
+    KbmV50Diag v50diag;
+    kbm_v50_diag(NULL, &v50diag);
+    if (api->v50_summary) api->v50_summary(api->user, &v50diag);
+    /* v53: system-identity collector (bridge probes candidate
+     * param.json paths for the running title). Default is honest
+     * not_collected; only a v52-proven collection counts below. */
+    KbmV53Diag v53diag;
+    kbm_v53_diag_default(&v53diag);
+    if (api->v53_summary) api->v53_summary(api->user, &v53diag);
+    int v53_proven = v53diag.proven && v53diag.rung1_may_count &&
+                     !strcmp(v53diag.title_id, ev.title_id);
+    /* v54: AOB signature collection for rung 2. Only a finished
+     * scan of THIS title feeds the ladder; xo/truncated/drift
+     * stay unknown (-1), complete zero/not-unique is known -2. */
+    KbmV54Diag v54diag;
+    kbm_v54_diag_default(&v54diag);
+    if (api->v54_summary) api->v54_summary(api->user, &v54diag);
+    int v54_this_title = v54diag.collected &&
+                         !strcmp(v54diag.title_id, ev.title_id);
+    /* v55: site-context collection for rung 3. Only a finished
+     * context verdict of THIS title feeds the ladder; unknown
+     * context (nothing frozen yet) stays -1, a proven mismatch
+     * is known 0, and rung 3 counts only on context_match. */
+    KbmV55Diag v55diag;
+    kbm_v55_diag_default(&v55diag);
+    if (api->v55_summary) api->v55_summary(api->user, &v55diag);
+    int v55_this_title = v55diag.collected &&
+                         !strcmp(v55diag.title_id, ev.title_id);
+    /* v56: cave/state cleanliness for rung 4. Only a finished
+     * verdict of THIS title feeds the ladder; a candidate probe
+     * on an unproven combo and XO/drift stay unknown (-1), a
+     * proven foreign/corrupt cave/state is known 0. */
+    KbmV56Diag v56diag;
+    kbm_v56_diag_default(&v56diag);
+    if (api->v56_summary) api->v56_summary(api->user, &v56diag);
+    int v56_this_title = v56diag.collected &&
+                         !strcmp(v56diag.title_id, ev.title_id);
+    /* v57: writable proof for rung 5, journaled from the real
+     * camera-hook installer. Only a journal of THIS title feeds
+     * the ladder; found-ours/candidate/blocked stay unknown (-1),
+     * a proven-layout write failure is known 0. */
+    KbmV57Diag v57diag;
+    kbm_v57_diag_default(&v57diag);
+    if (api->v57_summary) api->v57_summary(api->user, &v57diag);
+    int v57_this_title = v57diag.collected &&
+                         !strcmp(v57diag.title_id, ev.title_id);
+    /* v58: rollback rehearsal for rung 6, journaled from the staged
+     * drain->restore->quiet->reinstall->resume machine. Only a
+     * journal of THIS title feeds the ladder; timeouts/aborts stay
+     * unknown (-1), a proven restore/reinstall failure is known 0. */
+    KbmV58Diag v58diag;
+    kbm_v58_diag_default(&v58diag);
+    if (api->v58_summary) api->v58_summary(api->user, &v58diag);
+    int v58_this_title = v58diag.collected &&
+                         !strcmp(v58diag.title_id, ev.title_id);
+    /* v59: console-proof bundle for rung 7, built from the rung
+     * 1-6 evidence above for THIS title. On the host no collector
+     * runs, so this stays not_collected; on the console the code
+     * is issued for Miguel's photo, but readiness is not proof:
+     * console_proof_for_ladder stays -1 until an external photo/
+     * log check is frozen into a later release. Nothing is faked. */
+    KbmV59Input v59in;
+    memset(&v59in, 0, sizeof v59in);
+    v59in.collected = ev.title_id[0] &&
+        (v53diag.rounds > 0 || v54_this_title || v55_this_title ||
+         v56_this_title || v57_this_title || v58_this_title);
+    v59in.provenance = v59in.collected ? KBM_V59_PROV_CONSOLE
+                                       : KBM_V59_PROV_NONE;
+    snprintf(v59in.title_id, sizeof v59in.title_id, "%s", ev.title_id);
+    snprintf(v59in.game_version, sizeof v59in.game_version, "%s",
+             v53_proven && v53diag.game_version[0]
+                 ? v53diag.game_version : ev.game_version);
+    v59in.firmware = ev.firmware;
+    v59in.identity_system = v53_proven ? 1 : -1;
+    v59in.aob_one_hit = !v54_this_title ? -1
+        : v54diag.aob_hits_for_ladder == 1 ? 1
+        : v54diag.aob_hits_for_ladder == -2 ? 0 : -1;
+    v59in.expected_bytes = v55_this_title
+        ? v55diag.expected_bytes_for_ladder : -1;
+    v59in.cave_clean = v56_this_title
+        ? v56diag.cave_clean_for_ladder : -1;
+    v59in.writable = v57_this_title
+        ? v57diag.writable_for_ladder : -1;
+    v59in.rollback = v58_this_title
+        ? v58diag.rollback_for_ladder : -1;
+    v59in.profile_key_complete = v31key_complete;
+    v59in.context_hash = v55_this_title ? v55diag.context_hash : 0;
+    v59in.cave_hash = v56_this_title ? v56diag.cave_hash : 0;
+    v59in.state_hash = v56_this_title ? v56diag.state_hash : 0;
+    v59in.pid_write = v57_this_title ? v57diag.pid : -1;
+    v59in.pid_rollback = v58_this_title ? v58diag.pid : -1;
+    /* external_photo_verified stays 0 in runtime: no self-proof. */
+    KbmV59Diag v59diag;
+    kbm_v59_evaluate(&v59in, &v59diag);
+    /* v51: promotion ladder for this combo. Identity is the v53
+     * system collection when proven, else camera_code_match
+     * (circular) or not collected. Nothing is faked. */
+    KbmV51Input v51in;
+    memset(&v51in, 0, sizeof v51in);
+    v51in.title_id = ev.title_id;
+    v51in.game_version = ev.game_version;
+    v51in.firmware = ev.firmware;
+    if (v53_proven && v53diag.game_version[0])
+        v51in.game_version = v53diag.game_version;
+    v51in.identity_source = v53_proven
+        ? KBM_V51_IDENTITY_SYSTEM
+        : ev.version_by_camera_match
+        ? KBM_V51_IDENTITY_CAMERA_MATCH : KBM_V51_IDENTITY_NONE;
+    v51in.aob_hits = v54_this_title ? v54diag.aob_hits_for_ladder
+                   : ev.signature_unique == 1 ? 1
+                   : ev.signature_unique == 0 ? -2 : -1;
+    v51in.expected_bytes_ok = v55_this_title
+        ? v55diag.expected_bytes_for_ladder : -1;
+    v51in.cave_clean = v56_this_title
+        ? v56diag.cave_clean_for_ladder : -1;
+    v51in.writable_ok = v57_this_title
+        ? v57diag.writable_for_ladder : -1;
+    v51in.rollback_rehearsed = v58_this_title
+        ? v58diag.rollback_for_ladder : -1;
+    v51in.console_proof = v59diag.console_proof_for_ladder;
+    v51in.profile_key_complete = v31key_complete;
+    KbmV51Diag v51diag;
+    kbm_v51_diag(&v51in, &v51diag);
+    /* v60: profile-key collection (install/model/kstuff/elfldr).
+     * Until v59 the four parts were hardcoded empty, so the key
+     * could never complete and the ladder/v59 bundle could never
+     * close. Install comes from the v53 source path + v54 text
+     * verdict; model/stack presence from the bridge probe.
+     * Presence without version+hash stays incomplete, named. */
+    KbmV60ProbeDiag v60probe;
+    kbm_v60_probe_default(&v60probe);
+    if (api->v60_summary) api->v60_summary(api->user, &v60probe);
+    KbmV60Input v60in;
+    memset(&v60in, 0, sizeof v60in);
+    v60in.collected = ev.title_id[0] &&
+        (v53diag.rounds > 0 || v54_this_title || v60probe.collected);
+    v60in.firmware = ev.firmware;
+    snprintf(v60in.title_id, sizeof v60in.title_id, "%s", ev.title_id);
+    snprintf(v60in.game_version, sizeof v60in.game_version, "%s",
+             v53_proven && v53diag.game_version[0]
+                 ? v53diag.game_version : ev.game_version);
+    if (v53_proven) {
+        int text_state = !v54_this_title ? 0
+            : !strcmp(v54diag.verdict, "xo_no_aob") ? 2
+            : v54diag.text_readable > 0 ? 1 : 0;
+        kbm_v60_install_from_source(v53diag.source_index, text_state,
+            v60in.install.value, sizeof v60in.install.value);
+        if (v60in.install.value[0])
+            v60in.install.provenance = KBM_V60_PROV_OBSERVED;
+    }
+    if (v60probe.model_value[0]) {
+        snprintf(v60in.model.value, sizeof v60in.model.value, "%s",
+                 v60probe.model_value);
+        v60in.model.provenance = KBM_V60_PROV_OBSERVED;
+    }
+    /* Stack comm names are presence only; copy token chars only
+     * so a hostile comm can never break the key or the JSON. */
+    {
+        const char *srcs[2] = { v60probe.kstuff_comm,
+                                v60probe.elfldr_comm };
+        KbmV60Part *dsts[2] = { &v60in.kstuff, &v60in.elfldr };
+        for (int i = 0; i < 2; ++i) {
+            size_t o = 0;
+            for (size_t k = 0; srcs[i][k] && o + 1 < sizeof dsts[i]->value; ++k) {
+                char c = srcs[i][k];
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+                    c == '-')
+                    dsts[i]->value[o++] = c;
+            }
+            dsts[i]->value[o] = 0;
+            if (o) dsts[i]->provenance = KBM_V60_PROV_OBSERVED;
+        }
+    }
+    KbmV60Diag v60diag;
+    kbm_v60_evaluate(&v60in, &v60diag);
+    if (v60diag.complete_for_ladder != v31key_complete) {
+        /* Re-feed the ladder, the v59 bundle and the v31 key/
+         * decision with the collected completeness. */
+        v31key_complete = v60diag.complete_for_ladder;
+        if (kbm_v31_profile_key(v31key, sizeof v31key, ev.firmware,
+                                ev.title_id, v60in.game_version,
+                                v60diag.install, v60diag.model,
+                                v60diag.kstuff, v60diag.elfldr,
+                                &v31key_complete) < 0)
+            v31key[0] = 0;
+        v31d = kbm_v31_decide(&v31cls, v31key_complete, &v31in);
+        v59in.profile_key_complete = v31key_complete;
+        kbm_v59_evaluate(&v59in, &v59diag);
+        v51in.profile_key_complete = v31key_complete;
+        v51in.console_proof = v59diag.console_proof_for_ladder;
+        kbm_v51_diag(&v51in, &v51diag);
+    } else if (v60diag.proven_mask &
+               (KBM_V60_BIT_INSTALL | KBM_V60_BIT_MODEL)) {
+        /* Partial key: show proven install/model in the key
+         * instead of "?" (completeness itself is unchanged). */
+        int partial_complete = 0;
+        if (kbm_v31_profile_key(v31key, sizeof v31key, ev.firmware,
+                                ev.title_id, v60in.game_version,
+                                v60diag.install, v60diag.model,
+                                v60diag.kstuff, v60diag.elfldr,
+                                &partial_complete) < 0)
+            v31key[0] = 0;
+    }
+    /* v61: frozen-proof registry (profile table as data). The
+     * built-in table is empty today (no console proof frozen
+     * yet), so this honestly reports not_frozen and changes
+     * nothing. When a row is frozen from Miguel's proof, it
+     * closes rung 3 (context hash), the stack key parts (only
+     * if this console saw that name) and rung 7 (photo code+
+     * digest presented to kbm_v59_verify against the live
+     * bundle) with no further code change. Order matters for
+     * the bundle digest: stack, then context, then photo. */
+    KbmV61Combo v61combo;
+    memset(&v61combo, 0, sizeof v61combo);
+    v61combo.firmware = ev.firmware;
+    snprintf(v61combo.title_id, sizeof v61combo.title_id, "%s",
+             ev.title_id);
+    snprintf(v61combo.game_version, sizeof v61combo.game_version,
+             "%s", v60in.game_version);
+    snprintf(v61combo.install, sizeof v61combo.install, "%s",
+             v60diag.install);
+    snprintf(v61combo.model, sizeof v61combo.model, "%s",
+             v60diag.model);
+    KbmV61Diag v61diag;
+    kbm_v61_lookup(kbm_v61_table_row(0), kbm_v61_table_count(),
+                   &v61combo, &v61diag);
+    {
+        const char *frozen_k = kbm_v61_stack_part(
+            &v61diag, 0, v60probe.kstuff_comm);
+        const char *frozen_e = kbm_v61_stack_part(
+            &v61diag, 1, v60probe.elfldr_comm);
+        int stack_changed = 0;
+        if (frozen_k[0] && strcmp(v60in.kstuff.value, frozen_k)) {
+            snprintf(v60in.kstuff.value, sizeof v60in.kstuff.value,
+                     "%s", frozen_k);
+            v60in.kstuff.provenance = KBM_V60_PROV_FROZEN;
+            stack_changed = 1;
+        }
+        if (frozen_e[0] && strcmp(v60in.elfldr.value, frozen_e)) {
+            snprintf(v60in.elfldr.value, sizeof v60in.elfldr.value,
+                     "%s", frozen_e);
+            v60in.elfldr.provenance = KBM_V60_PROV_FROZEN;
+            stack_changed = 1;
+        }
+        if (stack_changed) {
+            kbm_v60_evaluate(&v60in, &v60diag);
+            v31key_complete = v60diag.complete_for_ladder;
+            if (kbm_v31_profile_key(v31key, sizeof v31key,
+                                    ev.firmware, ev.title_id,
+                                    v60in.game_version,
+                                    v60diag.install, v60diag.model,
+                                    v60diag.kstuff, v60diag.elfldr,
+                                    &v31key_complete) < 0)
+                v31key[0] = 0;
+            v31d = kbm_v31_decide(&v31cls, v31key_complete, &v31in);
+            v59in.profile_key_complete = v31key_complete;
+            kbm_v59_evaluate(&v59in, &v59diag);
+            v51in.profile_key_complete = v31key_complete;
+            v51in.console_proof = v59diag.console_proof_for_ladder;
+            kbm_v51_diag(&v51in, &v51diag);
+        }
+        int rung3 = kbm_v61_context_rung3(
+            &v61diag, v55_this_title ? v55diag.verdict : "",
+            v55diag.site_kind,
+            v55_this_title ? v55diag.context_hash : 0,
+            v51in.expected_bytes_ok);
+        if (rung3 != v51in.expected_bytes_ok) {
+            v51in.expected_bytes_ok = rung3;
+            v59in.expected_bytes = rung3;
+            kbm_v59_evaluate(&v59in, &v59diag);
+            v51in.console_proof = v59diag.console_proof_for_ladder;
+            kbm_v51_diag(&v51in, &v51diag);
+        }
+        if (v61diag.applies_mask & KBM_V61_BIT_PHOTO) {
+            v59in.external_photo_verified = 1;
+            snprintf(v59in.presented_code,
+                     sizeof v59in.presented_code, "%s",
+                     v61diag.photo_code);
+            v59in.presented_digest = v61diag.photo_digest;
+            kbm_v59_evaluate(&v59in, &v59diag);
+            v51in.console_proof = v59diag.console_proof_for_ladder;
+            kbm_v51_diag(&v51in, &v51diag);
+        }
+    }
+    /* v62: freeze-readiness check over the live snapshot
+     * above. Answers whether this console's evidence is
+     * complete enough to freeze as one v61 row, naming every
+     * missing piece and the single next action. Ready is not
+     * proof and not frozen: proof_ref stays empty in runtime,
+     * so no candidate row is ever self-issued here. */
+    KbmV62Input v62in;
+    memset(&v62in, 0, sizeof v62in);
+    v62in.collected = v59in.collected || v60diag.collected ||
+                      v61diag.collected;
+    v62in.firmware = ev.firmware;
+    snprintf(v62in.title_id, sizeof v62in.title_id, "%s",
+             ev.title_id);
+    snprintf(v62in.game_version, sizeof v62in.game_version,
+             "%s", v60in.game_version);
+    snprintf(v62in.install, sizeof v62in.install, "%s",
+             v60diag.install);
+    snprintf(v62in.model, sizeof v62in.model, "%s",
+             v60diag.model);
+    v62in.identity_system = v59in.identity_system;
+    v62in.aob_one_hit = v59in.aob_one_hit;
+    v62in.expected_bytes = v59in.expected_bytes;
+    v62in.cave_clean = v59in.cave_clean;
+    v62in.writable = v59in.writable;
+    v62in.rollback = v59in.rollback;
+    if (v55_this_title) {
+        snprintf(v62in.context_verdict,
+                 sizeof v62in.context_verdict, "%s",
+                 v55diag.verdict);
+        v62in.context_site_kind = v55diag.site_kind;
+        v62in.context_hash = v55diag.context_hash;
+    }
+    snprintf(v62in.kstuff, sizeof v62in.kstuff, "%s",
+             v60diag.kstuff);
+    snprintf(v62in.elfldr, sizeof v62in.elfldr, "%s",
+             v60diag.elfldr);
+    v62in.profile_key_complete = v31key_complete;
+    v62in.bundle_ready = v59diag.ready_for_photo;
+    snprintf(v62in.photo_code, sizeof v62in.photo_code, "%s",
+             v59diag.proof_code);
+    v62in.photo_digest = v59diag.digest;
+    v62in.bundle_pid = v59diag.pid;
+    v62in.frozen_applies_mask = v61diag.applies_mask;
+    /* proof_ref intentionally empty: external check pending. */
+    KbmV62Diag v62diag;
+    kbm_v62_evaluate(&v62in, &v62diag);
+    /* v63+v64+v65: combo-change guard with a baseline that
+     * persists across boots. The record is loaded once,
+     * before anything is adopted, so a change made while the
+     * console was off is detected like a change in one boot.
+     * A changed/corrupt baseline is never overwritten
+     * silently; the only exit is the v65 human ack/quarantine,
+     * code-bound to the exact state shown (see kbm_v65.h). */
+    static int v64_load_tried;
+    static uint64_t v64_record_fingerprint;
+    static int v64_load_status;
+    static char v64_load_reason[64];
+    static KbmV63Snapshot v64_baseline;
+    static int v64_baseline_present;
+    static int v64_baseline_from_disk;
+    static int v64_baseline_persisted;
+    static int v64_save_failed;
+    static int v64_save_attempts;
+    static uint32_t v64_baseline_seq;
+    if (!v64_load_tried) {
+        v64_load_tried = 1;
+        if (!api->v64_baseline_load || !api->v64_baseline_save) {
+            v64_load_status = KBM_V64_LOAD_NO_PROVIDER;
+        } else {
+            static char rec[KBM_V64_RECORD_MAX];
+            size_t rec_len = 0;
+            int st = api->v64_baseline_load(api->user, rec,
+                                            sizeof rec, &rec_len);
+            if (st == KBM_V64_LOAD_LOADED)
+                v64_record_fingerprint =
+                    v65_fingerprint(rec, rec_len);
+            if (st == KBM_V64_LOAD_LOADED) {
+                KbmV64Record parsed;
+                if (kbm_v64_decode(rec, rec_len, &parsed,
+                                   v64_load_reason,
+                                   sizeof v64_load_reason) == 0) {
+                    v64_load_status = KBM_V64_LOAD_LOADED;
+                    v64_baseline = parsed.snapshot;
+                    v64_baseline_present = 1;
+                    v64_baseline_from_disk = 1;
+                    v64_baseline_persisted = 1;
+                    v64_baseline_seq = parsed.seq;
+                } else {
+                    v64_load_status = KBM_V64_LOAD_CORRUPT;
+                }
+            } else if (st == KBM_V64_LOAD_NOT_FOUND ||
+                       st == KBM_V64_LOAD_CORRUPT ||
+                       st == KBM_V64_LOAD_IO_ERROR ||
+                       st == KBM_V64_LOAD_TOO_BIG) {
+                v64_load_status = st;
+            } else {
+                v64_load_status = KBM_V64_LOAD_IO_ERROR;
+                snprintf(v64_load_reason, sizeof v64_load_reason,
+                         "bad_load_status");
+            }
+        }
+    }
+    KbmV64Input v64in;
+    memset(&v64in, 0, sizeof v64in);
+    v64in.load_status = v64_load_status;
+    v64in.baseline_present = v64_baseline_present;
+    v64in.baseline_from_disk = v64_baseline_from_disk;
+    v64in.baseline = v64_baseline;
+    v64in.baseline_seq = v64_baseline_seq;
+    v64in.baseline_persisted = v64_baseline_persisted;
+    v64in.save_failed = v64_save_failed && v64_save_attempts < 3;
+    v64in.current.collected = v62in.collected;
+    v64in.current.firmware = v62in.firmware;
+    snprintf(v64in.current.title_id,
+             sizeof v64in.current.title_id, "%s", v62in.title_id);
+    snprintf(v64in.current.game_version,
+             sizeof v64in.current.game_version, "%s",
+             v62in.game_version);
+    snprintf(v64in.current.install,
+             sizeof v64in.current.install, "%s", v62in.install);
+    snprintf(v64in.current.model,
+             sizeof v64in.current.model, "%s", v62in.model);
+    snprintf(v64in.current.kstuff,
+             sizeof v64in.current.kstuff, "%s", v62in.kstuff);
+    snprintf(v64in.current.elfldr,
+             sizeof v64in.current.elfldr, "%s", v62in.elfldr);
+    v64in.current.context_hash = v62in.context_hash;
+    KbmV64Diag v64diag;
+    kbm_v64_evaluate(&v64in, &v64diag);
+    /* v65: human ack/quarantine, code-bound to this state. */
+    if (!v64_record_fingerprint &&
+        (v64_load_status == KBM_V64_LOAD_CORRUPT ||
+         v64_load_status == KBM_V64_LOAD_TOO_BIG ||
+         v64_load_status == KBM_V64_LOAD_IO_ERROR)) {
+        char tmp[80];
+        int tn = snprintf(tmp, sizeof tmp, "%d:%s",
+                          v64_load_status, v64_load_reason);
+        v64_record_fingerprint = v65_fingerprint(
+            tmp, tn > 0 ? (size_t)tn : 0);
+    }
+    KbmV65Input v65in;
+    memset(&v65in, 0, sizeof v65in);
+    v65in.collected = v64diag.collected;
+    v65in.load_status = v64_load_status;
+    v65in.baseline_present = v64_baseline_present;
+    v65in.baseline_seq = v64diag.baseline_seq;
+    v65in.baseline_checksum = v64diag.baseline_checksum;
+    v65in.record_fingerprint = v64_record_fingerprint;
+    v65in.changed_mask = v64diag.guard.changed_mask;
+    v65in.current_digest = v64diag.guard.current_digest;
+    v65in.current_core_complete =
+        kbm_v64_core_complete(&v64in.current);
+    v65in.pending_action = g_v65_pending_action;
+    snprintf(v65in.pending_code, sizeof v65in.pending_code,
+             "%s", g_v65_pending_code);
+    KbmV65Diag v65diag;
+    kbm_v65_evaluate(&v65in, &v65diag);
+    if (g_v65_pending_action) {
+        g_v65_pending_action = KBM_V65_ACTION_NONE;
+        g_v65_pending_code[0] = '\0';
+        snprintf(g_v65_last_verdict, sizeof g_v65_last_verdict,
+                 "%s", v65diag.verdict);
+        snprintf(g_v65_last_pt, sizeof g_v65_last_pt, "%s",
+                 v65diag.next_action_pt);
+    }
+    if (v65diag.quarantine_may_apply) {
+        char qmsg[160] = {0};
+        if (api->v65_baseline_quarantine &&
+            api->v65_baseline_quarantine(api->user, qmsg,
+                                         sizeof qmsg) == 0) {
+            /* Record preserved aside; fresh reference may now
+             * be adopted from the current combo below. */
+            v64_load_status = KBM_V64_LOAD_NOT_FOUND;
+            v64_load_reason[0] = '\0';
+            v64_record_fingerprint = 0;
+            v64_baseline_present = 0;
+            v64_baseline_from_disk = 0;
+            v64_baseline_persisted = 0;
+            v64_baseline_seq = 0;
+            v64_save_failed = 0;
+            v64_save_attempts = 0;
+            v64in.load_status = v64_load_status;
+            v64in.baseline_present = 0;
+            v64in.baseline_from_disk = 0;
+            v64in.baseline_seq = 0;
+            v64in.baseline_persisted = 0;
+            v64in.save_failed = 0;
+            memset(&v64in.baseline, 0, sizeof v64in.baseline);
+            kbm_v64_evaluate(&v64in, &v64diag);
+            if (qmsg[0])
+                snprintf(g_v65_last_pt, sizeof g_v65_last_pt,
+                         "%s", qmsg);
+        } else {
+            snprintf(v65diag.verdict, sizeof v65diag.verdict,
+                     "%s", "quarantine_failed");
+            snprintf(v65diag.next_action_pt,
+                     sizeof v65diag.next_action_pt, "%s",
+                     qmsg[0] ? qmsg :
+                     "não foi possível guardar o registro de "
+                     "lado; ele não foi apagado nem tocado");
+            snprintf(g_v65_last_verdict,
+                     sizeof g_v65_last_verdict, "%s",
+                     v65diag.verdict);
+            snprintf(g_v65_last_pt, sizeof g_v65_last_pt, "%s",
+                     v65diag.next_action_pt);
+        }
+    } else if (v65diag.ack_may_apply) {
+        v64in.ack_change = 1;
+        kbm_v64_evaluate(&v64in, &v64diag);
+    }
+    if (v64diag.should_adopt_baseline) {
+        v64_baseline = v64in.current;
+        v64_baseline_present = 1;
+        v64_baseline_from_disk = 0;
+        v64_baseline_persisted = 0;
+        v64_baseline_seq = v64diag.baseline_seq;
+        v64_save_attempts = 0;
+        v64_save_failed = 0;
+    }
+    if (v64diag.should_save_baseline &&
+        api->v64_baseline_save && v64_save_attempts < 3) {
+        char rec[KBM_V64_RECORD_MAX];
+        int rec_len = kbm_v64_encode(&v64_baseline,
+                                     v64_baseline_seq,
+                                     rec, sizeof rec);
+        v64_save_attempts++;
+        if (rec_len > 0 &&
+            api->v64_baseline_save(api->user, rec,
+                                   (size_t)rec_len) == 0) {
+            v64_baseline_persisted = 1;
+            v64_save_failed = 0;
+            v64diag.persisted = 1;
+            if (v64_load_status == KBM_V64_LOAD_NOT_FOUND)
+                v64_load_status = KBM_V64_LOAD_LOADED;
+        } else {
+            v64_save_failed = 1;
+            v64diag.persisted = 0;
+            if (v64_save_attempts >= 3)
+                snprintf(v64diag.next_action_pt,
+                         sizeof v64diag.next_action_pt,
+                         "salvar a referência falhou 3 vezes; "
+                         "mandar foto desta linha, a referência "
+                         "vale só neste boot");
+        }
+    }
+    KbmV63Diag v63diag = v64diag.guard;
+    /* v82: one-button diagnostic (read-only fold of the
+     * v81/v80/v63 diags above; renderer_ready stays 0 until
+     * an in-game renderer is proven, never faked). */
+    KbmV82Input v82in;
+    memset(&v82in, 0, sizeof(v82in));
+    v82in.startup_verdict = v81diag.verdict;
+    v82in.startup_blocker = v81diag.blocker_id;
+    v82in.startup_next_pt = v81diag.next_action_pt;
+    v82in.startup_gates_ok = v81diag.gates_ok;
+    v82in.startup_gates_total = v81diag.gates_total;
+    v82in.ready_to_play = v81diag.ready_to_play;
+    v82in.raw_ready = v81diag.raw_ready;
+    v82in.quality_verdict = v80diag.verdict;
+    v82in.quality_worst = v80diag.worst_id;
+    v82in.quality_next_pt = v80diag.next_action_pt;
+    v82in.quality_clean = v80diag.clean;
+    v82in.quality_total = v80diag.total;
+    v82in.combo_verdict = v63diag.verdict;
+    v82in.combo_next_pt = v63diag.next_action_pt;
+    v82in.renderer_ready = 0;
+    KbmV82Diag v82diag;
+    kbm_v82_evaluate(&v82in, &v82diag);
+    /* v83: session stability sampler (read-only; fed by the
+     * bridge uptime + v81 verdict on each API poll. A poll
+     * gap > 120 s breaks the proven streak, never fakes
+     * 30 min). Host without a bridge = not_collected. */
+    static KbmV83State v83state;
+    KbmV83Sample v83in;
+    memset(&v83in, 0, sizeof(v83in));
+    v83in.collected = v81diag.collected && api->rt != NULL;
+    v83in.uptime_s = api->rt ? api->rt->uptime_s : 0;
+    v83in.ready_raw = v81diag.raw_ready;
+    v83in.ready_to_play = v81diag.ready_to_play;
+    v83in.blocker_id = v81diag.blocker_id;
+    v83in.startup_verdict = v81diag.verdict;
+    KbmV83Diag v83diag;
+    kbm_v83_sample(&v83state, &v83in, &v83diag);
+    /* v84: recovery-time sampler (read-only; same feed as
+     * v83, times each observed ready_raw loss until raw
+     * aim returns. A poll gap voids the timing). */
+    static KbmV84State v84state;
+    KbmV84Sample v84in;
+    memset(&v84in, 0, sizeof(v84in));
+    v84in.collected = v81diag.collected && api->rt != NULL;
+    v84in.uptime_s = api->rt ? api->rt->uptime_s : 0;
+    v84in.ready_raw = v81diag.raw_ready;
+    v84in.ready_to_play = v81diag.ready_to_play;
+    v84in.blocker_id = v81diag.blocker_id;
+    v84in.startup_verdict = v81diag.verdict;
+    KbmV84Diag v84diag;
+    kbm_v84_sample(&v84state, &v84in, &v84diag);
+    /* v85: time-to-play sampler (read-only; same feed as
+     * v83/v84, times first playable / first ready_raw from
+     * the first observed sample and names the slowest
+     * startup gate by dwell. Already-ready starts and poll
+     * gaps stay unobserved). */
+    static KbmV85State v85state;
+    KbmV85Sample v85in;
+    memset(&v85in, 0, sizeof(v85in));
+    v85in.collected = v81diag.collected && api->rt != NULL;
+    v85in.uptime_s = api->rt ? api->rt->uptime_s : 0;
+    v85in.ready_raw = v81diag.raw_ready;
+    v85in.ready_to_play = v81diag.ready_to_play;
+    v85in.blocker_id = v81diag.blocker_id;
+    v85in.startup_verdict = v81diag.verdict;
+    KbmV85Diag v85diag;
+    kbm_v85_sample(&v85state, &v85in, &v85diag);
+    /* v52: system-identity evidence for rung 1, now fed by the
+     * v53 bridge collector; without a proven collection this still
+     * honestly reports not_collected/refused. */
+    KbmV52Diag v52diag;
+    kbm_v52_diag(NULL, &v52diag);
+    if (v53diag.rounds > 0) {
+        snprintf(v52diag.verdict, sizeof v52diag.verdict, "%s",
+                 v53diag.verdict);
+        snprintf(v52diag.cls, sizeof v52diag.cls, "%s", v53diag.cls);
+        snprintf(v52diag.title_id, sizeof v52diag.title_id, "%s",
+                 v53diag.title_id);
+        snprintf(v52diag.game_version, sizeof v52diag.game_version,
+                 "%s", v53diag.game_version);
+        v52diag.fields_found = v53diag.fields_found;
+        v52diag.rung1_may_count = v53_proven ? 1 : 0;
+        v52diag.identity_system = v53_proven ? 1 : 0;
+    }
+    char v45map_label[16] = "";
+    if (v45map && kbm_key_name(v45map))
+        kbm_v37_layout_label(layout37, kbm_key_name(v45map),
+                             v45map_label, sizeof v45map_label);
+    const char *stage_prompt = kbm_v35_stage_prompt_id(stage);
+    KbmV35Resolution stage_res;
+    memset(&stage_res, 0, sizeof stage_res);
+    if (stage_prompt)
+        kbm_v35_resolve_id(v35prof, stage_prompt, &v35in, &stage_res);
+    const char *stage_pc_key = stage_prompt
+        ? stage_res.resolved_key : d.pc_key;
+    char shadow_key[24]; const char *shadow_key_reason = "keep";
+    kbm_v35_shadow_key(v35prof, (int)exf.would_show, &v35in,
+                       shadow_key, sizeof shadow_key,
+                       &shadow_key_reason);
+    /* Per-prompt state for API/UI: action, context, current key,
+     * source (binding/factory), refusal reason. */
+    static char v35json[196608];
+    {
+        KbmJson vj; kbm_json_init(&vj, v35json, sizeof v35json);
+        kbm_json_raw(&vj, "{\"profile\":");
+        kbm_json_str(&vj, v35prof ? v35prof->id : "");
+        kbm_json_raw(&vj, ",\"preset\":");
+        kbm_json_str(&vj, v35prof ? v35prof->binding_preset : "");
+        kbm_json_fmt(&vj, ",\"renderer_ready\":0,\"total\":%zu,"
+            "\"resolved\":%zu,\"changed\":%zu,\"refused\":%zu,"
+            "\"show_allowed\":%zu,\"prompts\":[",
+            v35sum.total, v35sum.resolved, v35sum.changed,
+            v35sum.refused, v35sum.show_allowed);
+        size_t np = 0; const KbmV35PromptDef *defs = kbm_v35_prompts(&np);
+        for (size_t i = 0; i < np; ++i) {
+            KbmV35Resolution r;
+            kbm_v35_resolve(v35prof, &defs[i], &v35in, &r);
+            if (i) kbm_json_raw(&vj, ",");
+            kbm_json_raw(&vj, "{\"id\":"); kbm_json_str(&vj, defs[i].id);
+            kbm_json_raw(&vj, ",\"ps_prompt\":");
+            kbm_json_str(&vj, defs[i].ps_prompt);
+            kbm_json_raw(&vj, ",\"action\":");
+            kbm_json_str(&vj, defs[i].action);
+            kbm_json_raw(&vj, ",\"context\":");
+            kbm_json_str(&vj, kbm_v34_context_name(defs[i].context_layer));
+            kbm_json_raw(&vj, ",\"label_pt\":");
+            kbm_json_str(&vj, defs[i].label_pt);
+            kbm_json_raw(&vj, ",\"key\":");
+            kbm_json_str(&vj, r.resolved_key);
+            kbm_json_raw(&vj, ",\"alt_key\":");
+            kbm_json_str(&vj, r.alt_key);
+            kbm_json_raw(&vj, ",\"factory_key\":");
+            kbm_json_str(&vj, r.factory_key);
+            kbm_json_raw(&vj, ",\"source\":");
+            kbm_json_str(&vj, r.source);
+            kbm_json_fmt(&vj, ",\"changed\":%d,"
+                "\"needs_exf_signal\":%d,\"in_current_context\":%d,"
+                "\"show_allowed\":%d,\"draw_allowed\":%d,",
+                r.changed, defs[i].needs_exf_signal,
+                r.in_current_context, r.show_allowed, r.draw_allowed);
+            kbm_json_raw(&vj, "\"would_show_key\":");
+            kbm_json_str(&vj, r.would_show_key);
+            kbm_json_raw(&vj, ",\"reason\":");
+            kbm_json_str(&vj, r.reason);
+            kbm_json_raw(&vj, ",\"reason_pt\":");
+            kbm_json_str(&vj, r.reason_pt);
+            kbm_json_raw(&vj, ",\"conflict_action\":");
+            kbm_json_str(&vj, r.conflict_action);
+            KbmV37Plan plan37;
+            kbm_v37_plan(layout37, &r, &plan37);
+            KbmV36Plan plan36 = plan37.plan;
+            kbm_json_raw(&vj, ",\"keycap_label\":");
+            kbm_json_str(&vj, plan36.display_label);
+            kbm_json_raw(&vj, ",\"keycap_alt_label\":");
+            kbm_json_str(&vj, plan36.alt_label);
+            kbm_json_fmt(&vj, ",\"keycap_kind\":\"%s\","
+                "\"keycap_gesture\":\"%s\",\"keycap_width\":%d,"
+                "\"keycap_font_permille\":%d,\"keycap_fits\":%d,"
+                "\"plan_allowed\":%d,\"plan_reason\":\"%s\"",
+                plan36.kind, plan36.gesture, plan36.width_units,
+                plan36.font_permille, plan36.label_fits,
+                plan36.plan_allowed, plan36.reason);
+            kbm_json_fmt(&vj, ",\"layout\":\"%s\",\"layout_relabeled\":%d,"
+                "\"layout_alt_relabeled\":%d",
+                kbm_layout_code(layout37), plan37.relabeled,
+                plan37.alt_relabeled);
+            kbm_json_raw(&vj, "}");
+        }
+        kbm_json_fmt(&vj, "],\"v36\":{\"planned\":%zu,\"hold\":%zu,"
+            "\"mouse\":%zu,\"wheel\":%zu,\"chord\":%zu,"
+            "\"labels_fit\":%zu,\"labels_total\":%zu,"
+            "\"max_width_units\":%d,\"renderer_ready\":0}",
+            v36sum.planned, v36sum.hold, v36sum.mouse, v36sum.wheel,
+            v36sum.chord, v36sum.labels_fit, v36sum.labels_total,
+            v36sum.max_width_units);
+        kbm_json_fmt(&vj, ",\"v37\":{\"layout\":\"%s\",\"planned\":%zu,"
+            "\"relabeled\":%zu,\"labels_fit\":%zu,\"labels_total\":%zu,"
+            "\"max_width_units\":%d,\"renderer_ready\":0}",
+            kbm_layout_code(layout37), v37sum.planned, v37sum.relabeled,
+            v37sum.labels_fit, v37sum.labels_total,
+            v37sum.max_width_units);
+        kbm_json_fmt(&vj, ",\"v45\":{\"layout\":\"%s\",\"mode\":\"%s\","
+            "\"movement_cluster\":\"%s\",\"mnemonic_bindings\":%zu,"
+            "\"changed\":%zu,\"refused_conflict\":%zu,"
+            "\"cluster_bindings\":%zu,\"map_position\":\"%s\","
+            "\"map_label\":",
+            kbm_layout_code(layout37),
+            kbm_mnemonics_code(api->cfg->layout_mnemonics),
+            v45sum.movement_cluster, v45sum.mnemonic_bindings,
+            v45sum.changed, v45sum.refused_conflict,
+            v45sum.cluster_bindings,
+            v45map && kbm_key_name(v45map) ? kbm_key_name(v45map) : "");
+        kbm_json_str(&vj, v45map_label);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v46\":{\"escalations\":%u,"
+            "\"consec_stall\":%u,\"consec_other\":%u,"
+            "\"consec_start\":%u,\"cache_paths\":%zu,"
+            "\"cache_skipped\":%u,\"cache_reprobes\":%u,"
+            "\"debounce_hits\":%u,\"last_reason\":",
+            v46diag.escalations, v46diag.consec_stall,
+            v46diag.consec_other, v46diag.consec_start,
+            v46diag.cache_paths, v46diag.cache_skipped,
+            v46diag.cache_reprobes, v46diag.debounce_hits);
+        kbm_json_str(&vj, v46diag.last_reason[0]
+                         ? v46diag.last_reason : "none");
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v47\":{\"measured_hz\":%d,"
+            "\"window_hz\":%d,\"gap_hz\":%d,\"class_hz\":%d,"
+            "\"peak_class_hz\":%d,\"nominal_hz\":%d,"
+            "\"poll_timeout_ms\":%d,\"hs_proven\":%d,"
+            "\"sleep_mode\":%d,\"max_batch\":%u,\"poll_late\":%u,"
+            "\"reports_window\":%u,\"gap_p50_us\":%u,"
+            "\"gap_p95_us\":%u,\"gap_p99_us\":%u,\"gap_max_us\":%u,"
+            "\"evidence_age_ms\":%d,\"drain_transitions\":%u,"
+            "\"backlog_drains\":%u,\"verdict\":",
+            v47diag.measured_hz, v47diag.window_hz, v47diag.gap_hz,
+            v47diag.class_hz, v47diag.peak_class_hz,
+            v47diag.nominal_hz, v47diag.poll_timeout_ms,
+            v47diag.hs_proven, v47diag.sleep_mode, v47diag.max_batch,
+            v47diag.poll_late, v47diag.reports_window,
+            v47diag.gap_p50_us, v47diag.gap_p95_us,
+            v47diag.gap_p99_us, v47diag.gap_max_us,
+            v47diag.evidence_age_ms, v47diag.drain_transitions,
+            v47diag.backlog_drains);
+        kbm_json_str(&vj, v47diag.verdict[0]
+                         ? v47diag.verdict : "unknown_no_evidence");
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v48\":{\"passes\":%u,\"slices\":%u,"
+            "\"slice\":%u,\"primary_paths\":%u,"
+            "\"extended_paths\":%u,\"extended_per_pass\":%u,"
+            "\"last_paths\":%u,\"last_probes\":%u,"
+            "\"last_skips\":%u,\"last_finds\":%u,"
+            "\"last_extended_finds\":%u,\"last_duration_ms\":%u,"
+            "\"max_duration_ms\":%u,\"total_probes\":%u,"
+            "\"total_skips\":%u,\"total_finds\":%u,"
+            "\"total_extended_finds\":%u,\"backoffs\":%u,"
+            "\"speedups\":%u,\"verdict\":",
+            v48diag.passes, v48diag.slices, v48diag.slice,
+            v48diag.primary_paths, v48diag.extended_paths,
+            v48diag.extended_per_pass, v48diag.last_paths,
+            v48diag.last_probes, v48diag.last_skips,
+            v48diag.last_finds, v48diag.last_extended_finds,
+            v48diag.last_duration_ms, v48diag.max_duration_ms,
+            v48diag.total_probes, v48diag.total_skips,
+            v48diag.total_finds, v48diag.total_extended_finds,
+            v48diag.backoffs, v48diag.speedups);
+        kbm_json_str(&vj, v48diag.verdict[0]
+                         ? v48diag.verdict : "unknown_no_pass");
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v49\":{\"reports\":%u,\"emitted\":%u,"
+            "\"rebases\":%u,\"jumps\":%u,\"stale\":%u,"
+            "\"tip_releases\":%u,\"clamped\":%u,"
+            "\"relative_seen\":%u,\"last_dx\":%d,\"last_dy\":%d,"
+            "\"range_x\":%d,\"range_y\":%d,\"active\":%d,"
+            "\"reason\":",
+            v49diag.reports, v49diag.emitted, v49diag.rebases,
+            v49diag.jumps, v49diag.stale, v49diag.tip_releases,
+            v49diag.clamped, v49diag.relative_seen,
+            v49diag.last_dx, v49diag.last_dy,
+            v49diag.range_x, v49diag.range_y, v49diag.active);
+        kbm_json_str(&vj, v49diag.reason[0]
+                         ? v49diag.reason : "unknown_no_sample");
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v50\":{\"parsed\":%u,\"large_ok\":%u,"
+            "\"over_cap\":%u,\"parse_fail\":%u,\"max_desc_len\":%u,"
+            "\"max_fields\":%u,\"max_report\":%u,\"last_desc_len\":%u,"
+            "\"last_fields\":%u,\"last_report\":%u,\"cap_desc\":%u,"
+            "\"cap_fields\":%u,\"cap_report\":%u,\"large_active\":%d,"
+            "\"verdict\":",
+            v50diag.parsed, v50diag.large_ok, v50diag.over_cap,
+            v50diag.parse_fail, v50diag.max_desc_len, v50diag.max_fields,
+            v50diag.max_report, v50diag.last_desc_len, v50diag.last_fields,
+            v50diag.last_report, v50diag.cap_desc, v50diag.cap_fields,
+            v50diag.cap_report, v50diag.large_active);
+        kbm_json_str(&vj, v50diag.verdict[0]
+                         ? v50diag.verdict : "unknown_no_descriptor");
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v51\":{\"steps_done\":%u,"
+            "\"steps_missing\":%u,\"steps_done_count\":%d,"
+            "\"next_step\":%d,\"out_of_order\":%d,"
+            "\"collect_only\":%d,\"write_may_be_gated\":%d,"
+            "\"verdict\":",
+            v51diag.steps_done, v51diag.steps_missing,
+            v51diag.steps_done_count, v51diag.next_step,
+            v51diag.out_of_order, v51diag.collect_only,
+            v51diag.write_may_be_gated);
+        kbm_json_str(&vj, v51diag.verdict);
+        kbm_json_raw(&vj, ",\"cls\":");
+        kbm_json_str(&vj, v51diag.cls);
+        kbm_json_raw(&vj, ",\"next_step_name\":");
+        kbm_json_str(&vj, v51diag.next_step_name);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v52\":{\"fields_found\":%u,"
+            "\"rung1_may_count\":%d,\"identity_system\":%d,"
+            "\"verdict\":",
+            v52diag.fields_found, v52diag.rung1_may_count,
+            v52diag.identity_system);
+        kbm_json_str(&vj, v52diag.verdict);
+        kbm_json_raw(&vj, ",\"cls\":");
+        kbm_json_str(&vj, v52diag.cls);
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v52diag.title_id);
+        kbm_json_raw(&vj, ",\"game_version\":");
+        kbm_json_str(&vj, v52diag.game_version);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v53\":{\"proven\":%d,\"rounds\":%d,"
+            "\"candidates_tried\":%d,\"source_index\":%d,"
+            "\"rung1_may_count\":%d,\"identity_system\":%d,"
+            "\"fields_found\":%u,\"verdict\":",
+            v53diag.proven, v53diag.rounds,
+            v53diag.candidates_tried, v53diag.source_index,
+            v53_proven ? 1 : 0, v53_proven ? 1 : 0,
+            v53diag.fields_found);
+        kbm_json_str(&vj, v53diag.verdict);
+        kbm_json_raw(&vj, ",\"cls\":");
+        kbm_json_str(&vj, v53diag.cls);
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v53diag.title_id);
+        kbm_json_raw(&vj, ",\"game_version\":");
+        kbm_json_str(&vj, v53diag.game_version);
+        kbm_json_raw(&vj, ",\"source_path\":");
+        kbm_json_str(&vj, v53diag.source_path);
+        kbm_json_raw(&vj, ",\"last_error\":");
+        kbm_json_str(&vj, v53diag.last_error);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v54\":{\"collected\":%d,\"running\":%d,"
+            "\"complete\":%d,\"identity_ok\":%d,\"truncated\":%d,"
+            "\"read_errors\":%u,\"text_bytes\":%llu,"
+            "\"text_readable\":%llu,\"text_xo\":%llu,"
+            "\"bytes_scanned\":%llu,\"ranges_scanned\":%u,"
+            "\"orig_hits\":%d,\"jump_hits\":%d,"
+            "\"orig_first_rva\":%llu,\"orig_second_rva\":%llu,"
+            "\"jump_first_rva\":%llu,\"rung2_may_count\":%d,"
+            "\"aob_hits_for_ladder\":%d,\"verdict\":",
+            v54diag.collected, v54diag.running, v54diag.complete,
+            v54diag.identity_ok, v54diag.truncated,
+            v54diag.read_errors,
+            (unsigned long long)v54diag.text_bytes,
+            (unsigned long long)v54diag.text_readable,
+            (unsigned long long)v54diag.text_xo,
+            (unsigned long long)v54diag.bytes_scanned,
+            v54diag.ranges_scanned, v54diag.orig_hits,
+            v54diag.jump_hits,
+            (unsigned long long)v54diag.orig_first_rva,
+            (unsigned long long)v54diag.orig_second_rva,
+            (unsigned long long)v54diag.jump_first_rva,
+            v54_this_title ? v54diag.rung2_may_count : 0,
+            v54_this_title ? v54diag.aob_hits_for_ladder : -1);
+        kbm_json_str(&vj, v54diag.verdict);
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v54diag.title_id);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v55\":{\"collected\":%d,\"running\":%d,"
+            "\"rung3_may_count\":%d,\"expected_bytes_for_ladder\":%d,"
+            "\"site_rva\":%llu,\"pre_len\":%zu,\"post_len\":%zu,"
+            "\"site_match\":%d,\"context_match\":%d,"
+            "\"mismatch_index\":%d,"
+            "\"context_hash\":\"%016llx\",\"window_hash\":\"%016llx\","
+            "\"verdict\":",
+            v55diag.collected, v55diag.running,
+            v55_this_title ? v55diag.rung3_may_count : 0,
+            v55_this_title ? v55diag.expected_bytes_for_ladder : -1,
+            (unsigned long long)v55diag.site_rva,
+            v55diag.pre_len, v55diag.post_len,
+            v55diag.site_match, v55diag.context_match,
+            v55diag.mismatch_index,
+            (unsigned long long)v55diag.context_hash,
+            (unsigned long long)v55diag.window_hash);
+        kbm_json_str(&vj, v55diag.verdict);
+        kbm_json_raw(&vj, ",\"site_kind\":");
+        kbm_json_str(&vj, kbm_v55_site_kind_name(v55diag.site_kind));
+        kbm_json_raw(&vj, ",\"context_proof\":");
+        kbm_json_str(&vj, v55diag.context_proof);
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v55diag.title_id);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v56\":{\"collected\":%d,\"running\":%d,"
+            "\"rung4_may_count\":%d,\"cave_clean_for_ladder\":%d,"
+            "\"cave_rva\":%llu,\"state_rva\":%llu,"
+            "\"cave_nonzero\":%zu,\"state_nonzero\":%zu,"
+            "\"cave_mismatch_index\":%d,\"state_magic_ok\":%d,"
+            "\"state_enabled\":%d,"
+            "\"cave_hash\":\"%016llx\",\"state_hash\":\"%016llx\","
+            "\"verdict\":",
+            v56diag.collected, v56diag.running,
+            v56_this_title ? v56diag.rung4_may_count : 0,
+            v56_this_title ? v56diag.cave_clean_for_ladder : -1,
+            (unsigned long long)v56diag.cave_rva,
+            (unsigned long long)v56diag.state_rva,
+            v56diag.cave_nonzero, v56diag.state_nonzero,
+            v56diag.cave_mismatch_index, v56diag.state_magic_ok,
+            v56diag.state_enabled,
+            (unsigned long long)v56diag.cave_hash,
+            (unsigned long long)v56diag.state_hash);
+        kbm_json_str(&vj, v56diag.verdict);
+        kbm_json_raw(&vj, ",\"provenance\":");
+        kbm_json_str(&vj, kbm_v56_provenance_name(v56diag.provenance));
+        kbm_json_raw(&vj, ",\"cave_class\":");
+        kbm_json_str(&vj, kbm_v56_class_name(v56diag.cave_class));
+        kbm_json_raw(&vj, ",\"state_class\":");
+        kbm_json_str(&vj, kbm_v56_class_name(v56diag.state_class));
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v56diag.title_id);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v57\":{\"collected\":%d,\"running\":%d,"
+            "\"rung5_may_count\":%d,\"writable_for_ladder\":%d,"
+            "\"attempts\":%u,\"successes\":%u,\"pid\":%d,"
+            "\"pre_read_ok\":%d,\"clean_before_ok\":%d,"
+            "\"state_write_ok\":%d,\"state_readback_ok\":%d,"
+            "\"cave_write_ok\":%d,\"cave_readback_ok\":%d,"
+            "\"jump_write_ok\":%d,\"jump_readback_ok\":%d,"
+            "\"state_pa_ok\":%d,\"verdict\":",
+            v57diag.collected, v57diag.running,
+            v57_this_title ? v57diag.rung5_may_count : 0,
+            v57_this_title ? v57diag.writable_for_ladder : -1,
+            v57diag.attempts, v57diag.successes, v57diag.pid,
+            v57diag.pre_read_ok, v57diag.clean_before_ok,
+            v57diag.state_write_ok, v57diag.state_readback_ok,
+            v57diag.cave_write_ok, v57diag.cave_readback_ok,
+            v57diag.jump_write_ok, v57diag.jump_readback_ok,
+            v57diag.state_pa_ok);
+        kbm_json_str(&vj, v57diag.verdict);
+        kbm_json_raw(&vj, ",\"provenance\":");
+        kbm_json_str(&vj, kbm_v57_provenance_name(v57diag.provenance));
+        kbm_json_raw(&vj, ",\"failure_stage\":");
+        kbm_json_str(&vj, kbm_v57_stage_name(v57diag.failure_stage));
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v57diag.title_id);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v58\":{\"collected\":%d,\"running\":%d,"
+            "\"rung6_may_count\":%d,\"rollback_for_ladder\":%d,"
+            "\"attempts\":%u,\"successes\":%u,\"pid\":%d,"
+            "\"drain_ok\":%d,\"restore_write_ok\":%d,"
+            "\"restore_readback_ok\":%d,\"quiet_ok\":%d,"
+            "\"reinstall_write_ok\":%d,\"reinstall_readback_ok\":%d,"
+            "\"resume_ok\":%d,\"enabled_off_ok\":%d,\"verdict\":",
+            v58diag.collected, v58diag.running,
+            v58_this_title ? v58diag.rung6_may_count : 0,
+            v58_this_title ? v58diag.rollback_for_ladder : -1,
+            v58diag.attempts, v58diag.successes, v58diag.pid,
+            v58diag.drain_ok, v58diag.restore_write_ok,
+            v58diag.restore_readback_ok, v58diag.quiet_ok,
+            v58diag.reinstall_write_ok, v58diag.reinstall_readback_ok,
+            v58diag.resume_ok, v58diag.enabled_off_ok);
+        kbm_json_str(&vj, v58diag.verdict);
+        kbm_json_raw(&vj, ",\"provenance\":");
+        kbm_json_str(&vj, kbm_v58_provenance_name(v58diag.provenance));
+        kbm_json_raw(&vj, ",\"failure_stage\":");
+        kbm_json_str(&vj, kbm_v58_stage_name(v58diag.failure_stage));
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v58diag.title_id);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v59\":{\"collected\":%d,"
+            "\"rung7_may_count\":%d,\"console_proof_for_ladder\":%d,"
+            "\"ready_for_photo\":%d,\"proven_mask\":%u,"
+            "\"missing_mask\":%u,\"digest\":\"%016llx\","
+            "\"pid\":%d,\"firmware\":%u,\"verdict\":",
+            v59diag.collected, v59diag.rung7_may_count,
+            v59diag.console_proof_for_ladder, v59diag.ready_for_photo,
+            v59diag.proven_mask, v59diag.missing_mask,
+            (unsigned long long)v59diag.digest, v59diag.pid,
+            v59diag.firmware);
+        kbm_json_str(&vj, v59diag.verdict);
+        kbm_json_raw(&vj, ",\"provenance\":");
+        kbm_json_str(&vj, kbm_v59_provenance_name(v59diag.provenance));
+        kbm_json_raw(&vj, ",\"proof_code\":");
+        kbm_json_str(&vj, v59diag.proof_code);
+        kbm_json_raw(&vj, ",\"title_id\":");
+        kbm_json_str(&vj, v59diag.title_id);
+        kbm_json_raw(&vj, ",\"game_version\":");
+        kbm_json_str(&vj, v59diag.game_version);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v60\":{\"collected\":%d,"
+            "\"complete_for_ladder\":%d,\"proven_mask\":%u,"
+            "\"present_mask\":%u,\"missing_mask\":%u,"
+            "\"digest\":\"%016llx\",\"probe_rounds\":%d,"
+            "\"proc_scanned\":%d,\"sysctl_tried\":%d,"
+            "\"sysctl_answered\":%d,\"verdict\":",
+            v60diag.collected, v60diag.complete_for_ladder,
+            v60diag.proven_mask, v60diag.present_mask,
+            v60diag.missing_mask,
+            (unsigned long long)v60diag.digest, v60probe.rounds,
+            v60probe.proc_scanned, v60probe.sysctl_tried,
+            v60probe.sysctl_answered);
+        kbm_json_str(&vj, v60diag.verdict);
+        kbm_json_raw(&vj, ",\"install\":");
+        kbm_json_str(&vj, v60diag.install);
+        kbm_json_raw(&vj, ",\"model\":");
+        kbm_json_str(&vj, v60diag.model);
+        kbm_json_raw(&vj, ",\"kstuff_seen\":");
+        kbm_json_str(&vj, v60diag.kstuff_seen);
+        kbm_json_raw(&vj, ",\"elfldr_seen\":");
+        kbm_json_str(&vj, v60diag.elfldr_seen);
+        kbm_json_raw(&vj, ",\"model_sysctl\":");
+        kbm_json_str(&vj, v60probe.model_sysctl);
+        kbm_json_raw(&vj, ",\"model_raw\":");
+        kbm_json_str(&vj, v60probe.model_raw);
+        kbm_json_raw(&vj, ",\"missing_pt\":");
+        kbm_json_str(&vj, v60diag.missing_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v61\":{\"collected\":%d,"
+            "\"table_rows\":%d,\"row_index\":%d,"
+            "\"applies_mask\":%u,\"context_hash\":\"%016llx\","
+            "\"verdict\":",
+            v61diag.collected, v61diag.table_rows,
+            v61diag.row_index, v61diag.applies_mask,
+            (unsigned long long)v61diag.context_hash);
+        kbm_json_str(&vj, v61diag.verdict);
+        kbm_json_raw(&vj, ",\"reason\":");
+        kbm_json_str(&vj, v61diag.reason);
+        kbm_json_raw(&vj, ",\"proof_ref\":");
+        kbm_json_str(&vj, v61diag.proof_ref);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v62\":{\"collected\":%d,"
+            "\"ready\":%d,\"ready_mask\":%u,\"missing_mask\":%u,"
+            "\"verdict\":",
+            v62diag.collected, v62diag.ready,
+            v62diag.ready_mask, v62diag.missing_mask);
+        kbm_json_str(&vj, v62diag.verdict);
+        kbm_json_raw(&vj, ",\"missing_pt\":");
+        kbm_json_str(&vj, v62diag.missing_pt);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v62diag.next_action_pt);
+        kbm_json_raw(&vj, ",\"candidate_row\":");
+        kbm_json_str(&vj, v62diag.candidate_row);
+        kbm_json_raw(&vj, ",\"row_refusal\":");
+        kbm_json_str(&vj, v62diag.row_refusal);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v63\":{\"collected\":%d,"
+            "\"changed_mask\":%u,\"unknown_mask\":%u,"
+            "\"proof_carryover_allowed\":%d,\"collect_only\":%d,"
+            "\"current_digest\":\"%016llx\",\"verdict\":",
+            v63diag.collected, v63diag.changed_mask,
+            v63diag.unknown_mask, v63diag.proof_carryover_allowed,
+            v63diag.collect_only,
+            (unsigned long long)v63diag.current_digest);
+        kbm_json_str(&vj, v63diag.verdict);
+        kbm_json_raw(&vj, ",\"game_direction\":");
+        kbm_json_str(&vj, v63diag.game_direction);
+        kbm_json_raw(&vj, ",\"firmware_direction\":");
+        kbm_json_str(&vj, v63diag.firmware_direction);
+        kbm_json_raw(&vj, ",\"changed_pt\":");
+        kbm_json_str(&vj, v63diag.changed_pt);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v63diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v64\":{\"collected\":%d,"
+            "\"baseline_present\":%d,\"baseline_from_disk\":%d,"
+            "\"persisted\":%d,\"baseline_seq\":%u,"
+            "\"baseline_checksum\":\"%016llx\","
+            "\"save_attempts\":%d,\"verdict\":",
+            v64diag.collected, v64diag.baseline_present,
+            v64diag.baseline_from_disk, v64diag.persisted,
+            v64diag.baseline_seq,
+            (unsigned long long)v64diag.baseline_checksum,
+            v64_save_attempts);
+        kbm_json_str(&vj, v64diag.verdict);
+        kbm_json_raw(&vj, ",\"load_status\":");
+        kbm_json_str(&vj, kbm_v64_load_status_name(v64_load_status));
+        kbm_json_raw(&vj, ",\"load_reason\":");
+        kbm_json_str(&vj, v64_load_reason);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v64diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v65\":{\"collected\":%d,"
+            "\"ack_ready\":%d,\"quarantine_ready\":%d,\"code\":",
+            v65diag.collected, v65diag.ack_ready,
+            v65diag.quarantine_ready);
+        kbm_json_str(&vj, v65diag.code);
+        kbm_json_raw(&vj, ",\"verdict\":");
+        kbm_json_str(&vj, v65diag.verdict);
+        kbm_json_raw(&vj, ",\"last_verdict\":");
+        kbm_json_str(&vj, g_v65_last_verdict);
+        kbm_json_raw(&vj, ",\"last_pt\":");
+        kbm_json_str(&vj, g_v65_last_pt);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v65diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v66\":{\"collected\":%d,\"hz\":%d,"
+            "\"period_us\":%u,\"ticks\":%llu,\"window_ticks\":%u,"
+            "\"late_pct\":%u,\"severe_ticks\":%u,"
+            "\"skipped_deadlines\":%u,\"skipped_total\":%llu,"
+            "\"lateness_p50_us\":%u,\"lateness_p95_us\":%u,"
+            "\"lateness_max_us\":%u,\"work_p50_us\":%u,"
+            "\"work_p95_us\":%u,\"work_max_us\":%u,"
+            "\"interval_dev_max_us\":%u,\"reconfigurations\":%llu,"
+            "\"verdict\":",
+            v66diag.collected, v66diag.hz, v66diag.period_us,
+            (unsigned long long)v66diag.ticks, v66diag.window_ticks,
+            v66diag.late_pct, v66diag.severe_ticks,
+            v66diag.skipped_deadlines,
+            (unsigned long long)v66diag.skipped_total,
+            v66diag.lateness_p50_us, v66diag.lateness_p95_us,
+            v66diag.lateness_max_us, v66diag.work_p50_us,
+            v66diag.work_p95_us, v66diag.work_max_us,
+            v66diag.interval_dev_max_us,
+            (unsigned long long)v66diag.reconfigurations);
+        kbm_json_str(&vj, v66diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v66diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v67\":{\"collected\":%d,\"hz\":%d,"
+            "\"period_us\":%u,\"flushes\":%llu,\"reports_total\":%llu,"
+            "\"window_flushes\":%u,\"window_reports\":%u,"
+            "\"reports_per_flush_x100\":%u,\"max_batch_reports\":%u,"
+            "\"oldest_p50_us\":%u,\"oldest_p95_us\":%u,"
+            "\"oldest_max_us\":%u,\"weighted_p50_us\":%u,"
+            "\"weighted_p95_us\":%u,\"weighted_max_us\":%u,"
+            "\"weighted_mean_us\":%u,\"newest_max_us\":%u,"
+            "\"stale_reports\":%u,\"stale_total\":%llu,"
+            "\"verdict\":",
+            v67diag.collected, v67diag.hz, v67diag.period_us,
+            (unsigned long long)v67diag.flushes,
+            (unsigned long long)v67diag.reports_total,
+            v67diag.window_flushes, v67diag.window_reports,
+            v67diag.reports_per_flush_x100, v67diag.max_batch_reports,
+            v67diag.oldest_p50_us, v67diag.oldest_p95_us,
+            v67diag.oldest_max_us, v67diag.weighted_p50_us,
+            v67diag.weighted_p95_us, v67diag.weighted_max_us,
+            v67diag.weighted_mean_us, v67diag.newest_max_us,
+            v67diag.stale_reports,
+            (unsigned long long)v67diag.stale_total);
+        kbm_json_str(&vj, v67diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v67diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v68\":{\"collected\":%d,\"hz\":%d,"
+            "\"period_us\":%u,\"wakes_total\":%llu,"
+            "\"window_wakes\":%u,\"window_suppressed_soon\":%u,"
+            "\"window_suppressed_cap\":%u,\"saved_p50_us\":%u,"
+            "\"saved_p95_us\":%u,\"saved_max_us\":%u,"
+            "\"saved_mean_us\":%u,\"event_age_mean_us\":%u,"
+            "\"event_age_max_us\":%u,\"verdict\":",
+            v68diag.collected, v68diag.hz, v68diag.period_us,
+            (unsigned long long)v68diag.wakes_total,
+            v68diag.window_wakes, v68diag.window_suppressed_soon,
+            v68diag.window_suppressed_cap, v68diag.saved_p50_us,
+            v68diag.saved_p95_us, v68diag.saved_max_us,
+            v68diag.saved_mean_us, v68diag.event_age_mean_us,
+            v68diag.event_age_max_us);
+        kbm_json_str(&vj, v68diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v68diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v69\":{\"collected\":%d,\"phase\":%d,"
+            "\"distance_cm_x10\":%d,\"informed_dpi\":%d,"
+            "\"counts_x\":%lld,\"reports\":%u,\"reversals\":%u,"
+            "\"measured_dpi\":%d,\"suggested_dpi\":%d,"
+            "\"deviation_pct\":%d,\"straight_pct\":%d,"
+            "\"drift_pct\":%d,\"duration_ms\":%u,\"applied\":%d,"
+            "\"verdict\":",
+            v69diag.collected, v69diag.phase,
+            v69diag.distance_cm_x10, v69diag.informed_dpi,
+            (long long)v69diag.counts_x, v69diag.reports,
+            v69diag.reversals, v69diag.measured_dpi,
+            v69diag.suggested_dpi, v69diag.deviation_pct,
+            v69diag.straight_pct, v69diag.drift_pct,
+            v69diag.duration_ms, v69diag.applied);
+        kbm_json_str(&vj, v69diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v69diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v70\":{\"collected\":%d,\"phase\":%d,"
+            "\"distance_cm_x10\":%d,\"slow_counts\":%d,"
+            "\"fast_counts\":%d,\"slow_ms\":%u,\"fast_ms\":%u,"
+            "\"speed_ratio_x100\":%d,\"deviation_pct\":%d,"
+            "\"straight_pct\":%d,\"drift_pct\":%d,\"reports\":%u,"
+            "\"verdict\":",
+            v70diag.collected, v70diag.phase,
+            v70diag.distance_cm_x10, v70diag.slow_counts,
+            v70diag.fast_counts, v70diag.slow_ms, v70diag.fast_ms,
+            v70diag.speed_ratio_x100, v70diag.deviation_pct,
+            v70diag.straight_pct, v70diag.drift_pct,
+            v70diag.reports);
+        kbm_json_str(&vj, v70diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v70diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v71\":{\"collected\":%d,\"enabled\":%d,"
+            "\"hz\":%d,\"k\":%d,\"pending_x\":%lld,\"pending_y\":%lld,"
+            "\"flushes\":%llu,\"smoothed_flushes\":%llu,"
+            "\"bypass_flick\":%llu,\"reversal_flushes\":%llu,"
+            "\"age_flushes\":%llu,\"input_counts\":%lld,"
+            "\"output_counts\":%lld,\"max_pending\":%lld,"
+            "\"verdict\":",
+            v71diag.collected, v71diag.enabled, v71diag.hz, v71diag.k,
+            (long long)v71diag.pending_x, (long long)v71diag.pending_y,
+            (unsigned long long)v71diag.flushes,
+            (unsigned long long)v71diag.smoothed_flushes,
+            (unsigned long long)v71diag.bypass_flick,
+            (unsigned long long)v71diag.reversal_flushes,
+            (unsigned long long)v71diag.age_flushes,
+            (long long)v71diag.input_counts,
+            (long long)v71diag.output_counts,
+            (long long)v71diag.max_pending);
+        kbm_json_str(&vj, v71diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v71diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v72\":{\"collected\":%d,\"injector_hz\":%d,"
+            "\"k\":%d,\"interval_us\":%u,\"candidate_us\":%u,"
+            "\"holding\":%d,\"class_hz\":%d,\"gap_p50_us\":%u,"
+            "\"evidence_age_ms\":%d,\"decisions\":%llu,"
+            "\"measured_decisions\":%llu,\"assumed_decisions\":%llu,"
+            "\"hold_decisions\":%llu,\"adoptions\":%llu,\"source\":",
+            v72diag.collected, v72diag.injector_hz, v72diag.k,
+            v72diag.interval_us, v72diag.candidate_us, v72diag.holding,
+            v72diag.class_hz, v72diag.gap_p50_us,
+            v72diag.evidence_age_ms,
+            (unsigned long long)v72diag.decisions,
+            (unsigned long long)v72diag.measured_decisions,
+            (unsigned long long)v72diag.assumed_decisions,
+            (unsigned long long)v72diag.hold_decisions,
+            (unsigned long long)v72diag.adoptions);
+        kbm_json_str(&vj, v72diag.source);
+        kbm_json_raw(&vj, ",\"verdict\":");
+        kbm_json_str(&vj, v72diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v72diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v73\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"toggles\":%llu,"
+            "\"saves_ok\":%llu,\"saves_failed\":%llu,\"verdict\":",
+            v73diag.collected, v73diag.saved, v73diag.live,
+            v73diag.restored, v73diag.restored_on,
+            v73diag.save_pending,
+            (unsigned long long)v73diag.toggles,
+            (unsigned long long)v73diag.saves_ok,
+            (unsigned long long)v73diag.saves_failed);
+        kbm_json_str(&vj, v73diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v73diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v74\":{\"collected\":%d,\"phase\":%d,"
+            "\"duration_ms\":%u,\"total_counts\":%lld,"
+            "\"net_dx\":%lld,\"net_dy\":%lld,\"net_counts\":%lld,"
+            "\"net_ratio_pct\":%d,\"counts_per_sec_x10\":%d,"
+            "\"reports\":%u,\"noisy_reports\":%u,"
+            "\"max_single\":%d,\"reversals\":%d,\"verdict\":",
+            v74diag.collected, v74diag.phase, v74diag.duration_ms,
+            (long long)v74diag.total_counts,
+            (long long)v74diag.net_dx, (long long)v74diag.net_dy,
+            (long long)v74diag.net_counts, v74diag.net_ratio_pct,
+            v74diag.counts_per_sec_x10, v74diag.reports,
+            v74diag.noisy_reports, v74diag.max_single,
+            v74diag.reversals);
+        kbm_json_str(&vj, v74diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v74diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v75\":{\"collected\":%d,\"phase\":%d,"
+            "\"clicks\":%d,\"clicks_target\":%d,"
+            "\"bounce_events\":%d,\"dropouts\":%d,"
+            "\"dropout_max_gap_ms\":%u,\"min_gap_ms\":%u,"
+            "\"press_min_ms\":%u,\"press_max_ms\":%u,"
+            "\"press_avg_ms\":%u,\"duration_ms\":%u,\"verdict\":",
+            v75diag.collected, v75diag.phase, v75diag.clicks,
+            v75diag.clicks_target, v75diag.bounce_events,
+            v75diag.dropouts, v75diag.dropout_max_gap_ms,
+            v75diag.min_gap_ms, v75diag.press_min_ms,
+            v75diag.press_max_ms, v75diag.press_avg_ms,
+            v75diag.duration_ms);
+        kbm_json_str(&vj, v75diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v75diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v76\":{\"collected\":%d,\"phase\":%d,"
+            "\"steps_leg1\":%d,\"steps_leg2\":%d,"
+            "\"steps_target\":%d,\"direction1\":%d,"
+            "\"reverse_events\":%d,\"burst_events\":%d,"
+            "\"multi_reports\":%d,\"max_step\":%d,"
+            "\"min_gap_ms\":%u,\"duration_ms\":%u,\"verdict\":",
+            v76diag.collected, v76diag.phase, v76diag.steps_leg1,
+            v76diag.steps_leg2, v76diag.steps_target,
+            v76diag.direction1, v76diag.reverse_events,
+            v76diag.burst_events, v76diag.multi_reports,
+            v76diag.max_step, v76diag.min_gap_ms,
+            v76diag.duration_ms);
+        kbm_json_str(&vj, v76diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v76diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v77\":{\"collected\":%d,\"phase\":%d,"
+            "\"clicks\":%d,\"clicks_target\":%d,"
+            "\"bounce_events\":%d,\"dropouts\":%d,"
+            "\"dropout_max_gap_ms\":%u,\"min_gap_ms\":%u,"
+            "\"press_min_ms\":%u,\"press_max_ms\":%u,"
+            "\"press_avg_ms\":%u,\"duration_ms\":%u,\"verdict\":",
+            v77diag.collected, v77diag.phase, v77diag.clicks,
+            v77diag.clicks_target, v77diag.bounce_events,
+            v77diag.dropouts, v77diag.dropout_max_gap_ms,
+            v77diag.min_gap_ms, v77diag.press_min_ms,
+            v77diag.press_max_ms, v77diag.press_avg_ms,
+            v77diag.duration_ms);
+        kbm_json_str(&vj, v77diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v77diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v78\":{\"collected\":%d,\"phase\":%d,"
+            "\"flicks\":%d,\"flicks_target\":%d,"
+            "\"clip_reports\":%d,\"clip_flicks\":%d,"
+            "\"reversal_events\":%d,\"slow_flicks\":%d,"
+            "\"peak_report\":%d,\"best_cps\":%d,"
+            "\"total_counts\":%lld,\"duration_ms\":%u,\"verdict\":",
+            v78diag.collected, v78diag.phase, v78diag.flicks,
+            v78diag.flicks_target, v78diag.clip_reports,
+            v78diag.clip_flicks, v78diag.reversal_events,
+            v78diag.slow_flicks, v78diag.peak_report,
+            v78diag.best_cps, (long long)v78diag.total_counts,
+            v78diag.duration_ms);
+        kbm_json_str(&vj, v78diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v78diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v79\":{\"collected\":%d,\"phase\":%d,"
+            "\"taps\":%d,\"taps_target\":%d,"
+            "\"chatter_events\":%d,\"dropouts\":%d,"
+            "\"dropout_max_gap_ms\":%u,\"min_gap_ms\":%u,"
+            "\"press_min_ms\":%u,\"press_max_ms\":%u,"
+            "\"press_avg_ms\":%u,\"duration_ms\":%u,\"verdict\":",
+            v79diag.collected, v79diag.phase, v79diag.taps,
+            v79diag.taps_target, v79diag.chatter_events,
+            v79diag.dropouts, v79diag.dropout_max_gap_ms,
+            v79diag.min_gap_ms, v79diag.press_min_ms,
+            v79diag.press_max_ms, v79diag.press_avg_ms,
+            v79diag.duration_ms);
+        kbm_json_str(&vj, v79diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v79diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v80\":{\"collected\":%d,\"total\":%d,"
+            "\"judged\":%d,\"clean\":%d,\"warn\":%d,\"fault\":%d,"
+            "\"inconclusive\":%d,\"pending\":%d,\"checks\":{",
+            v80diag.collected, v80diag.total, v80diag.judged,
+            v80diag.clean, v80diag.warn, v80diag.fault,
+            v80diag.inconclusive, v80diag.pending);
+        for (int i80 = 0; i80 < KBM_V80_CHECKS; i80++) {
+            if (i80) kbm_json_raw(&vj, ",");
+            kbm_json_fmt(&vj, "\"%s\":\"%s\"",
+                         kbm_v80_check_id(i80),
+                         kbm_v80_state_name(v80diag.state[i80]));
+        }
+        kbm_json_raw(&vj, "},\"verdict\":");
+        kbm_json_str(&vj, v80diag.verdict);
+        kbm_json_raw(&vj, ",\"worst_id\":");
+        kbm_json_str(&vj, v80diag.worst_id);
+        kbm_json_raw(&vj, ",\"worst_state\":");
+        kbm_json_str(&vj, kbm_v80_state_name(v80diag.worst_state));
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v80diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v81\":{\"collected\":%d,\"gates_total\":%d,"
+            "\"gates_ok\":%d,\"ready_to_play\":%d,\"raw_ready\":%d,"
+            "\"gates\":{",
+            v81diag.collected, v81diag.gates_total,
+            v81diag.gates_ok, v81diag.ready_to_play,
+            v81diag.raw_ready);
+        for (int i81 = 0; i81 < KBM_V81_GATES; i81++) {
+            if (i81) kbm_json_raw(&vj, ",");
+            kbm_json_fmt(&vj, "\"%s\":\"%s\"",
+                         kbm_v81_gate_id(i81),
+                         kbm_v81_state_name(v81diag.state[i81]));
+        }
+        kbm_json_raw(&vj, "},\"verdict\":");
+        kbm_json_str(&vj, v81diag.verdict);
+        kbm_json_raw(&vj, ",\"blocker_id\":");
+        kbm_json_str(&vj, v81diag.blocker_id);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v81diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v82\":{\"collected\":%d,"
+            "\"share_ready\":%d,\"renderer_ready\":%d,"
+            "\"verdict\":",
+            v82diag.collected, v82diag.share_ready,
+            v82diag.renderer_ready);
+        kbm_json_str(&vj, v82diag.verdict);
+        kbm_json_raw(&vj, ",\"worst_id\":");
+        kbm_json_str(&vj, v82diag.worst_id);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v82diag.next_action_pt);
+        kbm_json_raw(&vj, ",\"share_text_pt\":");
+        kbm_json_str(&vj, v82diag.share_text_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v83\":{\"collected\":%d,"
+            "\"streak_s\":%u,\"longest_streak_s\":%u,"
+            "\"total_ready_s\":%u,\"session_s\":%u,"
+            "\"goal_s\":%u,\"goal_pct\":%d,"
+            "\"interruptions\":%u,\"gaps\":%u,"
+            "\"unobserved_s\":%u,\"restarts\":%u,"
+            "\"samples\":%u,\"verdict\":",
+            v83diag.collected, v83diag.streak_s,
+            v83diag.longest_streak_s, v83diag.total_ready_s,
+            v83diag.session_s, v83diag.goal_s, v83diag.goal_pct,
+            v83diag.interruptions, v83diag.gaps,
+            v83diag.unobserved_s, v83diag.restarts,
+            v83diag.samples);
+        kbm_json_str(&vj, v83diag.verdict);
+        kbm_json_raw(&vj, ",\"last_interrupt_id\":");
+        kbm_json_str(&vj, v83diag.last_interrupt_id);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v83diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v84\":{\"collected\":%d,"
+            "\"down_now\":%d,\"current_down_s\":%u,"
+            "\"episodes\":%u,\"recoveries\":%u,"
+            "\"last_recovery_s\":%d,\"worst_recovery_s\":%u,"
+            "\"total_down_s\":%u,\"unobserved_episodes\":%u,"
+            "\"gaps\":%u,\"restarts\":%u,\"samples\":%u,"
+            "\"verdict\":",
+            v84diag.collected, v84diag.down_now,
+            v84diag.current_down_s, v84diag.episodes,
+            v84diag.recoveries, v84diag.last_recovery_s,
+            v84diag.worst_recovery_s, v84diag.total_down_s,
+            v84diag.unobserved_episodes, v84diag.gaps,
+            v84diag.restarts, v84diag.samples);
+        kbm_json_str(&vj, v84diag.verdict);
+        kbm_json_raw(&vj, ",\"blocker_id\":");
+        kbm_json_str(&vj, v84diag.blocker_id);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v84diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v85\":{\"collected\":%d,"
+            "\"ready_raw_now\":%d,\"time_to_playable_s\":%d,"
+            "\"time_to_ready_s\":%d,\"uptime_at_ready_s\":%d,"
+            "\"waiting_observed_s\":%u,"
+            "\"slowest_blocker_s\":%u,\"gaps\":%u,"
+            "\"restarts\":%u,\"samples\":%u,\"verdict\":",
+            v85diag.collected, v85diag.ready_raw_now,
+            v85diag.time_to_playable_s, v85diag.time_to_ready_s,
+            v85diag.uptime_at_ready_s,
+            v85diag.waiting_observed_s,
+            v85diag.slowest_blocker_s, v85diag.gaps,
+            v85diag.restarts, v85diag.samples);
+        kbm_json_str(&vj, v85diag.verdict);
+        kbm_json_raw(&vj, ",\"slowest_blocker_id\":");
+        kbm_json_str(&vj, v85diag.slowest_blocker_id);
+        kbm_json_raw(&vj, ",\"current_blocker_id\":");
+        kbm_json_str(&vj, v85diag.current_blocker_id);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v85diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v86\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"font_pct\":%d,"
+            "\"high_contrast\":%d,\"toggles\":%llu,"
+            "\"saves_ok\":%llu,\"saves_failed\":%llu,\"verdict\":",
+            v86diag.collected, v86diag.saved, v86diag.live,
+            v86diag.restored, v86diag.restored_on,
+            v86diag.save_pending, v86diag.font_pct,
+            v86diag.high_contrast,
+            (unsigned long long)v86diag.toggles,
+            (unsigned long long)v86diag.saves_ok,
+            (unsigned long long)v86diag.saves_failed);
+        kbm_json_str(&vj, v86diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v86diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v87\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"toggles\":%llu,"
+            "\"saves_ok\":%llu,\"saves_failed\":%llu,\"verdict\":",
+            v87diag.collected, v87diag.saved, v87diag.live,
+            v87diag.restored, v87diag.restored_on,
+            v87diag.save_pending, v87diag.latch_active,
+            v87diag.physical_down,
+            (unsigned long long)v87diag.latch_presses,
+            (unsigned long long)v87diag.latch_resets,
+            (unsigned long long)v87diag.toggles,
+            (unsigned long long)v87diag.saves_ok,
+            (unsigned long long)v87diag.saves_failed);
+        kbm_json_str(&vj, v87diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v87diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v88\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"toggles\":%llu,"
+            "\"saves_ok\":%llu,\"saves_failed\":%llu,\"verdict\":",
+            v88diag.collected, v88diag.saved, v88diag.live,
+            v88diag.restored, v88diag.restored_on,
+            v88diag.save_pending, v88diag.latch_active,
+            v88diag.physical_down,
+            (unsigned long long)v88diag.latch_presses,
+            (unsigned long long)v88diag.latch_resets,
+            (unsigned long long)v88diag.toggles,
+            (unsigned long long)v88diag.saves_ok,
+            (unsigned long long)v88diag.saves_failed);
+        kbm_json_str(&vj, v88diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v88diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v89\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"latch_cancels\":%llu,"
+            "\"toggles\":%llu,\"saves_ok\":%llu,"
+            "\"saves_failed\":%llu,\"verdict\":",
+            v89diag.collected, v89diag.saved, v89diag.live,
+            v89diag.restored, v89diag.restored_on,
+            v89diag.save_pending, v89diag.latch_active,
+            v89diag.physical_down,
+            (unsigned long long)v89diag.latch_presses,
+            (unsigned long long)v89diag.latch_resets,
+            (unsigned long long)v89diag.latch_cancels,
+            (unsigned long long)v89diag.toggles,
+            (unsigned long long)v89diag.saves_ok,
+            (unsigned long long)v89diag.saves_failed);
+        kbm_json_str(&vj, v89diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v89diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v90\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"latch_cancels\":%llu,"
+            "\"toggles\":%llu,\"saves_ok\":%llu,"
+            "\"saves_failed\":%llu,\"verdict\":",
+            v90diag.collected, v90diag.saved, v90diag.live,
+            v90diag.restored, v90diag.restored_on,
+            v90diag.save_pending, v90diag.latch_active,
+            v90diag.physical_down,
+            (unsigned long long)v90diag.latch_presses,
+            (unsigned long long)v90diag.latch_resets,
+            (unsigned long long)v90diag.latch_cancels,
+            (unsigned long long)v90diag.toggles,
+            (unsigned long long)v90diag.saves_ok,
+            (unsigned long long)v90diag.saves_failed);
+        kbm_json_str(&vj, v90diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v90diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v91\":{\"collected\":%d,\"saved\":%d,"
+            "\"live\":%d,\"restored\":%d,\"restored_on\":%d,"
+            "\"save_pending\":%d,\"latch_active\":%d,"
+            "\"physical_down\":%d,\"latch_presses\":%llu,"
+            "\"latch_resets\":%llu,\"latch_cancels\":%llu,"
+            "\"toggles\":%llu,\"saves_ok\":%llu,"
+            "\"saves_failed\":%llu,\"verdict\":",
+            v91diag.collected, v91diag.saved, v91diag.live,
+            v91diag.restored, v91diag.restored_on,
+            v91diag.save_pending, v91diag.latch_active,
+            v91diag.physical_down,
+            (unsigned long long)v91diag.latch_presses,
+            (unsigned long long)v91diag.latch_resets,
+            (unsigned long long)v91diag.latch_cancels,
+            (unsigned long long)v91diag.toggles,
+            (unsigned long long)v91diag.saves_ok,
+            (unsigned long long)v91diag.saves_failed);
+        kbm_json_str(&vj, v91diag.verdict);
+        kbm_json_raw(&vj, ",\"next_action_pt\":");
+        kbm_json_str(&vj, v91diag.next_action_pt);
+        kbm_json_raw(&vj, "}");
+        kbm_json_fmt(&vj, ",\"v38\":{\"total\":%zu,\"planned\":%zu,"
+            "\"hold\":%zu,\"combo\":%zu,\"hold_combo\":%zu,"
+            "\"gesture_distinguished\":%zu,\"ambiguous_refused\":%zu,"
+            "\"labels_fit\":%zu,\"labels_total\":%zu,"
+            "\"max_width_units\":%d,\"coverage_total\":%zu,"
+            "\"coverage_planned\":%zu,\"renderer_ready\":0,"
+            "\"prompts\":[",
+            v38sum.total, v38sum.planned, v38sum.hold, v38sum.combo,
+            v38sum.hold_combo, v38sum.gesture_distinguished,
+            v38sum.ambiguous_refused, v38sum.labels_fit,
+            v38sum.labels_total, v38sum.max_width_units,
+            v38sum.coverage_total, v38sum.coverage_planned);
+        size_t n38 = 0;
+        const KbmV38PromptDef *defs38 = kbm_v38_prompts(&n38);
+        for (size_t i = 0; i < n38; ++i) {
+            KbmV38Resolution r38;
+            kbm_v38_resolve(layout37, v35prof, &defs38[i], &v35in, &r38);
+            if (i) kbm_json_raw(&vj, ",");
+            kbm_json_raw(&vj, "{\"id\":");
+            kbm_json_str(&vj, defs38[i].def.id);
+            kbm_json_raw(&vj, ",\"ps_prompt\":");
+            kbm_json_str(&vj, defs38[i].def.ps_prompt);
+            kbm_json_raw(&vj, ",\"action\":");
+            kbm_json_str(&vj, defs38[i].def.action);
+            kbm_json_raw(&vj, ",\"context\":");
+            kbm_json_str(&vj,
+                         kbm_v34_context_name(defs38[i].def.context_layer));
+            kbm_json_raw(&vj, ",\"label_pt\":");
+            kbm_json_str(&vj, defs38[i].def.label_pt);
+            kbm_json_raw(&vj, ",\"key\":");
+            kbm_json_str(&vj, r38.res.resolved_key);
+            kbm_json_raw(&vj, ",\"keycap_label\":");
+            kbm_json_str(&vj, r38.plan.plan.display_label);
+            kbm_json_fmt(&vj, ",\"gesture\":\"%s\",\"ambiguity\":\"%s\","
+                "\"hold_ms\":%d,\"plan_allowed\":%d,\"draw_allowed\":%d,"
+                "\"reason\":\"%s\"}",
+                defs38[i].gesture, defs38[i].ambiguity,
+                defs38[i].hold_ms, r38.plan_allowed, r38.draw_allowed,
+                r38.reason);
+        }
+        kbm_json_raw(&vj, "]},\"v39\":{");
+        kbm_json_fmt(&vj, "\"total_actions\":%zu,\"classified\":%zu,"
+            "\"planned\":%zu,\"ambiguous\":%zu,\"ambiguous_button\":%zu,"
+            "\"ambiguous_exf\":%zu,\"no_prompt\":%zu,\"no_prompt_stick\":%zu,"
+            "\"no_prompt_axis\":%zu,\"no_prompt_macro\":%zu,"
+            "\"no_prompt_outside\":%zu,\"missing\":%zu,"
+            "\"supplement_total\":%zu,\"supplement_planned\":%zu,"
+            "\"supplement_ambiguous\":%zu,\"coverage_total\":%zu,"
+            "\"coverage_planned\":%zu,\"catalog_unanchored\":%zu,"
+            "\"renderer_ready\":0,\"prompts\":[",
+            v39sum.total_actions, v39sum.classified, v39sum.planned,
+            v39sum.ambiguous, v39sum.ambiguous_button,
+            v39sum.ambiguous_exf, v39sum.no_prompt,
+            v39sum.no_prompt_stick, v39sum.no_prompt_axis,
+            v39sum.no_prompt_macro, v39sum.no_prompt_outside,
+            v39sum.missing, v39sum.supplement_total,
+            v39sum.supplement_planned, v39sum.supplement_ambiguous,
+            v39sum.coverage_total, v39sum.coverage_planned,
+            v39sum.catalog_unanchored);
+        size_t n39 = 0;
+        const KbmV38PromptDef *defs39 = kbm_v39_prompts(&n39);
+        for (size_t i = 0; i < n39; ++i) {
+            KbmV38Resolution r39;
+            kbm_v39_resolve(layout37, v35prof, &defs39[i], &v35in, &r39);
+            if (i) kbm_json_raw(&vj, ",");
+            kbm_json_raw(&vj, "{\"id\":");
+            kbm_json_str(&vj, defs39[i].def.id);
+            kbm_json_raw(&vj, ",\"ps_prompt\":");
+            kbm_json_str(&vj, defs39[i].def.ps_prompt);
+            kbm_json_raw(&vj, ",\"action\":");
+            kbm_json_str(&vj, defs39[i].def.action);
+            kbm_json_raw(&vj, ",\"context\":");
+            kbm_json_str(&vj,
+                         kbm_v34_context_name(defs39[i].def.context_layer));
+            kbm_json_raw(&vj, ",\"label_pt\":");
+            kbm_json_str(&vj, defs39[i].def.label_pt);
+            kbm_json_raw(&vj, ",\"key\":");
+            kbm_json_str(&vj, r39.res.resolved_key);
+            kbm_json_raw(&vj, ",\"keycap_label\":");
+            kbm_json_str(&vj, r39.plan.plan.display_label);
+            kbm_json_fmt(&vj, ",\"gesture\":\"%s\",\"ambiguity\":\"%s\","
+                "\"hold_ms\":%d,\"plan_allowed\":%d,\"draw_allowed\":%d,"
+                "\"reason\":\"%s\"}",
+                defs39[i].gesture, defs39[i].ambiguity,
+                defs39[i].hold_ms, r39.plan_allowed, r39.draw_allowed,
+                r39.reason);
+        }
+        kbm_json_raw(&vj, "],\"v40\":{");
+        kbm_json_fmt(&vj, "\"total_actions\":%zu,\"classified\":%zu,"
+            "\"planned\":%zu,\"ambiguous\":%zu,\"ambiguous_button\":%zu,"
+            "\"ambiguous_exf\":%zu,\"no_prompt\":%zu,\"missing\":%zu,"
+            "\"gaps_closed\":%zu,\"supplement_total\":%zu,"
+            "\"supplement_planned\":%zu,\"supplement_ambiguous\":%zu,"
+            "\"coverage_total\":%zu,\"coverage_planned\":%zu,"
+            "\"catalog_unanchored\":%zu,\"renderer_ready\":0,\"prompts\":[",
+            v40sum.total_actions, v40sum.classified, v40sum.planned,
+            v40sum.ambiguous, v40sum.ambiguous_button,
+            v40sum.ambiguous_exf, v40sum.no_prompt, v40sum.missing,
+            v40sum.gaps_closed, v40sum.supplement_total,
+            v40sum.supplement_planned, v40sum.supplement_ambiguous,
+            v40sum.coverage_total, v40sum.coverage_planned,
+            v40sum.catalog_unanchored);
+        size_t n40 = 0;
+        const KbmV38PromptDef *defs40 = kbm_v40_prompts(&n40);
+        for (size_t i = 0; i < n40; ++i) {
+            KbmV38Resolution r40;
+            kbm_v40_resolve(layout37, v35prof, &defs40[i], &v35in, &r40);
+            if (i) kbm_json_raw(&vj, ",");
+            kbm_json_raw(&vj, "{\"id\":");
+            kbm_json_str(&vj, defs40[i].def.id);
+            kbm_json_raw(&vj, ",\"ps_prompt\":");
+            kbm_json_str(&vj, defs40[i].def.ps_prompt);
+            kbm_json_raw(&vj, ",\"action\":");
+            kbm_json_str(&vj, defs40[i].def.action);
+            kbm_json_raw(&vj, ",\"context\":");
+            kbm_json_str(&vj,
+                         kbm_v34_context_name(defs40[i].def.context_layer));
+            kbm_json_raw(&vj, ",\"label_pt\":");
+            kbm_json_str(&vj, defs40[i].def.label_pt);
+            kbm_json_raw(&vj, ",\"key\":");
+            kbm_json_str(&vj, r40.res.resolved_key);
+            kbm_json_raw(&vj, ",\"keycap_label\":");
+            kbm_json_str(&vj, r40.plan.plan.display_label);
+            kbm_json_fmt(&vj, ",\"gesture\":\"%s\",\"ambiguity\":\"%s\","
+                "\"hold_ms\":%d,\"plan_allowed\":%d,\"draw_allowed\":%d,"
+                "\"reason\":\"%s\"}",
+                defs40[i].gesture, defs40[i].ambiguity,
+                defs40[i].hold_ms, r40.plan_allowed, r40.draw_allowed,
+                r40.reason);
+        }
+        kbm_json_raw(&vj, "]},\"actions\":[");
+        size_t nact = 0;
+        (void)kbm_v24_actions(&nact);
+        for (size_t i = 0; i < nact; ++i) {
+            KbmV40Entry e39;
+            kbm_v40_classify(i, &e39);
+            if (i) kbm_json_raw(&vj, ",");
+            kbm_json_raw(&vj, "{\"context\":");
+            kbm_json_str(&vj, kbm_v24_context_name(e39.action->context));
+            kbm_json_raw(&vj, ",\"action\":");
+            kbm_json_str(&vj, e39.action->action_id);
+            kbm_json_raw(&vj, ",\"ps_prompt\":");
+            kbm_json_str(&vj, e39.action->ps_prompt);
+            kbm_json_fmt(&vj, ",\"class\":\"%s\",\"reason\":\"%s\"",
+                kbm_v39_class_name(e39.cls),
+                kbm_v39_reason_name(e39.reason));
+            kbm_json_raw(&vj, ",\"prompt_id\":");
+            kbm_json_str(&vj, e39.prompt_id);
+            kbm_json_raw(&vj, ",\"catalog\":");
+            kbm_json_str(&vj, e39.catalog);
+            kbm_json_raw(&vj, ",\"profile_action\":");
+            kbm_json_str(&vj, e39.profile_action);
+            kbm_json_raw(&vj, "}");
+        }
+        kbm_json_raw(&vj, "]}}");
+        if (vj.overflow) snprintf(v35json, sizeof v35json, "{}");
+    }
     int len=snprintf(buf,n,"{\"ok\":true,\"mode\":%d,\"stage\":%d,\"stage_name\":\"%s\","
       "\"ps_prompt\":\"%s\",\"pc_key\":\"%s\",\"action\":\"%s\",\"allowed\":%d,"
       "\"collect_only\":%d,\"reason\":\"%s\",\"missing\":\"%s\",\"missing_mask\":%u,"
@@ -914,7 +3023,7 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"shellui_overlay_ok\":%d,\"toast_icon_ok\":%d,\"backup_verified\":%d,"
       "\"user_approved\":%d,\"kill_switch_ready\":%d},"
       "\"summary_pt\":\"%s\","
-      "\"card\":{\"visible\":%d,\"icon_file\":\"%s\",\"x\":%d,\"y\":%d},"
+      "\"card\":{\"visible\":%d,\"icon_file\":\"%s\",\"pc_key\":\"%s\",\"x\":%d,\"y\":%d},"
       "\"v24\":{\"actions\":%zu,\"inject_allowed\":%d,\"collect_only\":%d,"
       "\"gate_reason\":\"%s\",\"gate_missing_pt\":\"%s\","
       "\"triangle_vehicle_key\":\"%s\",\"triangle_ambiguous_without_signal\":1,"
@@ -930,7 +3039,7 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"kill_switch\":\"toggle_off_or_ctrl_alt_i_or_reboot_immediate\","
       "\"kill_levels\":\"drain_restore_verify_journal\","
       "\"profile_key\":\"%s\","
-      "\"stack\":{\"kstuff\":\"not_collected\",\"elfldr\":\"not_collected\"},"
+      "\"stack\":{\"kstuff\":\"%s\",\"elfldr\":\"%s\"},"
       "\"aob\":\"unique_plus_expected_bytes_required\","
       "\"memory\":\"writable_proof_required_xo_retail_aborts_no_ptrace\","
       "\"renderer_ready\":0,"
@@ -959,13 +3068,14 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       "\"divergences\":%u,\"permille\":%u,\"met\":%d},"
       "\"text_prot\":\"%s\",\"signature\":\"%s\","
       "\"would_show\":\"%s\",\"would_reason\":\"%s\","
+      "\"would_show_key\":\"%s\",\"would_key_reason\":\"%s\","
       "\"resumed\":%d,\"persisted\":%d,\"history\":%u,"
       "\"captures_accepted\":%u,"
       "\"shadow\":{\"events\":%llu,\"keep\":%llu,\"show_e\":%llu,"
       "\"show_f\":%llu,\"draws_nothing\":1,\"alters_input\":0},"
       "\"renderer_ready\":0,\"collect_only\":1,"
-      "\"provenance\":\"%s\"}}",
-      mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,d.pc_key,d.action_pt,
+      "\"provenance\":\"%s\"},\"v35\":%s}",
+      mode,stage,kbm_prompt_stage_name((KbmPromptStage)stage),d.ps_prompt,stage_pc_key,d.action_pt,
       d.allowed,d.collect_only,d.reason,d.missing,kbm_prompt_icons_missing_mask(&ev),ev.title_id,
       ev.game_version,
       ev.version_by_camera_match ? "camera_code_match" : "not_collected",
@@ -974,7 +3084,7 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       ev.prompt_signal_ok, ev.signature_unique, ev.shellui_overlay_ok,
       ev.toast_icon_ok, ev.backup_verified, ev.user_approved,
       ev.kill_switch_ready, summary,
-      card.visible,card.icon_file,card.x_permille,card.y_permille,
+      card.visible,card.icon_file,stage_pc_key,card.x_permille,card.y_permille,
       v24_actions,v24d.inject_allowed,v24d.collect_only,v24d.reason,
       v24d.missing_pt,tri_f?tri_f->pc_key:"",
       api->cfg->prompt_icons_enabled, api->cfg->prompt_icons_experimental,
@@ -984,6 +3094,8 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       v25cls.reason, v25_profiles, kbm_v25_state_name(v25d.state),
       v25d.write_allowed, v25d.collect_only, v25d.triangle_f,
       v25d.experimental, v25d.reason, v25d.missing_pt, v25key,
+      v60diag.kstuff_seen[0] ? v60diag.kstuff_seen : "not_collected",
+      v60diag.elfldr_seen[0] ? v60diag.elfldr_seen : "not_collected",
       v31_rows, kbm_v31_class_name(v31cls.cls), v31cls.reason,
       v31cls.reason_pt, v31d.collect_only, v31cls.write_may_be_gated,
       v31d.state, v31d.write_allowed, v31d.reason,
@@ -1002,10 +3114,12 @@ int kbm_api_prompt_icons_json(KbmApi *api, char *buf, size_t n) {
       kbm_exf_coverage_met(&exf.coverage),
       exf.text_prot, kbm_exf_signature_name(exf.signature),
       kbm_prompt_render_show_name(exf.would_show), exf.would_reason,
+      shadow_key, shadow_key_reason,
       exf_sum.resumed, exf_sum.persisted, exf_sum.history_count,
       exf_sum.captures_accepted,
       exf_sum.shadow.events, exf_sum.shadow.keep,
-      exf_sum.shadow.show_e, exf_sum.shadow.show_f, exf_provenance);
+      exf_sum.shadow.show_e, exf_sum.shadow.show_f, exf_provenance,
+      v35json);
     if (api->unlock) api->unlock(api->user);
     return (len<0||(size_t)len>=n)?-1:len;
 }
@@ -1026,6 +3140,30 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         int n2 = kbm_api_prompt_icons_json(api, out, n);
         return n2 < 0 ? 500 : 200;
     }
+    if (!strcmp(path, "/api/combo_ack")) {
+        /* v65 human ack/quarantine: token-gated like every
+         * mutation. Sets the one-shot pending request; the
+         * next prompt-icons evaluation applies it only if the
+         * code still binds the exact displayed state. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        const char *code = kbm_query_get(q, "code");
+        int act = 0;
+        if (action && !strcmp(action, "ack_change"))
+            act = KBM_V65_ACTION_ACK_CHANGE;
+        else if (action && !strcmp(action, "quarantine"))
+            act = KBM_V65_ACTION_QUARANTINE;
+        if (!act || !code || !*code || strlen(code) >= sizeof g_v65_pending_code)
+            return reply(out, n, 0, "ação ou código inválido; confirme na tela do teste", NULL, NULL);
+        if (api->lock) api->lock(api->user);
+        g_v65_pending_action = act;
+        snprintf(g_v65_pending_code, sizeof g_v65_pending_code,
+                 "%s", code);
+        if (api->unlock) api->unlock(api->user);
+        int n2 = kbm_api_prompt_icons_json(api, out, n);
+        return n2 < 0 ? 500 : 200;
+    }
     if (!strcmp(path, "/api/prompt_icons_toggle")) {
         /* v25 kill switch / toggle: same token rule as other mutations.
          * OFF is immediate rollback (write_allowed drops to 0 in the same
@@ -1037,6 +3175,10 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (get_int(q, "on", &v)) api->cfg->prompt_icons_enabled = v ? 1 : 0;
         if (get_int(q, "experimental", &v)) api->cfg->prompt_icons_experimental = v ? 1 : 0;
         if (get_int(q, "backup_confirmed", &v)) api->cfg->prompt_icons_backup_confirmed = v ? 1 : 0;
+        { const char *lay = kbm_query_get(q, "layout");
+          if (lay && *lay) api->cfg->keyboard_layout = kbm_layout_from_code(lay); }
+        { const char *mn = kbm_query_get(q, "mnemonics");
+          if (mn && *mn) api->cfg->layout_mnemonics = kbm_mnemonics_from_code(mn); }
         if (api->config_changed) api->config_changed(api->user);
         if (api->unlock) api->unlock(api->user);
         int n2 = kbm_api_prompt_icons_json(api, out, n);
@@ -1086,6 +3228,174 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         if (!api->mouse_calibrate) return reply(out, n, 0, "calibração do mouse não disponível", NULL, NULL);
         char msg[256] = {0};
         int rc = api->mouse_calibrate(api->user, action, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/dpi_calibrate")) {
+        /* v69 measured DPI: token-gated like every mutation;
+         * apply writes mouse_dpi only from a judged swipe. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v69_command) return reply(out, n, 0, "calibração de DPI medido não disponível", NULL, NULL);
+        int dist = 0; get_int(q, "distance_cm_x10", &dist);
+        char msg[256] = {0};
+        int rc = api->v69_command(api->user, action, dist, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/accel_test")) {
+        /* v70 acceleration linearity: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v70_command) return reply(out, n, 0, "teste de aceleração não disponível", NULL, NULL);
+        int dist = 0; get_int(q, "distance_cm_x10", &dist);
+        char msg[256] = {0};
+        int rc = api->v70_command(api->user, action, dist, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/jitter_test")) {
+        /* v74 still-mouse jitter: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v74_command) return reply(out, n, 0, "teste de tremor não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v74_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/click_test")) {
+        /* v75 click health: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v75_command) return reply(out, n, 0, "teste de clique não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v75_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/scroll_test")) {
+        /* v76 scroll-wheel encoder health: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v76_command) return reply(out, n, 0, "teste da roda não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v76_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/aim_test")) {
+        /* v77 aim-button (right) health: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v77_command) return reply(out, n, 0, "teste do botão de mirar não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v77_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/flick_test")) {
+        /* v78 fast-flick sensor: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v78_command) return reply(out, n, 0, "teste de flick rápido não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v78_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/key_test")) {
+        /* v79 keyboard W health: token-gated, read-only. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v79_command) return reply(out, n, 0, "teste do teclado não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v79_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/anti_judder")) {
+        /* v71 optional anti-judder: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v71_command) return reply(out, n, 0, "anti-judder não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v71_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/tv_readable")) {
+        /* v86 TV-readable mode: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v86_command) return reply(out, n, 0, "modo TV legível não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v86_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/aim_toggle")) {
+        /* v87 toggle aim: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v87_command) return reply(out, n, 0, "mirar por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v87_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/sprint_toggle")) {
+        /* v88 toggle sprint: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v88_command) return reply(out, n, 0, "correr por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v88_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/walk_toggle")) {
+        /* v89 toggle walk: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v89_command) return reply(out, n, 0, "andar por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v89_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/crouch_toggle")) {
+        /* v90 toggle crouch: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v90_command) return reply(out, n, 0, "agachar por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v90_command(api->user, action, 0, msg, sizeof(msg));
+        return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
+    }
+    if (!strcmp(path, "/api/weapon_wheel_toggle")) {
+        /* v91 toggle weapon wheel: token-gated on/off/status. */
+        if (api->test_token && !kbm_test_token_equal(api->test_token, kbm_query_get(q, "token")))
+            return reply(out, n, 0, "token de sessão inválido; abra os ajustes pelo app ou F10/F11", NULL, NULL);
+        const char *action = kbm_query_get(q, "action");
+        if (!action || !*action) action = "status";
+        if (!api->v91_command) return reply(out, n, 0, "roda de armas por toque não disponível", NULL, NULL);
+        char msg[256] = {0};
+        int rc = api->v91_command(api->user, action, 0, msg, sizeof(msg));
         return reply(out, n, rc == 0, msg[0] ? msg : (rc == 0 ? "ok" : "falhou"), NULL, NULL);
     }
     if (!strcmp(path, "/api/luna_calibrate")) {
@@ -1156,6 +3466,8 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
             "/api/profile", "/api/bind", "/api/capture", "/api/capture_cancel",
             "/api/title", "/api/global", "/api/layer", "/api/pointer",
             "/api/pause", "/api/stick", "/api/delete_profile", "/api/reset",
+            "/api/bindings_preset", "/api/bindings_backup",
+            "/api/bindings_rollback",
         };
         if (api->test_token) {
             for (size_t i = 0; i < sizeof(mutating) / sizeof(mutating[0]); ++i) {
@@ -1346,6 +3658,79 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         get_int(q, "on", &on);
         if (api->set_stick) api->set_stick(api->user, on ? 1 : 0);
         code = reply(out, n, 1, NULL, NULL, NULL);
+    } else if (!strcmp(path, "/api/bindings_state")) {
+        KbmProfile *p = kbm_config_profile(c, pid);
+        if (!p) { code = reply(out, n, 0, "unknown profile", NULL, NULL); goto done; }
+        KbmV34Result vr; kbm_v34_conflicts(p, &vr);
+        KbmJson j; kbm_json_init(&j, out, n);
+        kbm_json_raw(&j, "{\"ok\":true,\"profile\":"); kbm_json_str(&j, p->id);
+        kbm_json_raw(&j, ",\"preset\":"); kbm_json_str(&j, p->binding_preset);
+        kbm_json_fmt(&j, ",\"backup_valid\":%d,\"backup_seq\":%d,\"backup_reason\":",
+                     p->binding_backup_valid, p->binding_backup_seq);
+        kbm_json_str(&j, p->binding_backup_reason);
+        kbm_json_fmt(&j, ",\"conflicts\":%d,\"conflict_action\":", vr.conflicts);
+        kbm_json_str(&j, vr.conflict_action);
+        kbm_json_raw(&j, ",\"conflict_key\":"); kbm_json_str(&j, vr.conflict_key);
+        kbm_json_raw(&j, "}");
+        code = j.overflow ? 500 : 200;
+    } else if (!strcmp(path, "/api/bindings_backup")) {
+        KbmProfile *p = kbm_config_profile(c, pid);
+        if (!p) { code = reply(out, n, 0, "unknown profile", NULL, NULL); goto done; }
+        int seq = kbm_v34_snapshot(p, "manual");
+        api->config_changed(api->user);
+        char seqs[24]; snprintf(seqs, sizeof(seqs), "%d", seq);
+        code = reply(out, n, 1, "backup salvo", "backup_seq", seqs);
+    } else if (!strcmp(path, "/api/bindings_rollback")) {
+        KbmProfile *p = kbm_config_profile(c, pid);
+        if (!p || kbm_v34_rollback(p) != 0) {
+            code = reply(out, n, 0, "sem backup para rollback", NULL, NULL); goto done;
+        }
+        api->config_changed(api->user);
+        code = reply(out, n, 1, "rollback aplicado", "preset", p->binding_preset);
+    } else if (!strcmp(path, "/api/bindings_preset")) {
+        KbmProfile *p = kbm_config_profile(c, pid);
+        const char *preset = kbm_query_get(q, "preset");
+        const char *context = kbm_query_get(q, "context");
+        int layer = kbm_v34_context_from_name(context ? context : "all");
+        if (!p || !preset || layer == -2) {
+            code = reply(out, n, 0, "unknown profile/preset/context", NULL, NULL); goto done;
+        }
+        /* Preserve the previous backup if the preset is rejected. */
+        static uint8_t old_backup[KBM_MAX_ACTIONS][2];
+        int old_valid = p->binding_backup_valid, old_seq = p->binding_backup_seq;
+        char old_reason[24], old_bpreset[24], old_preset[24];
+        snprintf(old_reason, sizeof(old_reason), "%s", p->binding_backup_reason);
+        snprintf(old_bpreset, sizeof(old_bpreset), "%s", p->binding_backup_preset);
+        snprintf(old_preset, sizeof(old_preset), "%s", p->binding_preset);
+        memcpy(old_backup, p->binding_backup_key, sizeof(old_backup));
+        kbm_v34_snapshot(p, "preset");
+        KbmV34Result vr;
+        int rc = kbm_v34_apply_preset(p, preset, layer, &vr);
+        if (rc != 0) {
+            p->binding_backup_valid = old_valid;
+            p->binding_backup_seq = old_seq;
+            snprintf(p->binding_backup_reason, sizeof(p->binding_backup_reason), "%s", old_reason);
+            snprintf(p->binding_backup_preset, sizeof(p->binding_backup_preset), "%s", old_bpreset);
+            snprintf(p->binding_preset, sizeof(p->binding_preset), "%s", old_preset);
+            memcpy(p->binding_backup_key, old_backup, sizeof(old_backup));
+            char msg[160];
+            if (rc == -2)
+                snprintf(msg, sizeof(msg), "preset recusado: conflito %s em %s",
+                         vr.conflict_key, vr.conflict_action);
+            else
+                snprintf(msg, sizeof(msg), "preset invalido: pc, compact, mouse ou left");
+            code = reply(out, n, 0, msg, NULL, NULL); goto done;
+        }
+        api->config_changed(api->user);
+        KbmJson j; kbm_json_init(&j, out, n);
+        kbm_json_raw(&j, "{\"ok\":true,\"profile\":"); kbm_json_str(&j, p->id);
+        kbm_json_raw(&j, ",\"preset\":"); kbm_json_str(&j, preset);
+        kbm_json_raw(&j, ",\"context\":"); kbm_json_str(&j, kbm_v34_context_name(layer));
+        kbm_json_fmt(&j, ",\"changed_slots\":%d,\"applied_actions\":%d,"
+                         "\"skipped_actions\":%d,\"conflicts\":%d,\"backup_seq\":%d}",
+                     vr.changed_slots, vr.applied_actions, vr.skipped_actions,
+                     vr.conflicts, p->binding_backup_seq);
+        code = j.overflow ? 500 : 200;
     } else if (!strcmp(path, "/api/export")) {
         const KbmProfile *p = kbm_config_profile(c, pid);
         if (!p) { code = reply(out, n, 0, "unknown profile", NULL, NULL); goto done; }
@@ -1359,7 +3744,11 @@ int kbm_api_command(KbmApi *api, const char *path, const KbmQuery *q, char *out,
         api->config_changed(api->user);
         code = reply(out, n, 1, NULL, "id", id);
     } else if (!strcmp(path, "/api/reset")) {
+        KbmProfile *p = kbm_config_profile(c, pid);
+        if (!p) { code = reply(out, n, 0, "unknown profile", NULL, NULL); goto done; }
+        kbm_v34_snapshot(p, "reset");
         if (kbm_profile_reset(c, pid ? pid : "") != 0) { code = reply(out, n, 0, "unknown profile", NULL, NULL); goto done; }
+        snprintf(p->binding_preset, sizeof(p->binding_preset), "pc");
         api->config_changed(api->user);
         code = reply(out, n, 1, NULL, NULL, NULL);
     } else {
@@ -1375,9 +3764,44 @@ int kbm_api_import(KbmApi *api, const char *body, size_t len, char *out, size_t 
     static char file[40 * 1024];
     char err[128], id[KBM_ID_LEN];
     api->lock(api->user);
+    /* v34: snapshot the profile being replaced, when it can be identified
+     * before parsing. Rollback is attached only if action order is identical. */
+    static KbmProfile before_import;
+    int have_before = 0;
+    {
+        char want[KBM_ID_LEN] = {0};
+        const char *hit = body ? strstr(body, "\"id\"") : NULL;
+        const char *colon = hit ? strchr(hit, ':') : NULL;
+        const char *q1 = colon ? strchr(colon, '"') : NULL;
+        const char *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+        if (q1 && q2 && (size_t)(q2 - q1 - 1) < sizeof(want)) {
+            memcpy(want, q1 + 1, (size_t)(q2 - q1 - 1));
+            KbmProfile *oldp = kbm_config_profile(api->cfg, want);
+            if (oldp) { before_import = *oldp; have_before = 1; }
+        }
+    }
     int idx = kbm_custom_load(api->cfg, body, len, err, sizeof(err));
     if (idx < 0) { api->unlock(api->user); return reply(out, n, 0, err, NULL, NULL); }
-    const KbmProfile *p = &api->cfg->p[idx];
+    KbmProfile *p = &api->cfg->p[idx];
+    if (have_before && !strcmp(before_import.id, p->id) &&
+        before_import.n == p->n) {
+        int same_order = 1;
+        for (int i = 0; i < p->n; ++i)
+            if (strcmp(before_import.a[i].id, p->a[i].id)) same_order = 0;
+        if (same_order) {
+            for (int i = 0; i < p->n; ++i) {
+                p->binding_backup_key[i][0] = before_import.a[i].key[0];
+                p->binding_backup_key[i][1] = before_import.a[i].key[1];
+            }
+            p->binding_backup_valid = 1;
+            p->binding_backup_seq = before_import.binding_backup_seq + 1;
+            snprintf(p->binding_backup_reason,
+                     sizeof(p->binding_backup_reason), "import");
+            snprintf(p->binding_backup_preset,
+                     sizeof(p->binding_backup_preset), "%s",
+                     before_import.binding_preset);
+        }
+    }
     snprintf(id, sizeof(id), "%s", p->id);
     int fl = kbm_profile_export(api->cfg, p, file, sizeof(file));
     int saved = !api->profiles_dir || (fl > 0 && kbm_profile_file_save(api->profiles_dir, id, file, (size_t)fl) == 0);

@@ -29,6 +29,11 @@ void kbm_mapping_defaults(KbmMapping *m) {
     m->y_stabilize = 0;
     m->pedal_accel_ms = 0;  /* instant unless a profile (GTA VI: 160/110) sets it */
     m->pedal_brake_ms = 0;
+    m->aim_toggle = 0; /* v87: hold-to-aim until opted in */
+    m->sprint_toggle = 0; /* v88: hold-Shift-to-run until opted in */
+    m->walk_toggle = 0; /* v89: hold-W-to-walk until opted in */
+    m->crouch_toggle = 0; /* v90: hold-Ctrl-to-crouch until opted in */
+    m->weapon_wheel_toggle = 0; /* v91: hold-Tab-to-open-wheel until opted in */
 }
 
 void kbm_init(KbmEngine *e) {
@@ -36,6 +41,7 @@ void kbm_init(KbmEngine *e) {
     kbm_mapping_defaults(&e->map);
     e->keyboard_owner = -1;
     e->mouse_owner = -1;
+    e->consumer_owner = -1;
     e->captured = -1;
     e->calib_result = -1;
 }
@@ -92,6 +98,195 @@ int kbm_layer_from_name(const char *name) {
  * macros, scroll zooms) even when chosen manually with END. */
 static int menu_like(const KbmEngine *e) {
     return e->menu_mode || e->layer == KBM_LAYER_MAP;
+}
+/* v87 toggle aim eligibility: on foot only, where RMB really is
+ * aim (L2). Vehicle/passenger/swim RMB keep their own jobs and
+ * can never latch; menu/pointer/mouse-dpad own the mouse. */
+static int aim_toggle_eligible(const KbmEngine *e) {
+    return e->map.aim_toggle && e->layer == KBM_LAYER_FOOT &&
+           !e->pointer_mode && !e->menu_mode && !e->map.mouse_dpad &&
+           (layer_table(e)[KBM_KEY_MOUSE2] & KBM_BTN_L2) != 0;
+}
+int kbm_aim_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (aim_toggle_eligible(e)) return e->aim_latched;
+    return e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2];
+}
+void kbm_aim_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->aim_latched) {
+        e->aim_latched = 0;
+        ++e->aim_latch_resets;
+    }
+    if (suppress_physical && e->down[KBM_KEY_MOUSE2])
+        e->suppress[KBM_KEY_MOUSE2] = 1;
+}
+/* v88 toggle sprint eligibility: on foot only, where Shift really
+ * is running and nothing else -- plain L3 (generic profiles, held
+ * while Shift is held) or L3+RUN_PULSE (GTA VI foot: a momentary
+ * L3 click shaped by shift_mode). Vehicle/passenger/swim/bike/
+ * moto/air Shift keep their own jobs (lean, pedal, gear, swim
+ * sprint) and can never latch; menu/pointer/mouse-dpad own the
+ * keyboard. A Shift bound to L3+anything-else (e.g. hoverboots)
+ * is refused: latching must never hold the other job down. */
+static int sprint_shift_code_eligible(const KbmEngine *e, uint8_t code) {
+    if (code != KBM_KEY_LSHIFT && code != 0xE5) return 0;
+    uint64_t out = layer_table(e)[code];
+    return (out & KBM_BTN_L3) != 0 &&
+           (out & ~(uint64_t)(KBM_BTN_L3 | KBM_OUT_RUN_PULSE)) == 0;
+}
+static int sprint_toggle_eligible(const KbmEngine *e) {
+    return e->map.sprint_toggle && e->layer == KBM_LAYER_FOOT &&
+           !e->pointer_mode && !e->menu_mode && !e->map.mouse_dpad &&
+           (sprint_shift_code_eligible(e, KBM_KEY_LSHIFT) ||
+            sprint_shift_code_eligible(e, 0xE5));
+}
+/* The exact run output a held Shift would emit on foot. */
+static uint64_t sprint_shift_out(const KbmEngine *e) {
+    uint64_t out = 0;
+    if (sprint_shift_code_eligible(e, KBM_KEY_LSHIFT))
+        out |= layer_table(e)[KBM_KEY_LSHIFT];
+    if (sprint_shift_code_eligible(e, 0xE5))
+        out |= layer_table(e)[0xE5];
+    return out & (uint64_t)(KBM_BTN_L3 | KBM_OUT_RUN_PULSE);
+}
+static int sprint_physical_down(const KbmEngine *e) {
+    return (e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+           (e->down[0xE5] && !e->suppress[0xE5]);
+}
+int kbm_sprint_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (sprint_toggle_eligible(e)) return e->sprint_latched;
+    return sprint_physical_down(e);
+}
+void kbm_sprint_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->sprint_latched) {
+        e->sprint_latched = 0;
+        ++e->sprint_latch_resets;
+    }
+    e->sprint_press_code = 0;
+    e->sprint_move_active = 0;
+    if (suppress_physical) {
+        if (e->down[KBM_KEY_LSHIFT]) e->suppress[KBM_KEY_LSHIFT] = 1;
+        if (e->down[0xE5]) e->suppress[0xE5] = 1;
+    }
+}
+/* v89 toggle walk eligibility: on foot only, where W really
+ * is plain forward and nothing else (exact LS_UP output).
+ * Vehicle W (accelerate), swim/bike/moto/air/passenger/map
+ * W keep their own jobs and can never latch; menu/pointer/
+ * mouse-dpad own the keyboard. A W bound to LS_UP+anything
+ * else is refused: latching must never hold the other job
+ * down, and auto-accelerate in a car is refused by the
+ * foot-only rule. */
+static int walk_toggle_eligible(const KbmEngine *e) {
+    return e->map.walk_toggle && e->layer == KBM_LAYER_FOOT &&
+           !e->pointer_mode && !e->menu_mode && !e->map.mouse_dpad &&
+           layer_table(e)[KBM_KEY_W] == KBM_OUT_LS_UP;
+}
+static int walk_physical_down(const KbmEngine *e) {
+    return e->down[KBM_KEY_W] && !e->suppress[KBM_KEY_W];
+}
+int kbm_walk_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (walk_toggle_eligible(e)) return e->walk_latched;
+    return walk_physical_down(e);
+}
+void kbm_walk_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->walk_latched) {
+        e->walk_latched = 0;
+        ++e->walk_latch_resets;
+    }
+    if (suppress_physical && e->down[KBM_KEY_W])
+        e->suppress[KBM_KEY_W] = 1;
+}
+/* v90 toggle crouch eligibility: on foot only, where Ctrl
+ * really is plain crouch and nothing else (exact Circle
+ * output). Vehicle/passenger/swim/bike/moto/air/map Ctrl
+ * keep their own jobs (lean, duck, chords) and can never
+ * latch; menu/pointer/mouse-dpad own the keyboard. A Ctrl
+ * bound to Circle+anything else is refused: latching must
+ * never hold the other job down. */
+static int crouch_ctrl_code_eligible(const KbmEngine *e, uint8_t code) {
+    if (code != KBM_KEY_LCTRL && code != 0xE4) return 0;
+    return layer_table(e)[code] == KBM_BTN_CIRCLE;
+}
+static int crouch_toggle_eligible(const KbmEngine *e) {
+    return e->map.crouch_toggle && e->layer == KBM_LAYER_FOOT &&
+           !e->pointer_mode && !e->menu_mode && !e->map.mouse_dpad &&
+           (crouch_ctrl_code_eligible(e, KBM_KEY_LCTRL) ||
+            crouch_ctrl_code_eligible(e, 0xE4));
+}
+static int crouch_physical_down(const KbmEngine *e) {
+    return (e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+           (e->down[0xE4] && !e->suppress[0xE4]);
+}
+int kbm_crouch_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (crouch_toggle_eligible(e)) return e->crouch_latched;
+    return crouch_physical_down(e);
+}
+void kbm_crouch_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->crouch_latched) {
+        e->crouch_latched = 0;
+        ++e->crouch_latch_resets;
+    }
+    e->crouch_press_code = 0;
+    if (suppress_physical) {
+        if (e->down[KBM_KEY_LCTRL]) e->suppress[KBM_KEY_LCTRL] = 1;
+        if (e->down[0xE4]) e->suppress[0xE4] = 1;
+    }
+}
+/* v91 toggle weapon wheel eligibility: only where Tab
+ * really is plain L1 and nothing else (exact L1 output:
+ * foot/vehicle/bike/air/passenger in the GTA profile).
+ * Menu/map, pointer mode and mouse-dpad own the keyboard
+ * and can never latch; a Tab bound to L1+anything else is
+ * refused: latching must never hold the other job down. */
+static int weapon_wheel_toggle_eligible(const KbmEngine *e) {
+    return e->map.weapon_wheel_toggle &&
+           !e->pointer_mode && !menu_like(e) && !e->map.mouse_dpad &&
+           layer_table(e)[KBM_KEY_TAB] == KBM_BTN_L1;
+}
+static int weapon_wheel_physical_down(const KbmEngine *e) {
+    return e->down[KBM_KEY_TAB] && !e->suppress[KBM_KEY_TAB];
+}
+int kbm_weapon_wheel_is_down(const KbmEngine *e) {
+    if (!e) return 0;
+    if (weapon_wheel_toggle_eligible(e)) return e->wheel_latched;
+    return weapon_wheel_physical_down(e);
+}
+void kbm_weapon_wheel_toggle_reset(KbmEngine *e, int suppress_physical) {
+    if (!e) return;
+    if (e->wheel_latched) {
+        e->wheel_latched = 0;
+        ++e->wheel_latch_resets;
+    }
+    e->wheel_press_held = 0;
+    if (suppress_physical && e->down[KBM_KEY_TAB])
+        e->suppress[KBM_KEY_TAB] = 1;
+}
+/* v91: does holding this modifier turn Tab into a chord in
+ * the current layer? Ctrl+Tab / Shift+Tab are weapon
+ * chords, never a wheel toggle. */
+static int weapon_wheel_tab_chord(const KbmEngine *e, int ctrl) {
+    uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                              KBM_LAYER_BIT(KBM_LAYER_BOTH));
+    if (ctrl)
+        return e->map.chord_ctrl[KBM_KEY_TAB] &&
+               (e->map.chord_ctrl_layers[KBM_KEY_TAB] & bit);
+    return e->map.chord_shift[KBM_KEY_TAB] &&
+           (e->map.chord_shift_layers[KBM_KEY_TAB] & bit);
+}
+static int weapon_wheel_modifier_held(const KbmEngine *e, int ctrl) {
+    if (ctrl)
+        return (e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+               (e->down[0xE4] && !e->suppress[0xE4]);
+    return (e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+           (e->down[0xE5] && !e->suppress[0xE5]);
 }
 /* v32 chords: output for modifier+code in the current layer, 0 = none.
  * Modifier must be physically held (and not suppressed). */
@@ -179,7 +374,7 @@ static void macro_trigger(KbmEngine *e, int kind, int slot, uint32_t button, uin
 static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
     int was = e->down[code];
     e->down[code] = (uint8_t)(now_down ? 1 : 0);
-    if (!now_down) { e->suppress[code] = 0; if (code == KBM_KEY_MOUSE2) { e->zoom_queue = 0; e->zoom_next_ns = 0; } return; }
+    if (!now_down) { e->suppress[code] = 0; if (code == KBM_KEY_MOUSE2) { e->zoom_queue = 0; e->zoom_next_ns = 0; } if (code == e->sprint_press_code) e->sprint_press_code = 0; if (code == e->crouch_press_code) e->crouch_press_code = 0; if (code == KBM_KEY_TAB) e->wheel_press_held = 0; return; }
     if (!was && e->calib_active) {             /* dead-zone finder: any key/click stops it */
         e->calib_active = 0;
         e->suppress[code] = 1;
@@ -192,6 +387,148 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         e->captured = code;
         e->suppress[code] = 1;   /* the captured press must not reach the game */
         return;
+    }
+    if (!was && code == KBM_KEY_MOUSE2 && !e->suppress[code] &&
+        aim_toggle_eligible(e)) {
+        /* v87: one press latches aim, the next releases it --
+         * including while still held, so the second tap turns
+         * aim off at once instead of on release. */
+        e->aim_latched = !e->aim_latched;
+        ++e->aim_latch_presses;
+    }
+    /* v88: a Shift press that turns into a Shift+key chord
+     * (Shift+Tab weapon, Shift+M freecam) is not a sprint
+     * toggle: revert the flip that press made, whichever way
+     * it flipped, so chords never start or stop running. */
+    if (!was && !is_modifier_code(code) && e->sprint_press_code &&
+        e->down[e->sprint_press_code] &&
+        !e->suppress[e->sprint_press_code] &&
+        e->map.chord_shift[code] &&
+        (e->map.chord_shift_layers[code] &
+         (uint16_t)(KBM_LAYER_BIT(e->layer) | KBM_LAYER_BIT(KBM_LAYER_BOTH)))) {
+        e->sprint_latched = !e->sprint_latched;
+        if (e->sprint_latch_presses) --e->sprint_latch_presses;
+        e->sprint_press_code = 0;
+    }
+    if (!was && !e->suppress[code] && sprint_toggle_eligible(e) &&
+        sprint_shift_code_eligible(e, code)) {
+        /* v88: one Shift press latches running, the next
+         * releases it -- including while still held, so the
+         * second tap stops at once instead of on release.
+         * No flip when a chord key is already held: that
+         * Shift press is forming the chord, not running. */
+        int chord_key_held = 0;
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                                  KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        for (int c = 0; c < 256; ++c)
+            if (e->down[c] && !e->suppress[c] &&
+                !is_modifier_code((uint8_t)c) &&
+                e->map.chord_shift[c] &&
+                (e->map.chord_shift_layers[c] & bit))
+                chord_key_held = 1;
+        if (!chord_key_held) {
+            e->sprint_latched = !e->sprint_latched;
+            ++e->sprint_latch_presses;
+            e->sprint_press_code = code;
+        }
+    }
+    /* v90: a Ctrl press that turns into a Ctrl+key chord
+     * (Ctrl+Tab weapon, Ctrl+M menu) is not a crouch toggle:
+     * revert the flip that press made, whichever way it
+     * flipped, so chords never crouch or stand up. */
+    if (!was && !is_modifier_code(code) && e->crouch_press_code &&
+        e->down[e->crouch_press_code] &&
+        !e->suppress[e->crouch_press_code] &&
+        e->map.chord_ctrl[code] &&
+        (e->map.chord_ctrl_layers[code] &
+         (uint16_t)(KBM_LAYER_BIT(e->layer) | KBM_LAYER_BIT(KBM_LAYER_BOTH)))) {
+        e->crouch_latched = !e->crouch_latched;
+        if (e->crouch_latch_presses) --e->crouch_latch_presses;
+        ++e->crouch_latch_cancels;
+        e->crouch_press_code = 0;
+    }
+    if (!was && !e->suppress[code] && crouch_toggle_eligible(e) &&
+        crouch_ctrl_code_eligible(e, code)) {
+        /* v90: one Ctrl press latches crouch, the next
+         * releases it -- including while still held, so the
+         * second tap stands up at once instead of on
+         * release. No flip when a chord key is already held:
+         * that Ctrl press is forming the chord, not crouch. */
+        int chord_key_held = 0;
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                                  KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        for (int c = 0; c < 256; ++c)
+            if (e->down[c] && !e->suppress[c] &&
+                !is_modifier_code((uint8_t)c) &&
+                e->map.chord_ctrl[c] &&
+                (e->map.chord_ctrl_layers[c] & bit))
+                chord_key_held = 1;
+        if (!chord_key_held) {
+            e->crouch_latched = !e->crouch_latched;
+            ++e->crouch_latch_presses;
+            e->crouch_press_code = code;
+        }
+    }
+    /* v91: a modifier pressed after the Tab press that
+     * flipped the wheel turns it into a Ctrl+Tab / Shift+Tab
+     * chord, not a wheel toggle: revert the flip that press
+     * made, whichever way it flipped. */
+    if (!was && e->wheel_press_held && weapon_wheel_physical_down(e) &&
+        (((code == KBM_KEY_LCTRL || code == 0xE4) && weapon_wheel_tab_chord(e, 1)) ||
+         ((code == KBM_KEY_LSHIFT || code == 0xE5) && weapon_wheel_tab_chord(e, 0)))) {
+        e->wheel_latched = !e->wheel_latched;
+        if (e->wheel_latch_presses) --e->wheel_latch_presses;
+        ++e->wheel_latch_cancels;
+        e->wheel_press_held = 0;
+    }
+    if (!was && code == KBM_KEY_TAB && !e->suppress[code] &&
+        weapon_wheel_toggle_eligible(e)) {
+        /* v91: one Tab press latches the wheel open, the
+         * next closes it -- including while still held, so
+         * the second tap equips at once instead of on
+         * release. No flip when a chord modifier is already
+         * held: that Tab press is forming the chord. */
+        int chord = (weapon_wheel_modifier_held(e, 1) &&
+                     weapon_wheel_tab_chord(e, 1)) ||
+                    (weapon_wheel_modifier_held(e, 0) &&
+                     weapon_wheel_tab_chord(e, 0));
+        if (!chord) {
+            e->wheel_latched = !e->wheel_latched;
+            ++e->wheel_latch_presses;
+            e->wheel_press_held = 1;
+        }
+    }
+    /* v89: S cancels a latched walk at once (back always
+     * wins); S then moves back normally while held. */
+    if (!was && code == KBM_KEY_S && !e->suppress[code] &&
+        e->walk_latched && walk_toggle_eligible(e) &&
+        layer_table(e)[KBM_KEY_S] == KBM_OUT_LS_DOWN) {
+        e->walk_latched = 0;
+        ++e->walk_latch_cancels;
+    }
+    if (!was && code == KBM_KEY_W && !e->suppress[code] &&
+        walk_toggle_eligible(e)) {
+        /* v89: one W press latches forward, the next releases
+         * it -- including while still held, so the second tap
+         * stops at once instead of on release. No flip when
+         * the press forms a Ctrl/Shift+W chord, and no latch
+         * ON while S is held (back is already winning). */
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) |
+                                  KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        int chord = (((e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+                      (e->down[0xE4] && !e->suppress[0xE4])) &&
+                     e->map.chord_ctrl[KBM_KEY_W] &&
+                     (e->map.chord_ctrl_layers[KBM_KEY_W] & bit)) ||
+                    (((e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+                      (e->down[0xE5] && !e->suppress[0xE5])) &&
+                     e->map.chord_shift[KBM_KEY_W] &&
+                     (e->map.chord_shift_layers[KBM_KEY_W] & bit));
+        int back_held = e->down[KBM_KEY_S] && !e->suppress[KBM_KEY_S] &&
+                        layer_table(e)[KBM_KEY_S] == KBM_OUT_LS_DOWN;
+        if (!chord && (e->walk_latched || !back_held)) {
+            e->walk_latched = !e->walk_latched;
+            ++e->walk_latch_presses;
+        }
     }
     if (!was && e->map.has_layers && !e->pointer_mode && !e->menu_mode) {
         uint64_t m = layer_table(e)[code];
@@ -245,6 +582,12 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
          * hold (tap already sends the D-pad button at once). */
         if (m & KBM_OUT_HOLD_CHAR_SWITCH)
             macro_trigger_tap(e, 8, 0, KBM_BTN_RIGHT|KBM_BTN_R1, code, KBM_BTN_CIRCLE);
+        else if (m & KBM_OUT_HOLD_DPAD_DOWN_TAP)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_DOWN, code, KBM_BTN_DOWN);
+        else if (m & KBM_OUT_TAP_SCAN_HOLD_SUBOPTIONS)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_DOWN, code, KBM_BTN_UP|KBM_BTN_R1);
+        else if (m & KBM_OUT_TAP_THROW_HOLD_INSPECT)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_L2|KBM_BTN_R3, code, KBM_BTN_R3);
         else if (m & KBM_OUT_HOLD_DPAD_RIGHT)
             macro_trigger_tap(e, 8, 0, KBM_BTN_RIGHT, code, KBM_BTN_RIGHT);
         else if (m & KBM_OUT_HOLD_DPAD_UP)
@@ -308,21 +651,23 @@ static int mouse_idle(const KbmEngine *e) {
     return 1;
 }
 
-int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
-    if (!r || n < 8 || owner < 0) return 0;
-    /* 0x01 = ErrorRollOver: keep previous state. 0x02/0x03 slots are
-     * ignored below instead of poisoning the whole report. */
-    for (int i = 2; i < 8; ++i) if (r[i] == 1) return 0;
+int kbm_keyboard_keys(KbmEngine *e, int owner, uint8_t modifiers,
+                      const uint8_t *keys, int count, int rollover) {
+    if (!e || owner < 0 || count < 0 || (count > 0 && !keys)) return 0;
+    if (count > 32) count = 32; /* v41 NKRO cap, decode already caps */
+    /* ErrorRollOver: keep previous state. */
+    if (rollover) return 0;
     if (e->keyboard_owner >= 0 && e->keyboard_owner != owner) {
-        int any = r[0] != 0;
-        for (int i = 2; i < 8; ++i) any |= r[i] >= 4;
-        if (!any || !keyboard_idle(e)) return 0;          /* idle chatter, or the other keyboard is busy */
+        int any = modifiers != 0;
+        for (int i = 0; i < count; ++i) any |= keys[i] >= 4;
+        if (!any || !keyboard_idle(e)) return 0;
     }
     e->keyboard_owner = owner;
     uint8_t now[256];
     memset(now, 0, sizeof(now));
-    for (int b = 0; b < 8; ++b) if (r[0] & (1u << b)) now[0xE0 + b] = 1;
-    for (int i = 2; i < 8; ++i) if (r[i] >= 4 && r[i] < 0xE0) now[r[i]] = 1;
+    for (int b = 0; b < 8; ++b) if (modifiers & (1u << b)) now[0xE0 + b] = 1;
+    for (int i = 0; i < count; ++i)
+        if (keys[i] >= 4 && keys[i] < 0xE0) now[keys[i]] = 1;
     /* v32 chords: releases land first (Ctrl released in the same
      * report that presses Tab is plain Tab, not Ctrl+Tab), then
      * modifier presses, then key presses (Shift+Tab in one HID
@@ -333,6 +678,45 @@ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
         if (now[c] && now[c] != e->down[c]) press_edge(e, (uint8_t)c, 1);
     for (int c = 0x04; c < 0xE0; ++c)
         if (now[c] && now[c] != e->down[c]) press_edge(e, (uint8_t)c, 1);
+    return 1;
+}
+
+int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
+    if (!r || n < 8 || owner < 0) return 0;
+    /* 0x01 = ErrorRollOver: keep previous state. 0x02/0x03 slots are
+     * ignored instead of poisoning the whole report. */
+    for (int i = 2; i < 8; ++i) if (r[i] == 1) return 0;
+    return kbm_keyboard_keys(e, owner, r[0], r + 2, 6, 0);
+}
+
+int kbm_consumer_keys(KbmEngine *e, int owner,
+                      const uint8_t *keys, int count) {
+    if (!e || owner < 0 || count < 0 || (count > 0 && !keys)) return 0;
+    uint8_t now[8];
+    memset(now, 0, sizeof(now));
+    int any = 0;
+    for (int i = 0; i < count; ++i) {
+        if (keys[i] >= KBM_KEY_MEDIA_MUTE && keys[i] <= KBM_KEY_MEDIA_HOME) {
+            now[keys[i] - KBM_KEY_MEDIA_MUTE] = 1;
+            any = 1;
+        }
+    }
+    if (e->consumer_owner >= 0 && e->consumer_owner != owner) {
+        int held = 0;
+        for (int c = KBM_KEY_MEDIA_MUTE; c <= KBM_KEY_MEDIA_HOME; ++c)
+            held |= e->down[c];
+        if (!any || held) return 0; /* no steal while a media key is held */
+    }
+    e->consumer_owner = owner;
+    /* Releases first, then presses (same ordering rule as chords). */
+    for (int i = 0; i < 8; ++i) {
+        uint8_t code = (uint8_t)(KBM_KEY_MEDIA_MUTE + i);
+        if (!now[i] && e->down[code]) press_edge(e, code, 0);
+    }
+    for (int i = 0; i < 8; ++i) {
+        uint8_t code = (uint8_t)(KBM_KEY_MEDIA_MUTE + i);
+        if (now[i] && !e->down[code]) press_edge(e, code, 1);
+    }
     return 1;
 }
 
@@ -446,6 +830,10 @@ void kbm_disconnect(KbmEngine *e, int owner) {
         e->mouse_owner = -1; touched = 1;
         for (int c = KBM_KEY_MOUSE1; c <= KBM_KEY_MOUSE8; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
     }
+    if (e->consumer_owner == owner) {
+        e->consumer_owner = -1; touched = 1;
+        for (int c = KBM_KEY_MEDIA_MUTE; c <= KBM_KEY_MEDIA_HOME; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
+    }
     /* v21: disconnect discards every accumulated motion/macro/queue
      * and exits manual vehicle layer back on foot. */
     if (touched) {
@@ -459,6 +847,7 @@ void kbm_release_all(KbmEngine *e) {
     if (!e) return;
     e->keyboard_owner = -1;
     e->mouse_owner = -1;
+    e->consumer_owner = -1;
     memset(e->down, 0, sizeof(e->down));
     memset(e->suppress, 0, sizeof(e->suppress));
     e->capture_armed = 0;
@@ -496,6 +885,11 @@ void kbm_exit_manual(KbmEngine *e, const char *reason) {
 }
 
 void kbm_reset_motion(KbmEngine *e) {
+    kbm_aim_toggle_reset(e, 0); /* v87: context change never keeps aim latched */
+    kbm_sprint_toggle_reset(e, 0); /* v88: nor running latched */
+    kbm_walk_toggle_reset(e, 0); /* v89: nor forward latched */
+    kbm_crouch_toggle_reset(e, 0); /* v90: nor crouch latched */
+    kbm_weapon_wheel_toggle_reset(e, 0); /* v91: nor wheel latched */
     e->dpad_ax = e->dpad_ay = 0;
     e->dpad_mask = 0; e->dpad_until = e->dpad_next = 0;
     e->ring_n = 0;
@@ -624,9 +1018,35 @@ static uint32_t mouse_dpad_step(KbmEngine *e, uint64_t t_ns) {
 
 void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     memset(o, 0, sizeof(*o));
+    /* v87: menu/pointer/mouse-dpad/non-foot own the mouse; a latch
+     * from on foot must not survive into them. */
+    if (e->aim_latched && !aim_toggle_eligible(e))
+        kbm_aim_toggle_reset(e, 0);
+    /* v88: same for running -- menu/pointer/mouse-dpad/non-foot
+     * own Shift; a latch from on foot must not survive into them. */
+    if (e->sprint_latched && !sprint_toggle_eligible(e))
+        kbm_sprint_toggle_reset(e, 0);
+    /* v89: same for forward -- menu/pointer/mouse-dpad/non-foot
+     * own W; a latch from on foot must not survive into them. */
+    if (e->walk_latched && !walk_toggle_eligible(e))
+        kbm_walk_toggle_reset(e, 0);
+    /* v90: same for crouch -- menu/pointer/mouse-dpad/non-foot
+     * own Ctrl; a latch from on foot must not survive into them. */
+    if (e->crouch_latched && !crouch_toggle_eligible(e))
+        kbm_crouch_toggle_reset(e, 0);
+    /* v91: same for the weapon wheel -- menu/map/pointer/
+     * mouse-dpad own Tab; a latch must not survive into them
+     * (layer change clears it via kbm_reset_motion). */
+    if (e->wheel_latched && !weapon_wheel_toggle_eligible(e))
+        kbm_weapon_wheel_toggle_reset(e, 0);
     const int ptr = e->pointer_mode;
     const uint64_t *tab = layer_table(e);
     uint64_t mask = 0;
+    uint64_t mask_no_rmb = 0; /* v87: outputs not sourced from RMB */
+    uint64_t mask_no_shift = 0; /* v88: outputs not sourced from Shift */
+    uint64_t mask_no_w = 0; /* v89: outputs not sourced from W */
+    uint64_t mask_no_ctrl = 0; /* v90: outputs not sourced from Ctrl */
+    uint64_t mask_no_tab = 0; /* v91: outputs not sourced from Tab */
     uint64_t kb_trig = 0;   /* L2/R2 sourced from keyboard keys (pedals) */
     /* v32 chords: a live Ctrl/Shift+key chord replaces the plain key
      * output and silences the modifier's own output (Ctrl crouch /
@@ -651,20 +1071,130 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
                              ? chord_out(e, (uint8_t)c) : 0;
         uint64_t out_c = chord ? chord : tab[c];
         mask |= out_c;
+        if (c != KBM_KEY_MOUSE2) mask_no_rmb |= out_c;
+        if (c != KBM_KEY_LSHIFT && c != 0xE5) mask_no_shift |= out_c;
+        if (c != KBM_KEY_W) mask_no_w |= out_c;
+        if (c != KBM_KEY_LCTRL && c != 0xE4) mask_no_ctrl |= out_c;
+        if (c != KBM_KEY_TAB) mask_no_tab |= out_c;
         if (!is_mouse_code(c)) kb_trig |= out_c & (KBM_BTN_L2 | KBM_BTN_R2);
+    }
+    /* v87 toggle aim: latched aim holds L2 after RMB release;
+     * unlatched, a still-held RMB (the releasing tap) sends no
+     * L2 -- but an L2 from any other input is preserved. */
+    if (aim_toggle_eligible(e)) {
+        if (e->aim_latched) mask |= KBM_BTN_L2;
+        else if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2])
+            mask = (mask & ~(uint64_t)KBM_BTN_L2) |
+                   (mask_no_rmb & KBM_BTN_L2);
+    }
+    /* v90 toggle crouch: the latch is a logical held Ctrl.
+     * Latched, crouch (Circle) stays after the physical Ctrl
+     * is released; unlatched, a still-held Ctrl (the
+     * releasing tap) sends no crouch -- but a Circle from
+     * any other input is preserved. A live Ctrl chord
+     * silences the latch too, exactly like it silences a
+     * held Ctrl (crouch must not fire behind Ctrl+Tab). */
+    if (crouch_toggle_eligible(e) && !ptr) {
+        if (e->crouch_latched) {
+            if (!chord_ctrl_live) mask |= KBM_BTN_CIRCLE;
+        } else if (crouch_physical_down(e)) {
+            mask = (mask & ~(uint64_t)KBM_BTN_CIRCLE) |
+                   (mask_no_ctrl & KBM_BTN_CIRCLE);
+        }
+    }
+    /* v91 toggle weapon wheel: the latch is a logical held
+     * Tab. Latched, L1 stays after the physical Tab is
+     * released; unlatched, a still-held Tab (the closing
+     * tap) sends no L1 -- but an L1 from any other input is
+     * preserved. A live Ctrl/Shift chord silences the latch
+     * too, exactly like it silences the modifier's own job
+     * (the wheel must not fire behind Ctrl+Tab). Weapon
+     * macros run after this and still add their own L1. */
+    if (weapon_wheel_toggle_eligible(e) && !ptr) {
+        if (e->wheel_latched) {
+            if (!chord_ctrl_live && !chord_shift_live)
+                mask |= KBM_BTN_L1;
+            else
+                mask = (mask & ~(uint64_t)KBM_BTN_L1) |
+                       (mask_no_tab & KBM_BTN_L1);
+        } else if (weapon_wheel_physical_down(e)) {
+            mask = (mask & ~(uint64_t)KBM_BTN_L1) |
+                   (mask_no_tab & KBM_BTN_L1);
+        }
+    }
+    /* v89 toggle walk: the latch is a logical held W.
+     * Latched, forward (LS_UP) stays after the physical W
+     * is released and A/D strafe combines into diagonals;
+     * unlatched, a still-held W (the releasing tap) sends
+     * no forward -- but an LS_UP from any other input
+     * (arrow up) is preserved. S held cancels the latch
+     * here too, in case its press edge was suppressed.
+     * Runs before the sprint block so toggle sprint sees
+     * the auto-forward movement and re-pulses. */
+    if (walk_toggle_eligible(e) && !ptr) {
+        if (e->walk_latched && e->down[KBM_KEY_S] &&
+            !e->suppress[KBM_KEY_S] &&
+            tab[KBM_KEY_S] == KBM_OUT_LS_DOWN) {
+            e->walk_latched = 0;
+            ++e->walk_latch_cancels;
+        }
+        if (e->walk_latched) mask |= KBM_OUT_LS_UP;
+        else if (walk_physical_down(e))
+            mask = (mask & ~KBM_OUT_LS_UP) |
+                   (mask_no_w & KBM_OUT_LS_UP);
+    }
+    /* v88 toggle sprint: the latch is a logical held Shift.
+     * Latched, emit exactly the run output a held Shift emits
+     * (plain L3 held, or L3+RUN_PULSE shaped below by
+     * shift_mode) after the physical Shift is released;
+     * unlatched, a still-held Shift (the releasing tap) sends
+     * no run output -- but an L3 from any other input is
+     * preserved. A live Shift chord silences the latch too,
+     * exactly like it silences a held Shift. Movement
+     * (re)starting re-pulses: a pulse game cancels its own
+     * sprint when the stick stops, so resuming movement must
+     * click L3 again or the latch would claim running the
+     * game already dropped. WASD itself is untouched. */
+    {
+        int mv_up = (mask & KBM_OUT_LS_UP) != 0;
+        int mv_dn = (mask & KBM_OUT_LS_DOWN) != 0;
+        int mv_lf = (mask & KBM_OUT_LS_LEFT) != 0;
+        int mv_rt = (mask & KBM_OUT_LS_RIGHT) != 0;
+        int movement = (mv_rt - mv_lf) != 0 || (mv_dn - mv_up) != 0;
+        if (sprint_toggle_eligible(e) && !ptr) {
+            if (e->sprint_latched) {
+                if (!chord_shift_live) {
+                    if (movement && !e->sprint_move_active) {
+                        e->run_active = 0; e->run_start_ns = 0;
+                    }
+                    mask |= sprint_shift_out(e);
+                }
+            } else if (sprint_physical_down(e)) {
+                mask = (mask & ~(uint64_t)(KBM_BTN_L3 | KBM_OUT_RUN_PULSE)) |
+                       (mask_no_shift & (uint64_t)(KBM_BTN_L3 | KBM_OUT_RUN_PULSE));
+            }
+            e->sprint_move_active = movement;
+        } else {
+            e->sprint_move_active = 0;
+        }
     }
     /* v21 Shift, three modes switchable without recompiling
      * (profile shift_mode): 0 = hold L3 while Shift is held;
      * 1 = one 120 ms L3 click on press; 2 = two L3 clicks on press
      * (120 on / 80 off / 120 on) for sprint. No Cross, so stationary
      * Shift never jumps. The v20 bug cut L3 at 100 ms in every mode. */
+    /* v88: the L3 cut must cast to uint64_t -- a bare ~KBM_BTN_L3
+     * is 32-bit and silently cleared every high mask bit (the
+     * WASD left-stick directions) once the pulse aged past
+     * 120 ms. The latch keeps RUN_PULSE present, so it would
+     * have made that movement loss permanent while latched. */
     if (!ptr && (mask & KBM_OUT_RUN_PULSE)) {
         if (!e->run_active) { e->run_active = 1; e->run_start_ns = t_ns; }
         uint64_t age_ms = t_ns >= e->run_start_ns ? (t_ns - e->run_start_ns) / 1000000ull : 0;
         int mode = e->map.shift_mode;
-        if (mode == 1) { if (age_ms >= 120) mask &= ~KBM_BTN_L3; }
+        if (mode == 1) { if (age_ms >= 120) mask &= ~(uint64_t)KBM_BTN_L3; }
         else if (mode == 2) {
-            if (!((age_ms < 120) || (age_ms >= 200 && age_ms < 320))) mask &= ~KBM_BTN_L3;
+            if (!((age_ms < 120) || (age_ms >= 200 && age_ms < 320))) mask &= ~(uint64_t)KBM_BTN_L3;
         }
         /* mode 0 and any unknown value: hold (safe, documented) */
     } else { e->run_active = 0; e->run_start_ns = 0; }
@@ -681,8 +1211,8 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
          * is brake, never aim).  While aiming, scroll is scope/ADS zoom
          * (D-pad up/down, the game's zoom input) and must not swap the
          * weapon; Tab held keeps scroll inside the weapon wheel. */
-        int aiming = e->map.ads_scroll_zoom && e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
-                     (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2) && !e->down[0x2b];
+        int aiming = e->map.ads_scroll_zoom && kbm_aim_is_down(e) &&
+                     (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2) && !kbm_weapon_wheel_is_down(e);
         if (menu_like(e)) {
             /* Map/pause: scroll zooms the map / navigates (D-pad),
              * never weapon macros. */
@@ -715,7 +1245,7 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
                 } else mask |= e->zoom_queue > 0 ? KBM_BTN_UP : KBM_BTN_DOWN;
             }
         } else {
-            if (e->down[0x2b]) { e->zoom_queue = 0; e->zoom_next_ns = 0; }
+            if (kbm_weapon_wheel_is_down(e)) { e->zoom_queue = 0; e->zoom_next_ns = 0; }
             if (e->wheel_up_until > t_ns)   mask |= tab[KBM_KEY_WHEEL_UP];
             if (e->wheel_down_until > t_ns) mask |= tab[KBM_KEY_WHEEL_DOWN];
             if (e->wheel_left_until > t_ns)  mask |= tab[KBM_KEY_WHEEL_LEFT];
@@ -777,7 +1307,7 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
                 mask |= KBM_BTN_L1;
             } else e->macro_kind = 0;
             macro_active = e->macro_kind != 0;
-            if (macro_active && !e->down[0x2b]) macro_center = 1; /* Tab not held: centre RS */
+            if (macro_active && !kbm_weapon_wheel_is_down(e)) macro_center = 1; /* Tab not held: centre RS */
         } else if (e->macro_kind == 3) {
             static const int slot_xy[8][2] = {
                 {0,-127},{90,-90},{127,0},{90,90},{0,127},{-90,90},{-127,0},{-90,-90}
@@ -994,9 +1524,10 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     }
 
     long sens_pct = (long)clampi(e->map.sens, 1, 50) * 100;
-    /* v21 ADS only from the physical RMB in an aim context, never from
-     * any L2 (T talk, S brake in a car, macros). */
-    if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
+    /* v21 ADS only from RMB in an aim context, never from any L2
+     * (T talk, S brake in a car, macros). v87: with toggle aim
+     * the latch is that RMB state on foot. */
+    if (kbm_aim_is_down(e) &&
         (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2))
         sens_pct = sens_pct * clampi(e->map.ads_pct, 10, 400) / 100;
     else if (e->layer == KBM_LAYER_VEHICLE || e->layer == KBM_LAYER_MOTO ||

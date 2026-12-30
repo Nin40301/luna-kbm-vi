@@ -62,3 +62,15 @@ escolha manual do jogador, menu, F7 e overlay.
   Miguel; confiança é heurística declarada, não medição do jogo.
 - Ícone continua sem troca; coleta E×F pendente igual à v32.
 - Nada foi escrito no PS5; quem instala/testa é o Miguel.
+
+## Entrega
+- PKG Jogos 01.033.000: 5.260.889 bytes,
+  SHA-256 `9bc4659b0f6c584a5b2fd20464c24503a478512113c7967c429157e55d24fd9e`.
+- ELF 2.605.384 bytes,
+  SHA-256 `450e1bc974b1ea9e3b54caa18020a826f7193dbbf81e8d179d34da5dcd38d075`;
+  payload do staging idêntico ao ELF (o `luna-kbm.payload` velho da
+  v32 foi substituído antes de rebuildar o launcher).
+- LunaPkgTool validate/VerifyChecksums `Accepted=True`,
+  `IsLaunchReady=True`, roundtrip com payload idêntico e param
+  `01.033.000`. Imports idênticos aos da v32 (99, sem calloc/qsort).
+- ZIP `luna-kbm-vi-v33.zip` SHA-256 em `entrega/v33/SHA256SUMS.txt`.

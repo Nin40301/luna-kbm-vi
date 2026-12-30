@@ -13,6 +13,11 @@
 #include <stdint.h>
 #include "kbm_v27.h"
 #include "kbm_v28.h"
+#include "kbm_v54.h"
+#include "kbm_v55.h"
+#include "kbm_v56.h"
+#include "kbm_v57.h"
+#include "kbm_v58.h"
 
 #define GTA6_TITLE_ID "PPSA38500"   /* only title with proven raw-aim hook */
 /* All known GTA VI editions get the gta6 profile/manual layers; the hook
@@ -129,3 +134,44 @@ int gta6_exf_json(int full_export, char *buf, size_t n);
 /* v28: real summary + persistence at /data/ps5-control-hub/
  * exf-session.bin (hashes only), resumed automatically. */
 void gta6_exf_summary(KbmV28Summary *out);
+/* v54: AOB signature collector (ladder rung 2), read-only worker.
+ * maybe_collect is watcher-thread, bounded, one finished scan per
+ * pid; summary is a cheap locked copy (not_collected on host). */
+void gta6_v54_maybe_collect(const char *title_id);
+void gta6_v54_summary(KbmV54Diag *out);
+/* v55: site-context collector (ladder rung 3), read-only, driven
+ * by the v54 worker: re-reads a +-32-byte window around the
+ * unique hit/jump through the same guarded reader, re-validates
+ * the site bytes and hashes the context. No expected context is
+ * frozen in code yet, so the honest verdict is context_unknown
+ * (collect) and rung 3 does not count. Summary is a cheap locked
+ * copy (not_collected on host). */
+void gta6_v55_summary(KbmV55Diag *out);
+/* v56: cave/state cleanliness collector (ladder rung 4), read-only,
+ * driven by the v54 worker: classifies the candidate cave/state
+ * RVAs through the same guarded reader (XO/DEVICE never DMAP-read)
+ * and counts rung 4 only with proven provenance (unique site at
+ * the known HOOK_RVA, or our verified hook live in this process)
+ * and cave/state each zero or provably ours. A candidate probe on
+ * another combo collects classes/hashes and counts nothing.
+ * Summary is a cheap locked copy (not_collected on host). */
+void gta6_v56_summary(KbmV56Diag *out);
+/* v57: writable-proof journal (ladder rung 5). Records the existing
+ * camera-hook install sequence (state/cave/jump writes + read-backs,
+ * now including a state read-back) with identity stability; adds no
+ * new write to the game. Rung 5 counts only a fresh full install in
+ * this process; found-ours is partial, candidate/blocked unknown,
+ * proven-layout write failure known-no, cave overwrite after install
+ * invalidates. Summary is a cheap locked copy (not_collected on
+ * host). */
+void gta6_v57_summary(KbmV57Diag *out);
+/* v58: rollback rehearsal (ladder rung 6). Once per game process,
+ * only on the proven combo with raw aim still off, staged across
+ * poll ticks: drain (enabled=0 read back + frame_hits advancing),
+ * restore the original hook bytes + read back, quiet (frame_hits
+ * frozen while camtime advances), reinstall our jump + read back,
+ * resume (frame_hits advancing again, enabled still 0). Ends where
+ * it started; timeouts/aborts are unknown, proven restore/reinstall
+ * failure is known-no. Summary is a cheap locked copy
+ * (not_collected on host). */
+void gta6_v58_summary(KbmV58Diag *out);

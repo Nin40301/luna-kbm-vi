@@ -106,6 +106,7 @@ button,select,input{min-height:56px}
 :focus-visible{outline:4px solid #f472b6!important;outline-offset:3px;transform:scale(1.03)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .luna-fontscale{position:fixed;right:5vw;bottom:5vh;z-index:99;display:flex;gap:10px}
+.bind-tools{display:grid;gap:10px;margin:12px 0}.bind-tools .row{align-items:center}.bind-tools select,.bind-tools input[type=search]{min-height:56px}.bind-tools input[type=search]{flex:1;min-width:180px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 12px}.ctx-tabs{display:flex;flex-wrap:wrap;gap:6px}.ctx-tabs button.on{background:var(--acc2);border-color:var(--acc2)}.bind-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:20px;border:1px solid var(--line);color:var(--dim);font-size:12px}.bind-badge.changed{color:var(--warn);border-color:var(--warn)}.bind-badge.conflict{color:var(--bad);border-color:var(--bad)}
 .luna-fontscale button{min-width:64px;font-size:24px;font-weight:800;border-radius:16px;border:2px solid #8b5cf6;background:#1b102e;color:#fff7fb;cursor:pointer}
 </style>
 </head>
@@ -192,6 +193,7 @@ button,select,input{min-height:56px}
   <section>
     <h2 data-i18n="h_binds"></h2>
     <p class="muted" style="margin-top:-4px" data-i18n-html="binds_help"></p>
+    <div id="bindTools"></div>
     <table><thead><tr><th data-i18n="th_action"></th><th class="out" data-i18n="th_pad"></th><th data-i18n="th_key1"></th><th data-i18n="th_key2"></th></tr></thead>
     <tbody id="binds"></tbody></table>
   </section>
@@ -266,6 +268,7 @@ const API = location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8099";
 const $ = id => document.getElementById(id);
 const TOKEN = new URLSearchParams(location.search).get("token") || "";
 let S = null, sel = null, lastCfg = "", busy = false, showOther = false, showList = false, L = "", lastLang = "";
+let bindContext = "current", bindFollow = true, bindSearch = "", bindPreset = "pc", bindScope = "context", lastBindLayer = -1;
 const THEME_I18N={"pt":{"theme":"Tema","theme_luna":"LUNA roxo/rosa","theme_blue":"Azul","theme_green":"Verde","theme_red":"Vermelho","theme_mono":"Alto contraste"},"en":{"theme":"Theme","theme_luna":"LUNA purple/pink","theme_blue":"Blue","theme_green":"Green","theme_red":"Red","theme_mono":"High contrast"},"es":{"theme":"Tema","theme_luna":"LUNA morado/rosa","theme_blue":"Azul","theme_green":"Verde","theme_red":"Rojo","theme_mono":"Contraste alto"},"ru":{"theme":"Тема","theme_luna":"LUNA фиолетово-розовая","theme_blue":"Синяя","theme_green":"Зелёная","theme_red":"Красная","theme_mono":"Высокий контраст"},"fr":{"theme":"Thème","theme_luna":"LUNA violet/rose","theme_blue":"Bleu","theme_green":"Vert","theme_red":"Rouge","theme_mono":"Contraste élevé"},"de":{"theme":"Design","theme_luna":"LUNA Violett/Rosa","theme_blue":"Blau","theme_green":"Grün","theme_red":"Rot","theme_mono":"Hoher Kontrast"},"it":{"theme":"Tema","theme_luna":"LUNA viola/rosa","theme_blue":"Blu","theme_green":"Verde","theme_red":"Rosso","theme_mono":"Contrasto elevato"},"ja":{"theme":"テーマ","theme_luna":"LUNA 紫/ピンク","theme_blue":"青","theme_green":"緑","theme_red":"赤","theme_mono":"高コントラスト"},"zh":{"theme":"主题","theme_luna":"LUNA 紫/粉","theme_blue":"蓝色","theme_green":"绿色","theme_red":"红色","theme_mono":"高对比度"}};
 const THEMES=["luna","blue","green","red","mono"];
 function normTheme(v){return THEMES.includes(v)?v:"luna"}
@@ -282,7 +285,7 @@ es: {
   h_status:"Estado", h_game:"Juego actual", h_profile:"Perfil", h_binds:"Asignación de teclas", h_general:"General", h_titles:"Juegos recordados",
   editing:"Perfil que estás editando (no cambia el del juego):",
   btn_default:"Usar como perfil por defecto (juegos que no reconozco)", btn_reset:"Restaurar teclas de fábrica",
-  binds_help:"Tocá <b>Capturar</b> y apretá la tecla o botón del mouse nuevo en el teclado conectado a la PS5. También podés elegirla de la lista. F6, F7, F8, F9, F10, F11 y F12 están reservadas.",
+  bind_ctx_current:"Contexto actual", bind_ctx_all:"Todos", bind_follow:"Seguir contexto del juego", bind_search:"Buscar acción o tecla", bind_preset:"Preset", bind_preset_pc:"PC / GTA", bind_preset_compact:"Compacto (sin flechas/numpad)", bind_preset_mouse:"Botones extra del mouse", bind_preset_left:"Mouse zurdo (IJKL)", bind_scope_context:"Solo este contexto", bind_scope_all:"Todos los contextos", bind_apply_preset:"Aplicar preset", bind_backup:"Guardar backup", bind_rollback:"Rollback", bind_backup_none:"Sin backup todavía", bind_backup_info:"Backup #{n} ({r}) · preset: {p}", bind_changed:"modificada", bind_conflict:"conflicto", bind_confirm_preset:"Aplicar el preset? Se guarda un backup para rollback.", binds_help:"Tocá <b>Capturar</b> y apretá la tecla o botón del mouse nuevo en el teclado conectado a la PS5. También podés elegirla de la lista. F6, F7, F8, F9, F10, F11 y F12 están reservadas.",
   th_action:"Acción", th_pad:"Mando", th_key1:"Tecla 1", th_key2:"Tecla 2",
   lang_label:"Idioma / Language:", lang_auto:"Automático (idioma de la PS5)",
   hz_label:"Frecuencia de inyección", hz_auto:"Auto (250 Hz, sirve para 30/60/120 fps)",
@@ -365,7 +368,7 @@ pt: {
   h_status:"Estado", h_game:"Jogo atual", h_profile:"Perfil", h_binds:"Atribuição de teclas", h_general:"Geral", h_titles:"Jogos lembrados",
   editing:"Perfil que você está editando (não muda o do jogo):",
   btn_default:"Usar como perfil padrão (jogos que não reconheço)", btn_reset:"Restaurar teclas de fábrica",
-  binds_help:"Toque em <b>Capturar</b> e aperte a tecla ou botão do mouse novo no teclado ligado ao PS5. Também pode escolher na lista. F6, F7, F8, F9, F10, F11 e F12 são reservadas.",
+  bind_ctx_current:"Contexto atual", bind_ctx_all:"Todos", bind_follow:"Seguir contexto do jogo", bind_search:"Buscar ação ou tecla", bind_preset:"Preset", bind_preset_pc:"PC / GTA", bind_preset_compact:"Compacto (sem setas/numpad)", bind_preset_mouse:"Botões extras do mouse", bind_preset_left:"Mouse canhoto (IJKL)", bind_scope_context:"Só este contexto", bind_scope_all:"Todos os contextos", bind_apply_preset:"Aplicar preset", bind_backup:"Salvar backup", bind_rollback:"Rollback", bind_backup_none:"Sem backup ainda", bind_backup_info:"Backup #{n} ({r}) · preset: {p}", bind_changed:"alterada", bind_conflict:"conflito", bind_confirm_preset:"Aplicar o preset? Um backup será salvo para rollback.", binds_help:"Toque em <b>Capturar</b> e aperte a tecla ou botão do mouse novo no teclado ligado ao PS5. Também pode escolher na lista. F6, F7, F8, F9, F10, F11 e F12 são reservadas.",
   th_action:"Ação", th_pad:"Controle", th_key1:"Tecla 1", th_key2:"Tecla 2",
   lang_label:"Idioma / Language:", lang_auto:"Automático (idioma do PS5)",
   hz_label:"Frequência de injeção", hz_auto:"Auto (250 Hz, serve para 30/60/120 fps)",
@@ -448,7 +451,7 @@ en: {
   h_status:"Status", h_game:"Current game", h_profile:"Profile", h_binds:"Key bindings", h_general:"General", h_titles:"Remembered games",
   editing:"Profile you are editing (doesn't change the game's profile):",
   btn_default:"Use as default profile (games I don't recognise)", btn_reset:"Restore factory keys",
-  binds_help:"Tap <b>Capture</b> and press the new key or mouse button on the keyboard connected to the PS5. You can also pick it from the list. F6, F7, F8, F9, F10, F11 and F12 are reserved.",
+  bind_ctx_current:"Current context", bind_ctx_all:"All", bind_follow:"Follow game context", bind_search:"Search action or key", bind_preset:"Preset", bind_preset_pc:"PC / GTA", bind_preset_compact:"Compact (no arrows/numpad)", bind_preset_mouse:"Extra mouse buttons", bind_preset_left:"Left-hand mouse (IJKL)", bind_scope_context:"This context only", bind_scope_all:"All contexts", bind_apply_preset:"Apply preset", bind_backup:"Save backup", bind_rollback:"Rollback", bind_backup_none:"No backup yet", bind_backup_info:"Backup #{n} ({r}) · preset: {p}", bind_changed:"changed", bind_conflict:"conflict", bind_confirm_preset:"Apply preset? A backup will be saved for rollback.", binds_help:"Tap <b>Capture</b> and press the new key or mouse button on the keyboard connected to the PS5. You can also pick it from the list. F6, F7, F8, F9, F10, F11 and F12 are reserved.",
   th_action:"Action", th_pad:"Controller", th_key1:"Key 1", th_key2:"Key 2",
   lang_label:"Idioma / Language:", lang_auto:"Automatic (PS5 language)",
   hz_label:"Injection rate", hz_auto:"Auto (250 Hz, works for 30/60/120 fps)",
@@ -755,6 +758,150 @@ function bindNumPair(id, lo, hi, fmt, save, onShow){
   n.onchange = () => commit(n);
   n.onblur = () => { if (n.value === "" || !Number.isFinite(Number(n.value))) { n.value = r.value; show(Number(r.value)); } busy = false; };
 }
+
+/* v34 live binding editor: every context (incl. swim/parachute/boat/map),
+ * follow-current, search, changed/conflict badges, presets + backup/rollback. */
+const BIND_CONTEXTS = [
+  ["current", null], ["all", null], ["both", 2], ["foot", 0],
+  ["vehicle", 1], ["moto", 5], ["passenger", 6], ["bike", 3],
+  ["air", 4], ["boat", 9], ["swim", 7], ["parachute", 8], ["map", 10]
+];
+function bindLayerName(layer){
+  return ({0:"foot",1:"vehicle",2:"both",3:"bike",4:"air",5:"moto",
+           6:"passenger",7:"swim",8:"parachute",9:"boat",10:"map"})[layer] || "foot";
+}
+function bindCurrentLayer(){
+  const r = S.runtime || {};
+  const byName = {foot:0,car:1,vehicle:1,moto:5,passenger:6,bike:3,air:4,
+                  boat:9,swim:7,parachute:8,map:10,menu:10,ps_menu:0};
+  if (byName[r.layer_name] !== undefined) return byName[r.layer_name];
+  return Number.isInteger(r.layer) ? r.layer : 0;
+}
+function renderBindEditor(p){
+  const cap = S.runtime.capture;
+  const present = new Set((p.actions || []).map(a => a.layer || 0));
+  const contexts = BIND_CONTEXTS.filter(([name, layer]) =>
+    name === "current" || name === "all" || present.has(layer));
+  if (!contexts.some(([name]) => name === bindContext)) bindContext = "current";
+  const currentLayer = bindCurrentLayer();
+  const selectedLayer = bindContext === "current" ? currentLayer :
+    (BIND_CONTEXTS.find(([name]) => name === bindContext) || [null, null])[1];
+  const ed = p.binding_editor || {};
+  const backupInfo = ed.backup_valid
+    ? t("bind_backup_info", {n: ed.backup_seq || 0, r: ed.backup_reason || "manual",
+                             p: ed.preset || "custom"})
+    : t("bind_backup_none");
+  $("bindTools").innerHTML = `<div class="bind-tools">
+    <div class="ctx-tabs" role="tablist">${contexts.map(([name, layer]) =>
+      `<button class="small ${bindContext === name ? "on" : ""}" data-bind-ctx="${name}">${
+        name === "current" ? esc(t("bind_ctx_current")) + " · " + esc(t("lay_" + currentLayer)) :
+        name === "all" ? esc(t("bind_ctx_all")) : esc(t("lay_" + layer))}</button>`).join("")}</div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="bindFollow" ${bindFollow ? "checked" : ""}> ${esc(t("bind_follow"))}</label>
+      <input type="search" id="bindSearch" value="${esc(bindSearch)}" placeholder="${esc(t("bind_search"))}" aria-label="${esc(t("bind_search"))}">
+    </div>
+    <div class="row">
+      <label>${esc(t("bind_preset"))} <select id="bindPreset">${["pc","compact","mouse","left"].map(v =>
+        `<option value="${v}"${bindPreset === v ? " selected" : ""}>${esc(t("bind_preset_" + v))}</option>`).join("")}</select></label>
+      <label><select id="bindScope">
+        <option value="context"${bindScope === "context" ? " selected" : ""}>${esc(t("bind_scope_context"))}</option>
+        <option value="all"${bindScope === "all" ? " selected" : ""}>${esc(t("bind_scope_all"))}</option>
+      </select></label>
+      <button class="small primary" id="bindApplyPreset">${esc(t("bind_apply_preset"))}</button>
+      <button class="small" id="bindBackup">${esc(t("bind_backup"))}</button>
+      <button class="small" id="bindRollback" ${ed.backup_valid ? "" : "disabled"}>${esc(t("bind_rollback"))}</button>
+      <span class="muted">${esc(backupInfo)}</span>
+    </div></div>`;
+  $("bindTools").querySelectorAll("[data-bind-ctx]").forEach(b => b.onclick = () => {
+    bindContext = b.dataset.bindCtx;
+    bindFollow = bindContext === "current";
+    renderBindEditor(p);
+  });
+  $("bindFollow").onchange = e => {
+    bindFollow = e.target.checked;
+    bindContext = bindFollow ? "current" : "all";
+    renderBindEditor(p);
+  };
+  $("bindSearch").oninput = e => { bindSearch = e.target.value; renderBindRows(p); };
+  $("bindPreset").onchange = e => { bindPreset = e.target.value; };
+  $("bindScope").onchange = e => { bindScope = e.target.value; };
+  $("bindApplyPreset").onclick = () => {
+    if (!confirm(t("bind_confirm_preset"))) return;
+    const context = bindScope === "all" ? "all" :
+      bindContext === "all" ? "all" : bindLayerName(selectedLayer);
+    call("/api/bindings_preset", {profile:p.id, preset:bindPreset, context});
+  };
+  $("bindBackup").onclick = () => call("/api/bindings_backup", {profile:p.id});
+  $("bindRollback").onclick = () => call("/api/bindings_rollback", {profile:p.id});
+  renderBindRows(p);
+}
+function renderBindRows(p){
+  const cap = S.runtime.capture;
+  const currentLayer = bindCurrentLayer();
+  const selectedLayer = bindContext === "current" ? currentLayer :
+    (BIND_CONTEXTS.find(([name]) => name === bindContext) || [null, null])[1];
+  const order = bindContext === "all"
+    ? [2, 0, 1, 5, 6, 3, 4, 9, 7, 8, 10]
+    : [selectedLayer];
+  const q = bindSearch.trim().toLowerCase();
+  const matches = a => !q || alabel(a).toLowerCase().includes(q) ||
+    a.id.toLowerCase().includes(q) || (a.keys || []).join(" ").toLowerCase().includes(q);
+  /* Hard conflicts: same key in same exact layer (inheritance shadows). */
+  const seen = new Map(), conflictIds = new Set();
+  (p.actions || []).forEach(a => (a.keys || []).forEach(k => {
+    if (!k) return;
+    const id = (a.layer || 0) + ":" + (a.mod || 0) + ":" + k;
+    if (seen.has(id) && seen.get(id) !== a.id) {
+      conflictIds.add(a.id); conflictIds.add(seen.get(id));
+    } else seen.set(id, a.id);
+  }));
+  const rows = [];
+  order.forEach(layer => {
+    let list = (p.actions || []).filter(a => (a.layer || 0) === layer);
+    if (bindContext !== "all") {
+      /* Effective context: always-actions plus inherited vehicle table. */
+      const always = (p.actions || []).filter(a => (a.layer || 0) === 2)
+        .map(a => Object.assign({}, a, {_inh: 2}));
+      const inherited = (layer === 5 || layer === 9)
+        ? (p.actions || []).filter(a => (a.layer || 0) === 1)
+            .map(a => Object.assign({}, a, {_inh: 1})) : [];
+      list = list.concat(inherited, always);
+    } else if (layer === 5 || layer === 9) {
+      const ownKeys = new Set(list.flatMap(a => a.keys).filter(Boolean));
+      const inherited = (p.actions || []).filter(a => (a.layer || 0) === 1 &&
+        !a.keys.some(k => k && ownKeys.has(k)))
+        .map(a => Object.assign({}, a, {_inh: 1}));
+      list = list.concat(inherited);
+    }
+    list = list.filter(matches);
+    if (!list.length) return;
+    rows.push({head: t("lay_" + layer)});
+    list.forEach(a => rows.push(a));
+  });
+  $("binds").innerHTML = (p.layers && bindContext === "all"
+      ? `<tr><td colspan="4" class="muted">${esc(t("layers_help"))}</td></tr>` : "")
+    + rows.map(a => a.head !== undefined
+    ? `<tr><td colspan="4"><b>${esc(a.head)}</b></td></tr>`
+    : `<tr><td>${esc(alabel(a))}${a._inh ? " (" + esc(t("lay_" + a._inh)) + ")" : ""}${
+        a.changed ? `<span class="bind-badge changed">${esc(t("bind_changed"))}</span>` : ""}${
+        conflictIds.has(a.id) ? `<span class="bind-badge conflict">${esc(t("bind_conflict"))}</span>` : ""}</td>
+      <td class="out">${esc(on(a.out))}</td>
+      ${[0,1].map(s => {
+        const capping = cap.active && cap.profile===p.id && cap.action===a.id && cap.slot===s;
+        const chord = a.mod === 1 ? "Ctrl+" : a.mod === 2 ? "Shift+" : "";
+        return `<td><span class="key"><span class="chip ${capping?"cap":a.keys[s]?"":"empty"}">${capping?"…":esc(chord + kn(a.keys[s]))}</span>
+          <button class="small" data-a="${a.id}" data-s="${s}" data-act="cap" ${S.runtime.receiver && !a.mod ? "" : "disabled"}>${esc(t("capture"))}</button>
+          <select class="small" data-a="${a.id}" data-s="${s}" data-act="pick" aria-label="${esc(t("pick"))}">
+            <option value="">…</option><option value="NONE">${esc(t("none"))}</option>
+            ${S.keys.map(k=>`<option value="${k}">${esc(kn(k))}</option>`).join("")}</select></span></td>`;}).join("")}</tr>`).join("");
+  $("binds").querySelectorAll("[data-act=cap]").forEach(b => b.onclick = () => {
+    call("/api/capture", {profile:p.id, action:b.dataset.a, slot:b.dataset.s})
+      .then(j => j && j.ok && toast(t("press_now")));
+  });
+  $("binds").querySelectorAll("[data-act=pick]").forEach(s => s.onchange = () => {
+    if (s.value) call("/api/bind", {profile:p.id, action:s.dataset.a, slot:s.dataset.s, key:s.value});
+  });
+}
 function renderConfig(){
   const c = S.config;
   const p = profile();
@@ -824,41 +971,7 @@ function renderConfig(){
   if ($("shift_mode")) $("shift_mode").onchange = e => call("/api/profile", {id:p.id, shift_mode:e.target.value});
   $("invert_y").onchange = e => call("/api/profile", {id:p.id, invert_y:e.target.checked?1:0});
 
-  const cap = S.runtime.capture;
-  /* profiles with vehicle keys: group rows as Always / On foot / In vehicle */
-  const order = p.layers ? [2, 0, 1, 5, 6, 3, 4] : [null];
-  const rows = [];
-  order.forEach(L => {
-    let list = p.actions.filter(a => L === null || (a.layer || 0) === L);
-    if (L === 5) {
-      /* moto inherits the vehicle table: show inherited binds too
-       * (editing one edits the vehicle action it inherits from) */
-      const motoKeys = new Set(list.flatMap(a => a.keys).filter(Boolean));
-      const inherited = p.actions.filter(a => (a.layer || 0) === 1 &&
-        !a.keys.some(k => k && motoKeys.has(k)))
-        .map(a => Object.assign({}, a, {_inh: 1}));
-      list = list.concat(inherited);
-    }
-    if (!list.length) return;
-    if (L !== null) rows.push({head: t("lay_" + L)});
-    list.forEach(a => rows.push(a));
-  });
-  $("binds").innerHTML = (p.layers ? `<tr><td colspan="4" class="muted">${esc(t("layers_help"))}</td></tr>` : "") + rows.map(a => a.head !== undefined
-    ? `<tr><td colspan="4"><b>${esc(a.head)}</b></td></tr>` : `<tr><td>${esc(alabel(a))}${a._inh ? " (" + esc(t("lay_1")) + ")" : ""}</td><td class="out">${esc(on(a.out))}</td>
-    ${[0,1].map(s => {
-      const capping = cap.active && cap.profile===p.id && cap.action===a.id && cap.slot===s;
-      return `<td><span class="key"><span class="chip ${capping?"cap":a.keys[s]?"":"empty"}">${capping?"…":esc(kn(a.keys[s]))}</span>
-        <button class="small" data-a="${a.id}" data-s="${s}" data-act="cap" ${S.runtime.receiver?"":"disabled"}>${esc(t("capture"))}</button>
-        <select class="small" data-a="${a.id}" data-s="${s}" data-act="pick" aria-label="${esc(t("pick"))}">
-          <option value="">…</option><option value="NONE">${esc(t("none"))}</option>
-          ${S.keys.map(k=>`<option value="${k}">${esc(kn(k))}</option>`).join("")}</select></span></td>`;}).join("")}</tr>`).join("");
-  $("binds").querySelectorAll("[data-act=cap]").forEach(b => b.onclick = () => {
-    call("/api/capture", {profile:p.id, action:b.dataset.a, slot:b.dataset.s}).then(j => j && j.ok && toast(t("press_now")));
-  });
-  $("binds").querySelectorAll("[data-act=pick]").forEach(s => s.onchange = () => {
-    if(s.value) call("/api/bind", {profile:p.id, action:s.dataset.a, slot:s.dataset.s, key:s.value});
-  });
-
+  renderBindEditor(p);
   /* compact language dropdown: current language only, list on click */
   const lg = c.lang || "auto";
   $("langLabel").textContent = t("lang_label");
@@ -904,6 +1017,11 @@ async function refresh(force){
   const langChanged = L !== lastLang;
   if (langChanged) { lastLang = L; applyStatic(); }
   renderRuntime();
+  if (bindFollow && bindContext === "current" && S.config.edit &&
+      bindCurrentLayer() !== lastBindLayer) {
+    lastBindLayer = bindCurrentLayer();
+    renderBindEditor(profile());
+  }
   const cfg = L + JSON.stringify(S.config) + JSON.stringify(S.runtime.capture) + S.runtime.receiver + S.runtime.autostart_avail + S.runtime.autostart_on + S.runtime.pointer_mode + S.runtime.stick_mode;
   const editing = busy || (document.activeElement && document.activeElement.tagName === "SELECT");
   if(force || langChanged || (cfg !== lastCfg && !editing)){ lastCfg = cfg; renderConfig(); }

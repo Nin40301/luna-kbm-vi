@@ -8,6 +8,41 @@
 #include "kbm_config.h"
 #include "kbm_test.h"
 #include "kbm_v28.h"
+#include "kbm_v53.h"
+#include "kbm_v54.h"
+#include "kbm_v55.h"
+#include "kbm_v56.h"
+#include "kbm_v57.h"
+#include "kbm_v58.h"
+#include "kbm_v60.h"
+#include "kbm_v64.h"
+#include "kbm_v65.h"
+#include "kbm_v66.h"
+#include "kbm_v67.h"
+#include "kbm_v68.h"
+#include "kbm_v69.h"
+#include "kbm_v70.h"
+#include "kbm_v71.h"
+#include "kbm_v72.h"
+#include "kbm_v73.h"
+#include "kbm_v74.h"
+#include "kbm_v75.h"
+#include "kbm_v76.h"
+#include "kbm_v77.h"
+#include "kbm_v78.h"
+#include "kbm_v79.h"
+#include "kbm_v80.h"
+#include "kbm_v81.h"
+#include "kbm_v82.h"
+#include "kbm_v83.h"
+#include "kbm_v84.h"
+#include "kbm_v85.h"
+#include "kbm_v86.h"
+#include "kbm_v87.h"
+#include "kbm_v88.h"
+#include "kbm_v89.h"
+#include "kbm_v90.h"
+#include "kbm_v91.h"
 
 typedef struct {
     int n;
@@ -154,6 +189,150 @@ typedef struct {
     int  (*exf_json)(void *user, int full_export, char *buf, size_t n);
     /* v28: real collection summary for prompt-icons API. lock NOT held. */
     void (*exf_summary)(void *user, KbmV28Summary *out);
+    /* v46: endpoint-health/scanner diagnostics for prompt-icons API.
+     * Called with the API lock held; must use its own lock, never the
+     * API/test lock (the bridge snapshot takes that one). */
+    void (*v46_summary)(void *user, KbmV46Diag *out);
+    /* v47: measured-polling/verdict/drain diagnostics, same lock
+     * contract as v46_summary. */
+    void (*v47_summary)(void *user, KbmV47Diag *out);
+    /* v48: extended scan range / sliced cost diagnostics. */
+    void (*v48_summary)(void *user, KbmV48Diag *out);
+    /* v49: absolute-pointer diagnostics, same lock contract. */
+    void (*v49_summary)(void *user, KbmV49Diag *out);
+    /* v50: large descriptor/report diagnostics, same lock contract. */
+    void (*v50_summary)(void *user, KbmV50Diag *out);
+    /* v53: system-identity collector diagnostics (own lock in the
+     * bridge; default not_collected when no provider). */
+    void (*v53_summary)(void *user, KbmV53Diag *out);
+    /* v54: AOB signature collector diagnostics (own lock in the
+     * gta6 module; default not_collected when no provider). */
+    void (*v54_summary)(void *user, KbmV54Diag *out);
+    /* v55: site-context collector diagnostics (own lock in the
+     * gta6 module; default not_collected when no provider). */
+    void (*v55_summary)(void *user, KbmV55Diag *out);
+    /* v56: cave/state cleanliness collector diagnostics (own lock
+     * in the gta6 module; default not_collected when no provider). */
+    void (*v56_summary)(void *user, KbmV56Diag *out);
+    /* v57: writable-proof journal diagnostics (own lock in the
+     * gta6 module; default not_collected when no provider). */
+    void (*v57_summary)(void *user, KbmV57Diag *out);
+    /* v58: rollback-rehearsal journal diagnostics (own lock in the
+     * gta6 module; default not_collected when no provider). */
+    void (*v58_summary)(void *user, KbmV58Diag *out);
+    /* v60: profile-key probe (process stack presence + model
+     * sysctl) diagnostics, same lock contract. */
+    void (*v60_summary)(void *user, KbmV60ProbeDiag *out);
+    /* v64: persistent combo-baseline store. Load returns a
+     * KbmV64LoadStatus and, when LOADED, the record text;
+     * save stores the encoded record atomically. Called with
+     * the API lock held, at most once for load and rarely for
+     * save; must not take the API lock. NULL = memory only. */
+    int (*v64_baseline_load)(void *user, char *buf, size_t cap,
+                             size_t *len_out);
+    int (*v64_baseline_save)(void *user, const char *data,
+                             size_t len);
+    /* v65: quarantine a corrupt/unreadable baseline record by
+     * renaming it aside (evidence preserved, never deleted).
+     * Same lock contract; 0 ok, msg names the aside file.
+     * NULL = quarantine unavailable, record stays collect-only. */
+    int (*v65_baseline_quarantine)(void *user, char *msg,
+                                   size_t n);
+    /* v66: injector deadline-grid / tick-latency diagnostics,
+     * same lock contract as v47_summary. NULL = not_collected. */
+    void (*v66_summary)(void *user, KbmV66Diag *out);
+    /* v67: raw movement age at flush, same lock contract.
+     * NULL = not_collected. */
+    void (*v67_summary)(void *user, KbmV67Diag *out);
+    /* v68: event-driven early wake, same lock contract.
+     * NULL = not_collected. */
+    void (*v68_summary)(void *user, KbmV68Diag *out);
+    /* v69: measured DPI calibration, same lock contract.
+     * NULL = not_collected / command unavailable. */
+    void (*v69_summary)(void *user, KbmV69Diag *out);
+    int (*v69_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v70: mouse acceleration linearity test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v70_summary)(void *user, KbmV70Diag *out);
+    int (*v70_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v71: optional anti-judder, same lock contract.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v71_summary)(void *user, KbmV71Diag *out);
+    int (*v71_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v72: adaptive anti-judder interval, same lock contract.
+     * NULL = not_collected. Read-only. */
+    void (*v72_summary)(void *user, KbmV72Diag *out);
+    /* v73: anti-judder preference remembered across boots.
+     * NULL = not_collected. Read-only. */
+    void (*v73_summary)(void *user, KbmV73Diag *out);
+    /* v74: still-mouse jitter test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v74_summary)(void *user, KbmV74Diag *out);
+    int (*v74_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v75: click-health test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v75_summary)(void *user, KbmV75Diag *out);
+    int (*v75_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v76: scroll-wheel encoder-health test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v76_summary)(void *user, KbmV76Diag *out);
+    int (*v76_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v77: aim-button (right) health test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v77_summary)(void *user, KbmV77Diag *out);
+    int (*v77_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v78: fast-flick sensor test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v78_summary)(void *user, KbmV78Diag *out);
+    int (*v78_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v79: keyboard W health test, same lock contract.
+     * NULL = not_collected / command unavailable. Read-only. */
+    void (*v79_summary)(void *user, KbmV79Diag *out);
+    int (*v79_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v81: one-glance startup readiness. Called with the API
+     * lock held (the bridge g_lock): the provider reads the
+     * guided-test/runtime gates directly and must NEVER
+     * re-take that lock. NULL = not_collected. Read-only. */
+    void (*v81_summary)(void *user, KbmV81Diag *out);
+    /* v86: TV-readable mode remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v86_summary)(void *user, KbmV86Diag *out);
+    int (*v86_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v87: toggle aim remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v87_summary)(void *user, KbmV87Diag *out);
+    int (*v87_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v88: toggle sprint remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v88_summary)(void *user, KbmV88Diag *out);
+    int (*v88_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v89: toggle walk remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v89_summary)(void *user, KbmV89Diag *out);
+    int (*v89_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v90: toggle crouch remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v90_summary)(void *user, KbmV90Diag *out);
+    int (*v90_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v91: toggle weapon wheel remembered across boots.
+     * NULL = not_collected / command unavailable. Default off. */
+    void (*v91_summary)(void *user, KbmV91Diag *out);
+    int (*v91_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
 } KbmApi;
 
 /* Full state: {"runtime":{...},"config":{...},"keys":[...]}. Takes the lock.

@@ -5,7 +5,7 @@
 - Apareceu **`FPKG patch installed successfully`**? Foto da mensagem. Welcome sozinho não é prontidão. `FPKG patch installation failed. FPKG is disabled.` = patch não pronto, não é a LUNA.
 - Ordem: exploit/loader → kstuff → esperar prontidão → ShadowMountPlus se necessário → Prospero Manager/app. Autoload com delay curto pode abrir antes do patch terminar.
 - Versão/fork do ShadowMountPlus e se existe pasta/tile antigo `PPSA51258` competindo com o PKG.
-- Prospero Manager mostra v1.2.2? Conferiu LUNA KBM VI / PPSA51258 / 01.021.000 antes de instalar?
+- Prospero Manager mostra v1.2.2? Conferiu LUNA KBM VI / PPSA51258 / 01.034.000 antes de instalar?
 - elfldr continua respondendo em 9021 depois do boot? Em stack tipo AniketosHEN, confirmar: kstuff pode vir desativado em 14.xx e o loader interno pode mudar/fechar a porta.
 - Title ID e versão exata do GTA VI.
 - Rest Mode em 14.23 é pendente nas fontes: primeiro teste sem depender de acordar com app/GTA aberto.

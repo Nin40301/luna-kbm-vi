@@ -105,8 +105,8 @@ void kbm_v26_accum_init(KbmV26Accum *a) {
     pthread_mutex_init(&a->lock, NULL);
 }
 
-void kbm_v26_accum_add(KbmV26Accum *a, uint64_t now_ms,
-                       int64_t dx_milli, int64_t dy_milli) {
+void kbm_v26_accum_add_ex(KbmV26Accum *a, uint64_t now_ns,
+                          int64_t dx_milli, int64_t dy_milli) {
     pthread_mutex_lock(&a->lock);
     if (a->count == KBM_V26_ACCUM_ENTRIES) {
         /* Full: the oldest report is dropped, counted, never silent. */
@@ -117,7 +117,7 @@ void kbm_v26_accum_add(KbmV26Accum *a, uint64_t now_ms,
         --a->count;
     }
     unsigned i = (a->head + a->count) % KBM_V26_ACCUM_ENTRIES;
-    a->ring[i].t_ms = now_ms;
+    a->ring[i].t_ns = now_ns;
     a->ring[i].dx_milli = dx_milli;
     a->ring[i].dy_milli = dy_milli;
     ++a->count;
@@ -127,22 +127,55 @@ void kbm_v26_accum_add(KbmV26Accum *a, uint64_t now_ms,
     pthread_mutex_unlock(&a->lock);
 }
 
-void kbm_v26_accum_drain(KbmV26Accum *a, uint64_t now_ms, int max_age_ms,
-                         int64_t *out_dx_milli, int64_t *out_dy_milli,
-                         int64_t *dropped_dx_milli, int64_t *dropped_dy_milli) {
+void kbm_v26_accum_add(KbmV26Accum *a, uint64_t now_ms,
+                       int64_t dx_milli, int64_t dy_milli) {
+    kbm_v26_accum_add_ex(a, now_ms * 1000000ull, dx_milli, dy_milli);
+}
+
+void kbm_v26_accum_drain_ex(KbmV26Accum *a, uint64_t now_ns,
+                            int64_t max_age_ns,
+                            int64_t *out_dx_milli, int64_t *out_dy_milli,
+                            int64_t *dropped_dx_milli,
+                            int64_t *dropped_dy_milli,
+                            KbmV26DrainInfo *info) {
     int64_t dx = 0, dy = 0, ddx = 0, ddy = 0;
+    KbmV26DrainInfo inf;
+    memset(&inf, 0, sizeof(inf));
+    /* Counts-weighted age: sum(age_us * weight) / sum(weight),
+     * weight = |dx|+|dy| milli-counts. Zero-weight batches (all
+     * zero reports) fall back to the plain mean age. */
+    uint64_t wsum = 0;
+    long double wage = 0; /* age_us*weight can pass 64 bits at cap */
+    uint64_t age_sum_us = 0;
     pthread_mutex_lock(&a->lock);
     while (a->count) {
         const KbmV26Entry *e = &a->ring[a->head];
-        int stale = max_age_ms >= 0 && now_ms >= e->t_ms &&
-                    now_ms - e->t_ms > (uint64_t)max_age_ms;
+        int future = e->t_ns > now_ns;
+        uint64_t age_ns = future ? 0 : now_ns - e->t_ns;
+        int stale = max_age_ns >= 0 && !future &&
+                    age_ns > (uint64_t)max_age_ns;
         if (stale) {
             ddx += e->dx_milli;
             ddy += e->dy_milli;
             ++a->dropped_stale_reports;
+            ++inf.stale_reports;
         } else {
+            uint32_t age_us = (uint32_t)(age_ns / 1000ull);
+            uint64_t w = (uint64_t)(e->dx_milli < 0 ? -e->dx_milli
+                                                    : e->dx_milli) +
+                         (uint64_t)(e->dy_milli < 0 ? -e->dy_milli
+                                                    : e->dy_milli);
             dx += e->dx_milli;
             dy += e->dy_milli;
+            if (!inf.reports || age_us > inf.oldest_age_us)
+                inf.oldest_age_us = age_us;
+            if (!inf.reports || age_us < inf.newest_age_us)
+                inf.newest_age_us = age_us;
+            if (future) ++inf.future_reports;
+            ++inf.reports;
+            wsum += w;
+            wage += (long double)age_us * (long double)w;
+            age_sum_us += age_us;
         }
         a->head = (a->head + 1) % KBM_V26_ACCUM_ENTRIES;
         --a->count;
@@ -154,10 +187,26 @@ void kbm_v26_accum_drain(KbmV26Accum *a, uint64_t now_ms, int max_age_ms,
     a->dropped_stale_dy += ddy;
     ++a->drains;
     pthread_mutex_unlock(&a->lock);
+    if (inf.reports) {
+        inf.weighted_age_us = wsum
+            ? (uint32_t)(wage / (long double)wsum)
+            : (uint32_t)(age_sum_us / inf.reports);
+    }
     if (out_dx_milli) *out_dx_milli = dx;
     if (out_dy_milli) *out_dy_milli = dy;
     if (dropped_dx_milli) *dropped_dx_milli = ddx;
     if (dropped_dy_milli) *dropped_dy_milli = ddy;
+    if (info) *info = inf;
+}
+
+void kbm_v26_accum_drain(KbmV26Accum *a, uint64_t now_ms, int max_age_ms,
+                         int64_t *out_dx_milli, int64_t *out_dy_milli,
+                         int64_t *dropped_dx_milli, int64_t *dropped_dy_milli) {
+    kbm_v26_accum_drain_ex(a, now_ms * 1000000ull,
+                           max_age_ms < 0 ? -1
+                                          : (int64_t)max_age_ms * 1000000ll,
+                           out_dx_milli, out_dy_milli,
+                           dropped_dx_milli, dropped_dy_milli, NULL);
 }
 
 void kbm_v26_accum_drop_all(KbmV26Accum *a,

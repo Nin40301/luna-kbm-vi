@@ -15,7 +15,7 @@
   "es": "En el juego: Ajustes → Controles → Predeterminado; Combate: mira libre, asistencias 0/Off; curva lineal, aceleración 0, zona muerta mínima. v22: mira forzada al abrir (25 cm/360 @DPI informado, sin filtros; tus teclas se conservan). E/F = △ puro, F no cambia capa; sin detección END cambia a mano. G mantenido (~350 ms) = compañero/explosivos; → = D-pad derecha (toque). Scroll = arma; RMB+scroll = zoom. B en vehículo: auto → moto → pasajero → bicicleta → avión → barco. END (sin detección) también pasa por natación → paracaídas → mapa. Natación: WASD stick, Espacio superficie, Q bucear, RMB strafe, Shift rápido. Paracaídas: Espacio abrir, F soltar, LMB disparar. Barco: W/S con rampa, Espacio no es freno de mano. Mapa: WASD/flechas D-pad, D/→ índice, scroll zoom, Enter waypoint, Home volver. G toque = D-pad derecha, mantener G = compañero; Alt toque = esquivar, mantener Alt = personaje; Ctrl+Tab/Shift+Tab arma siguiente/anterior. W = Acelerar, S = Frenar (rampa suave). Pasajero: W/S nunca disparan; LMB = R1, RMB nada, Ctrl agacharse, F salir. Bicicleta separada de moto: W pedalea, Shift pedal fuerte, Space salto. F7 = modo stick (minijuegos). F6 apaga el mando virtual.",
   "en": "In game: Settings → Controls → Default; Combat: Free Aim, assists 0/Off; Linear curve, acceleration 0, deadzone minimum. v22: aim forced on every opening (25 cm/360 @DPI informado, no filters; your keys are kept). E/F = plain Triangle, F never switches layer; with no detection END switches manually. Hold G (~350 ms) = partner/explosives; Right arrow = D-pad right tap. Scroll = weapon; RMB+scroll = zoom. B in a vehicle: car → motorbike → passenger → bicycle → aircraft → boat. END (no detection) also cycles swim → parachute → map. Swim: WASD stick, Space surface, Q dive, RMB strafe, Shift sprint. Parachute: Space deploy, F cut away, LMB fire. Boat: W/S throttle with ramp, Space is not handbrake. Map: WASD/arrows D-pad, D/Right index, scroll zoom, Enter waypoint, Home back to player. G tap = D-pad right tap, hold G = partner; Alt tap = dodge, hold Alt = character switch; Ctrl+Tab/Shift+Tab weapon next/prev. W = Accelerate, S = Brake (smooth ramp). Passenger: W/S never fire; LMB = R1, RMB nothing, Ctrl duck, F exit. Bicycle is separate from motorbike: W pedal, Shift pedal hard, Space hop. F7 = stick mode (minigames). F6 turns the virtual controller off."
  },
- "notes": "v32 LUNA KBM VI: real swim/parachute/boat/map layers (tables+profile+engine, END full cycle, B vehicle cycle incl. boat), chords Ctrl/Shift+key (Ctrl+Tab/Shift+Tab weapon, Ctrl+arrows VI radio, Ctrl+M/Shift+M mod/freecam), tap-vs-hold G/T/Alt. v22 LUNA KBM VI, GTA PPSA38500 01.002.001 only for raw aim. Aim forced every load: raw_cm360_x10=250, mouse_dpi informado persistido, sens=16, analog_sat_cps=3000, ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8, bias/noise=0, yratio=100; key remaps, shift_mode, invert_y preserved. RIGHT=dpad_right tap on foot, G hold-only partner. Layers: car, moto (vehicle base + Shift/Ctrl lean), passenger (WASD NONE, LMB=R1, RMB inert, R/Q Square, Ctrl Circle duck, Tab L1, G hold, F Triangle), bicycle, air. Pedal ramp W 75->255/160ms, S 90->255/110ms, configurable to 0. E/F plain Triangle, END manual only. Gate1/2: aim_reason unico + toast sustentado; boxcar/dt real; passageiro nunca persistido por classe; RMB veiculo/passageiro sem funcao; E buzina/H farois; mapa menu_mode setas/WASD = D-pad real (D/indice); END ciclo completo; F10/F11 tabela unica, Shift+F10 deadzone, ajustes preservam camada manual.",
+ "notes": "v40 LUNA KBM VI: gaps v39 fechados por tap/hold Z objetivo/navegacao rapida, Y scan/subopcoes, Mouse3 trajetoria/inspecionar; Alt toque esquiva; setas menu/celular; Backspace recusar/voltar. v32 LUNA KBM VI: real swim/parachute/boat/map layers (tables+profile+engine, END full cycle, B vehicle cycle incl. boat), chords Ctrl/Shift+key (Ctrl+Tab/Shift+Tab weapon, Ctrl+arrows VI radio, Ctrl+M/Shift+M mod/freecam), tap-vs-hold G/T/Alt. v22 LUNA KBM VI, GTA PPSA38500 01.002.001 only for raw aim. Aim forced every load: raw_cm360_x10=250, mouse_dpi informado persistido, sens=16, analog_sat_cps=3000, ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8, bias/noise=0, yratio=100; key remaps, shift_mode, invert_y preserved. RIGHT=dpad_right tap on foot, G hold-only partner. Layers: car, moto (vehicle base + Shift/Ctrl lean), passenger (WASD NONE, LMB=R1, RMB inert, R/Q Square, Ctrl Circle duck, Tab L1, G hold, F Triangle), bicycle, air. Pedal ramp W 75->255/160ms, S 90->255/110ms, configurable to 0. E/F plain Triangle, END manual only. Gate1/2: aim_reason unico + toast sustentado; boxcar/dt real; passageiro nunca persistido por classe; RMB veiculo/passageiro sem funcao; E buzina/H farois; mapa menu_mode setas/WASD = D-pad real (D/indice); END ciclo completo; F10/F11 tabela unica, Shift+F10 deadzone, ajustes preservam camada manual.",
  "actions": [
   {
    "id": "run",
@@ -137,8 +137,8 @@
   },
   {
    "id": "throw_path",
-   "label": "Zoom / trayectoria de lanzamiento",
-   "ps5": "R3",
+   "label": "Trayectoria / inspeccionar Mouse3",
+   "ps5": "TAP_THROW_HOLD_INSPECT",
    "pc": [
     "MOUSE3",
     ""
@@ -207,8 +207,8 @@
   },
   {
    "id": "objective",
-   "label": "Objetivo / minimapa",
-   "ps5": "DPAD_DOWN",
+   "label": "Objetivo Z / navegación rápida",
+   "ps5": "HOLD_DPAD_DOWN_TAP",
    "pc": [
     "Z",
     ""
@@ -677,8 +677,8 @@
   },
   {
    "id": "suboptions",
-   "label": "Subopciones / interacción (mantener Y)",
-   "ps5": "HOLD_DPAD_DOWN",
+   "label": "Escaneo Y / subopciones",
+   "ps5": "TAP_SCAN_HOLD_SUBOPTIONS",
    "pc": [
     "Y",
     ""

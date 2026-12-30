@@ -20,6 +20,18 @@
 #define KBM_KEY_WHEEL_DOWN  0xF9
 #define KBM_KEY_WHEEL_LEFT  0xFA
 #define KBM_KEY_WHEEL_RIGHT 0xFB
+/* v42 consumer/media virtual codes: 0xE8..0xEF sits between the
+ * modifiers (0xE0..0xE7) and the mouse codes, outside the keyboard
+ * usage range a keyboard report rewrites — media held + WASD held
+ * never clear each other. */
+#define KBM_KEY_MEDIA_MUTE       0xE8
+#define KBM_KEY_MEDIA_VOL_UP     0xE9
+#define KBM_KEY_MEDIA_VOL_DOWN   0xEA
+#define KBM_KEY_MEDIA_PLAY_PAUSE 0xEB
+#define KBM_KEY_MEDIA_NEXT       0xEC
+#define KBM_KEY_MEDIA_PREV       0xED
+#define KBM_KEY_MEDIA_STOP       0xEE
+#define KBM_KEY_MEDIA_HOME       0xEF
 
 #define KBM_KEY_A     0x04
 #define KBM_KEY_B     0x05

@@ -1219,7 +1219,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0x14, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R1);      /* Q cover */
     kb(&e, 0, 0x10, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_TOUCH);   /* M map */
     kb(&e, 0, 0x29, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_OPTIONS); /* Esc pause */
-    kb(&e, 0, 0x1d, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);    /* Z objective */
+    kb(&e, 0, 0x1d, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);               /* Z tap/hold pending (v40) */
+    kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);    /* Z tap objective (v40) */
+    kbm_frame(&e, t += MS(200), &f); assert(f.buttons == 0);
     kb(&e, 0, 0x1b, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_LEFT);    /* X shoulder */
     kb(&e, 0, 0x52, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_UP && f.ly == 128);
     kb(&e, 0, 0x28, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CROSS);   /* Enter */
@@ -1263,10 +1265,10 @@ static void test_gta6_v16_inputs(void) {
     kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L1);
     kbm_frame(&e, t += MS(100), &f); assert((f.buttons & KBM_BTN_L1) && f.rx > 200 && f.ry == 128);
     kbm_frame(&e, t += MS(300), &f); assert(f.buttons == 0 && f.rx == 128);
-    /* Y sub-options: hold D-pad down, never map */
+    /* Y tap scan / hold sub-options (v40), never map */
     kb(&e, 0, 0x1c, 0);
-    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);   /* v21: no 300 ms gate */
-    kbm_frame(&e, t += MS(310), &f); assert(f.buttons == KBM_BTN_DOWN);
+    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kbm_frame(&e, t += MS(400), &f); assert(f.buttons == KBM_BTN_DOWN);
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(400), &f); assert(f.buttons == 0);
     /* car layer: W R2, S L2 brake/reverse, A/D steer, Space handbrake */
     kbm_set_layer(&e, KBM_LAYER_VEHICLE);
@@ -1365,8 +1367,8 @@ static void test_gta6_v16_inputs(void) {
     kbm_frame(&e, t += MS(400), &f); assert(f.buttons == 0);
     /* hold macro follows the key beyond 650 ms */
     kb(&e, 0, 0x1c, 0);
-    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_DOWN);
-    kbm_frame(&e, t += MS(310), &f); assert(f.buttons == KBM_BTN_DOWN);
+    kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+    kbm_frame(&e, t += MS(400), &f); assert(f.buttons == KBM_BTN_DOWN);
     kbm_frame(&e, t += MS(900), &f); assert(f.buttons == KBM_BTN_DOWN); /* Y still held */
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
     /* v17 NPC sequence (Miguel video: "CUMPRIMENTAR X" + HEATHER touchpad):
@@ -1501,9 +1503,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0, 0, 0); kbm_mouse(&e, 0, (uint8_t[]){3,0,0,0}, 4, t); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == (KBM_BTN_L2|KBM_BTN_R2));
     kbm_mouse(&e, 0, m0, 4, t); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
-    /* Y tap = D-pad down hold macro min duration; E while aiming = Triangle+L2 */
+    /* Y tap = Waink scan D-pad up+R1 (v40); E while aiming = Triangle+L2 */
     kb(&e, 0, 0x1c, 0); kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f);
-    assert(f.buttons == KBM_BTN_DOWN);
+    assert(f.buttons == (KBM_BTN_UP | KBM_BTN_R1));
     kbm_frame(&e, t += MS(700), &f); assert(f.buttons == 0);
     kbm_mouse(&e, 0, rmb, 4, t); kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f);
     assert(f.buttons == (KBM_BTN_TRIANGLE | KBM_BTN_L2));

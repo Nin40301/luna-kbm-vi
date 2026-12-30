@@ -7,6 +7,11 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "kbm_luna.h"
+#include "kbm_v46.h"
+#include "kbm_v47.h"
+#include "kbm_v48.h"
+#include "kbm_v49.h"
+#include "kbm_v50.h"
 
 #define KBM_TEST_MAX_DEVICES 4
 #define KBM_TEST_RECOVERY_MAX 3
@@ -69,10 +74,37 @@ typedef struct {
     int32_t max_abs_dx, max_abs_dy;  /* largest |delta| seen this take */
     uint32_t clip_127_hits;   /* boot reports saturated at +-127 */
     int polling_hz;           /* reports/s over the last stats window */
-    uint32_t gap_us_p50, gap_us_p95, gap_us_max;
+    uint32_t gap_us_p50, gap_us_p95, gap_us_p99, gap_us_max; /* p99: v47 */
     uint32_t max_batch;       /* largest completion batch in the window */
     uint32_t reports;         /* mouse reports this take (window total) */
     char fallback_reason[40]; /* "" | set_protocol_failed | no_decodable_reports | no_descriptor */
+    int kb_keys_max;          /* v41: most simultaneous keys decoded (NKRO) */
+    int kb_last_count;        /* v41: keys in the last keyboard report */
+    uint32_t kb_over6_reports;     /* v41: reports with >6 keys (were cut) */
+    uint32_t kb_truncated_reports; /* v41: reports past the 32-key cap */
+    int consumer_present;     /* v42: consumer/media interface captured */
+    int consumer_iface;       /* v42: its interface number, -1 none */
+    uint32_t consumer_reports;/* v42: consumer reports decoded */
+    int consumer_last_count;  /* v42: media keys down in last report */
+    uint32_t consumer_unknown;/* v42: unmapped consumer usages seen */
+    int set_idle_ok;          /* v42: SET_IDLE(0) accepted ifaces */
+    int set_idle_fail;        /* v42: SET_IDLE(0) refused (non-fatal) */
+    int led_present;          /* v43: LED output proven (desc or boot) */
+    int led_iface;            /* v43: keyboard iface LEDs go to, -1 none */
+    int led_caps, led_num, led_scroll; /* v43 lock state owned here */
+    uint32_t led_reports_ok;  /* v43: SET_REPORT LED accepted */
+    uint32_t led_reports_fail;/* v43: SET_REPORT LED refused (non-fatal) */
+    uint32_t resync_attempts; /* v44: GET_REPORT resync attempts */
+    uint32_t resync_ok;       /* v44: answers decoded and applied */
+    uint32_t resync_fail;     /* v44: stall/error/undecodable (non-fatal) */
+    char resync_last_reason[24]; /* v44: none|kb_released|kb_held|kb_error|mouse_*|*_escalated */
+    int resync_kb_age_ms;     /* v44: age of last kb report, -1 unknown */
+    int resync_mouse_age_ms;  /* v44: age of last mouse report, -1 unknown */
+    KbmV46Diag v46;           /* v46: endpoint-health escalations + scanner cache */
+    KbmV47Diag v47;           /* v47: measured polling + verdict + adaptive drain */
+    KbmV48Diag v48;           /* v48: extended scan range + cost verdict */
+    KbmV49Diag v49;           /* v49: absolute pointer -> relative delta */
+    KbmV50Diag v50;           /* v50: large descriptor/report verdict */
 } KbmHidDiag;
 
 /* v22 cave telemetry (read-only): frame_hits is the cave counter,

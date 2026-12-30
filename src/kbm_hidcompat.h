@@ -36,9 +36,11 @@
 /* ---- limits ------------------------------------------------------------ */
 #define KBM_HID_MAX_CANDIDATES   32   /* interface alt-settings per config */
 #define KBM_HID_MAX_ENDPOINTS     4   /* interrupt-IN endpoints kept each  */
-#define KBM_HID_MAX_FIELDS      384   /* expanded input fields per map     */
-#define KBM_HID_MAX_REPORT_BYTES 64   /* largest input report (incl. ID)   */
-#define KBM_HID_MAX_DESC_BYTES 4096   /* largest report descriptor parsed  */
+/* v50: doubled from 384/64/4096 — composite gamer descriptors and
+ * long NKRO/MMO reports were rejected or truncated (kbm_v50.h). */
+#define KBM_HID_MAX_FIELDS      768   /* expanded input fields per map     */
+#define KBM_HID_MAX_REPORT_BYTES 128  /* largest input report (incl. ID)   */
+#define KBM_HID_MAX_DESC_BYTES 8192   /* largest report descriptor parsed  */
 
 /* ---- return codes ------------------------------------------------------ */
 /* Parsers return KBM_HID_OK (0) or a negative error. Decoders return 1 on
@@ -148,13 +150,31 @@ typedef struct {
     int32_t  logical_max;
 } KbmHidField;
 
+/* v43: LED output fields (usage page 0x08) proven by the descriptor.
+ * Only the first LED output report is recorded (the one a keyboard
+ * uses for Caps/Num/Scroll); bit_offset excludes the report-ID byte,
+ * matching the SET_REPORT data stage after the ID byte. */
+#define KBM_HID_MAX_LED_FIELDS 8
+typedef struct {
+    uint8_t  report_id;    /* output report ID, 0 = none                */
+    uint16_t usage;        /* page 0x08: 1 Num, 2 Caps, 3 Scroll, ...   */
+    uint16_t bit_offset;   /* within the output report, excl. ID byte   */
+    uint8_t  bit_size;
+} KbmHidLedField;
+
 typedef struct {
     uint16_t field_count;
     uint8_t  has_report_id;  /* input reports start with a report ID byte */
     uint8_t  has_keyboard;   /* page 0x07 fields / keyboard collection    */
     uint8_t  has_mouse;      /* X/Y fields / mouse collection             */
+    uint8_t  has_consumer;   /* v42: page 0x0C fields (excl. AC Pan)      */
     uint16_t max_input_bytes;/* largest input report, including ID byte   */
     KbmHidField fields[KBM_HID_MAX_FIELDS];
+    uint8_t  has_leds;       /* v43: LED output fields recorded below     */
+    uint8_t  led_count;
+    uint8_t  led_report_id;  /* output report carrying the LEDs           */
+    uint16_t led_output_bytes;/* that report's size, excl. ID byte        */
+    KbmHidLedField leds[KBM_HID_MAX_LED_FIELDS];
 } KbmHidReportMap;
 
 /* Parse a HID report descriptor (short items; long items are skipped safely).
@@ -182,6 +202,26 @@ int kbm_hid_parse_report_descriptor(const uint8_t *raw, size_t len,
  * (report-ID mismatch / no keyboard fields), <0 on truncated/bad input. */
 int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
                             size_t len, uint8_t out[8]);
+
+/* v41 NKRO full key set: up to 32 simultaneous keys, no 6-key cut.
+ * total = distinct keys seen before the 32 cap; truncated = total>32. */
+#define KBM_HID_MAX_KEYS 32
+typedef struct {
+    uint8_t modifiers;
+    uint8_t keys[KBM_HID_MAX_KEYS];
+    int count;
+    int total;
+    int rollover;
+    int truncated;
+} KbmHidKeyboardState;
+int kbm_hid_decode_keyboard_full(const KbmHidReportMap *map,
+                                 const uint8_t *report, size_t len,
+                                 KbmHidKeyboardState *out);
+int kbm_hid_decode_both_full_i32(const KbmHidReportMap *map,
+                                 const uint8_t *report, size_t len,
+                                 KbmHidKeyboardState *kb, uint8_t *buttons,
+                                 int32_t *dx, int32_t *dy, int32_t *wheel,
+                                 int32_t *hwheel);
 
 /* Decode an input report into a normalized 4-byte boot mouse report:
  * out = [buttons (page 0x09 usages 1..8), dx, dy, wheel] where dx/dy/wheel

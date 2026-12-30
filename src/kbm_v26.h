@@ -104,9 +104,21 @@ KbmV26Step kbm_v26_hyst_step(KbmV26Hyst *h, const KbmV26Input *in);
 /* ---- atomic dx/dy accumulator (one owner) ------------------------------ */
 
 typedef struct {
-    uint64_t t_ms;
+    uint64_t t_ns;   /* v67: ns stamp (was whole ms, +-1 ms stale) */
     int64_t dx_milli, dy_milli;
 } KbmV26Entry;
+
+/* v67: what one drain delivered, with movement age at drain time.
+ * Ages are us; a report stamped in the future (clock stepped
+ * back) reads age 0 and is counted, never negative. */
+typedef struct {
+    uint32_t reports;          /* delivered reports */
+    uint32_t stale_reports;    /* dropped as too old */
+    uint32_t future_reports;   /* stamp ahead of drain clock */
+    uint32_t oldest_age_us;    /* delivered batch, 0 when empty */
+    uint32_t newest_age_us;
+    uint32_t weighted_age_us;  /* counts-weighted mean age */
+} KbmV26DrainInfo;
 
 typedef struct {
     pthread_mutex_t lock;
@@ -126,12 +138,24 @@ void kbm_v26_accum_init(KbmV26Accum *a);
  * (counted as dropped_overflow, never silently). */
 void kbm_v26_accum_add(KbmV26Accum *a, uint64_t now_ms,
                        int64_t dx_milli, int64_t dy_milli);
+/* v67 ns-stamped add (the bridge hot path). */
+void kbm_v26_accum_add_ex(KbmV26Accum *a, uint64_t now_ns,
+                          int64_t dx_milli, int64_t dy_milli);
 /* Drain everything fresh enough to deliver: entries older than
  * max_age_ms are dropped as stale (summed into dropped_*_milli when
  * non-NULL), the rest is summed into out_*_milli and cleared. */
 void kbm_v26_accum_drain(KbmV26Accum *a, uint64_t now_ms, int max_age_ms,
                          int64_t *out_dx_milli, int64_t *out_dy_milli,
                          int64_t *dropped_dx_milli, int64_t *dropped_dy_milli);
+/* v67 ns drain: exact stale boundary (max_age_ns < 0 = never
+ * stale) plus the delivered batch's age in info (when non-NULL).
+ * Same conservation accounting as the ms drain. */
+void kbm_v26_accum_drain_ex(KbmV26Accum *a, uint64_t now_ns,
+                            int64_t max_age_ns,
+                            int64_t *out_dx_milli, int64_t *out_dy_milli,
+                            int64_t *dropped_dx_milli,
+                            int64_t *dropped_dy_milli,
+                            KbmV26DrainInfo *info);
 /* Drop all pending as a transition discard (fall/acquire: no replay).
  * Returns the dropped pair via out_* when non-NULL. */
 void kbm_v26_accum_drop_all(KbmV26Accum *a,

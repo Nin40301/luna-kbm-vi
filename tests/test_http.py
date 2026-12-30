@@ -104,7 +104,77 @@ try:
     assert hid["max_abs_dx"] == 500 and hid["max_abs_dy"] == 320
     assert hid["clip_127_hits"] == 0 and hid["polling_hz"] == 1000
     assert hid["gap_us_p50"] == 1000 and hid["gap_us_p95"] == 1100 and hid["gap_us_max"] == 2000
+    assert hid["gap_us_p99"] == 1500, hid
     assert hid["max_batch"] == 2 and hid["reports"] == 12345 and hid["fallback_reason"] == ""
+    # v41 NKRO + v42 consumer/set_idle fields must really be emitted
+    for k in ("kb_keys_max","kb_last_count","kb_over6_reports",
+              "kb_truncated_reports","consumer_present","consumer_iface",
+              "consumer_reports","consumer_last_count","consumer_unknown",
+              "set_idle_ok","set_idle_fail","led_present","led_iface",
+              "led_caps","led_num","led_scroll","led_reports_ok",
+              "led_reports_fail","resync_attempts","resync_ok",
+              "resync_fail","resync_last_reason","resync_kb_age_ms",
+              "resync_mouse_age_ms","v46_escalations","v46_last_reason",
+              "v46_consec_stall","v46_consec_other","v46_consec_start",
+              "v46_cache_paths","v46_cache_skipped","v46_cache_reprobes",
+              "v46_debounce_hits","v47_measured_hz","v47_window_hz",
+              "v47_gap_hz","v47_class_hz","v47_peak_class_hz",
+              "v47_nominal_hz","v47_verdict","v47_poll_timeout_ms",
+              "v47_hs_proven","v47_sleep_mode","v47_max_batch",
+              "v47_poll_late","v47_reports_window","v47_gap_p50_us",
+              "v47_gap_p95_us","v47_gap_p99_us","v47_gap_max_us",
+              "v47_evidence_age_ms","v47_drain_transitions",
+              "v47_backlog_drains","v48_verdict","v48_passes",
+              "v48_slices","v48_slice","v48_primary_paths",
+              "v48_extended_paths","v48_extended_per_pass",
+              "v48_last_paths","v48_last_probes","v48_last_skips",
+              "v48_last_finds","v48_last_extended_finds",
+              "v48_last_duration_ms","v48_max_duration_ms",
+              "v48_total_probes","v48_total_skips","v48_total_finds",
+              "v48_total_extended_finds","v48_backoffs",
+              "v48_speedups","v49_reason","v49_reports",
+              "v49_emitted","v49_rebases","v49_jumps","v49_stale",
+              "v49_tip_releases","v49_clamped","v49_relative_seen",
+              "v49_last_dx","v49_last_dy","v49_range_x",
+              "v49_range_y","v49_active","v50_verdict","v50_parsed",
+              "v50_large_ok","v50_over_cap","v50_max_desc_len",
+              "v50_max_fields","v50_max_report","v50_cap_desc",
+              "v50_cap_fields","v50_cap_report","v50_large_active"):
+        assert k in hid, (k, hid)
+    # v44 resync diagnostics must carry the fake values, not placeholders
+    assert hid["resync_attempts"] == 3 and hid["resync_ok"] == 2, hid
+    assert hid["resync_fail"] == 1 and hid["resync_last_reason"] == "kb_released", hid
+    assert hid["resync_kb_age_ms"] == 2500 and hid["resync_mouse_age_ms"] == 300, hid
+    # v46 endpoint-health + scanner-cache diagnostics carry fake values
+    assert hid["v46_escalations"] == 2 and hid["v46_last_reason"] == "stall_ep81", hid
+    assert hid["v46_consec_stall"] == 5 and hid["v46_consec_other"] == 1, hid
+    assert hid["v46_consec_start"] == 0 and hid["v46_cache_paths"] == 42, hid
+    assert hid["v46_cache_skipped"] == 1234 and hid["v46_cache_reprobes"] == 7, hid
+    assert hid["v46_debounce_hits"] == 3, hid
+    # v47 measured-polling/verdict/drain diagnostics carry fake values
+    assert hid["v47_measured_hz"] == 1000 and hid["v47_window_hz"] == 980, hid
+    assert hid["v47_gap_hz"] == 1000 and hid["v47_class_hz"] == 1000, hid
+    assert hid["v47_peak_class_hz"] == 1000 and hid["v47_nominal_hz"] == 0, hid
+    assert hid["v47_verdict"] == "measured_ok", hid
+    assert hid["v47_poll_timeout_ms"] == 1 and hid["v47_hs_proven"] == 0, hid
+    assert hid["v47_max_batch"] == 2 and hid["v47_poll_late"] == 0, hid
+    assert hid["v47_gap_p99_us"] == 1500 and hid["v47_evidence_age_ms"] == 120, hid
+    assert hid["v47_drain_transitions"] == 3 and hid["v47_backlog_drains"] == 0, hid
+    # v48 extended scan range diagnostics carry fake values
+    assert hid["v48_verdict"] == "scan_cost_ok" and hid["v48_passes"] == 12, hid
+    assert hid["v48_slices"] == 8 and hid["v48_primary_paths"] == 90, hid
+    assert hid["v48_extended_paths"] == 158 and hid["v48_extended_per_pass"] == 20, hid
+    assert hid["v48_last_paths"] == 110 and hid["v48_last_probes"] == 25, hid
+    assert hid["v48_total_extended_finds"] == 1 and hid["v48_backoffs"] == 0, hid
+    # v49 absolute-pointer diagnostics carry fake values
+    assert hid["v49_reason"] == "absolute_active" and hid["v49_reports"] == 900, hid
+    assert hid["v50_verdict"] == "large_accepted_v50" and hid["v50_large_ok"] == 1, hid
+    assert hid["v50_max_desc_len"] == 5000 and hid["v50_max_fields"] == 520, hid
+    assert hid["v50_max_report"] == 65 and hid["v50_cap_report"] == 128, hid
+    assert hid["v49_emitted"] == 880 and hid["v49_rebases"] == 20, hid
+    assert hid["v49_jumps"] == 3 and hid["v49_tip_releases"] == 15, hid
+    assert hid["v49_last_dx"] == 64 and hid["v49_range_x"] == 32767, hid
+    assert hid["v49_active"] == 1, hid
     cave = ts["cave"]
     assert cave["frame_hits"] == 424242 and cave["frame_hits_rate_hz_x10"] == 600, cave
     assert cave["camtime_ms"] == 987654 and cave["camtime_valid"] == 1 and cave["hook_live"] == 1
@@ -307,6 +377,532 @@ try:
     r = api("/api/bind?profile=gta6&action=veh_brake&slot=1&key=MOUSE2")[1]
     assert r["ok"] and r.get("moved_from") == "veh_accel", r          # same mode still competes
     assert api("/api/reset?profile=gta6")[1]["ok"]
+    # v34 live binding editor: contexts, presets, backup/rollback
+    gp = prof("gta6")
+    layers = {a["layer_name"] for a in gp["actions"]}
+    assert {"swim", "parachute", "boat", "map"} <= layers, layers
+    assert gp["binding_editor"]["presets"] == ["pc", "compact", "mouse", "left"]
+    assert "swim" in gp["binding_editor"]["contexts"]
+    s, r = api("/api/bindings_preset?profile=gta6&preset=compact&context=all")
+    assert r["ok"] and r["changed_slots"] > 0 and r["conflicts"] == 0, r
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["phone"]["keys"][0] == "N" and acts["phone"]["changed"] == 1
+    assert acts["map_index"]["keys"][0] == "L"
+    s, bs = api("/api/bindings_state?profile=gta6")
+    assert bs["ok"] and bs["preset"] == "compact" and bs["backup_valid"] == 1, bs
+    assert api("/api/bindings_rollback?profile=gta6")[1]["ok"]
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["phone"]["keys"][0] == "UP", acts["phone"]
+    assert api("/api/bindings_rollback?profile=gta6")[1]["ok"]  # redo swap
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["phone"]["keys"][0] == "N"
+    # context-only PC preset restores map, leaves foot compact phone alone
+    assert api("/api/bindings_preset?profile=gta6&preset=pc&context=map")[1]["ok"]
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["map_index"]["keys"][0] == "RIGHT" and acts["phone"]["keys"][0] == "N"
+    # manual backup + invalid preset preserves it
+    assert api("/api/bindings_backup?profile=gta6")[1]["ok"]
+    seq = api("/api/bindings_state?profile=gta6")[1]["backup_seq"]
+    assert api("/api/bindings_preset?profile=gta6&preset=bogus&context=all")[1]["ok"] is False
+    assert api("/api/bindings_state?profile=gta6")[1]["backup_seq"] == seq
+    assert api("/api/bindings_preset?profile=gta6&preset=left&context=all")[1]["ok"]
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["move_up"]["keys"][0] == "I" and acts["interact"]["keys"][0] == "O"
+    assert api("/api/reset?profile=gta6")[1]["ok"]
+    assert api("/api/bindings_rollback?profile=gta6")[1]["ok"]
+    acts = {a["id"]: a for a in prof("gta6")["actions"]}
+    assert acts["move_up"]["keys"][0] == "I"  # reset itself was undoable
+    assert api("/api/reset?profile=gta6")[1]["ok"]
+    # v35 binding-aware prompt resolver: keycap follows preset/remap
+    assert api("/api/bindings_preset?profile=gta6&preset=left&context=all")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    v35 = pi["v35"]; prompts = {x["id"]: x for x in v35["prompts"]}
+    assert v35["total"] == 30 and v35["resolved"] == 30, v35
+    assert v35["renderer_ready"] == 0 and v35["preset"] == "left", v35
+    assert prompts["triangle_interact"]["key"] == "O", prompts["triangle_interact"]
+    assert prompts["triangle_interact"]["factory_key"] == "E"
+    assert prompts["triangle_interact"]["source"] == "binding"
+    assert prompts["triangle_interact"]["context"] == "foot"
+    assert prompts["triangle_vehicle"]["key"] == "P"
+    assert pi["pc_key"] == "P" and pi["card"]["pc_key"] == "P", pi  # stage triangle_f follows binding, not factory F
+    assert prompts["triangle_interact"]["reason"] == "toggle_off"  # kill/toggle wins
+    assert prompts["triangle_interact"]["would_show_key"] == ""
+    assert api("/api/prompt_icons_toggle?on=1")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    prompts = {x["id"]: x for x in pi["v35"]["prompts"]}
+    assert prompts["triangle_interact"]["reason"] == "no_exf_signal", prompts["triangle_interact"]
+    assert prompts["triangle_interact"]["would_show_key"] == ""
+    assert prompts["cross_jump"]["show_allowed"] == 1
+    assert prompts["cross_jump"]["would_show_key"] == "SPACE"
+    assert prompts["cross_jump"]["draw_allowed"] == 0  # renderer not proven
+    # v36 structured keycap plan: human label/kind/gesture/size, gate inherited
+    v36 = pi["v35"]["v36"]
+    assert v36["labels_fit"] == v36["labels_total"] == 30, v36
+    assert v36["planned"] == 26 and v36["hold"] == 8, v36  # 4 triangle prompts refuse without E x F signal
+    assert prompts["cross_jump"]["keycap_label"] == "Espaço", prompts["cross_jump"]
+    assert prompts["cross_jump"]["keycap_kind"] == "keyboard"
+    assert prompts["cross_jump"]["keycap_gesture"] == "tap"
+    assert prompts["cross_jump"]["keycap_fits"] == 1
+    assert prompts["cross_jump"]["plan_allowed"] == 1
+    assert prompts["l1_holster"]["keycap_gesture"] == "hold"
+    assert prompts["triangle_interact"]["plan_allowed"] == 0
+    assert prompts["triangle_interact"]["plan_reason"] == "no_exf_signal"
+    assert pi["exf_collect"]["would_show_key"] == ""  # shadow keep, no fake key
+    # v37 layout-aware keycap legend: default US, ABNT2/AZERTY relabel
+    v37 = pi["v35"]["v37"]
+    assert v37["layout"] == "us" and v37["relabeled"] == 0, v37
+    assert v37["planned"] == 26 and v37["labels_fit"] == 30, v37
+    assert prompts["cross_jump"]["layout"] == "us"
+    assert api("/api/prompt_icons_toggle?layout=abnt2")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    assert pi["v35"]["v37"]["layout"] == "abnt2", pi["v35"]["v37"]
+    assert api("/api/state")[1]["config"]["keyboard_layout"] == "abnt2"
+    assert api("/api/prompt_icons_toggle?layout=us")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    assert pi["v35"]["v37"]["layout"] == "us"
+    # v45 layout mnemonics: positional default, letter opt-in, cluster
+    v45 = pi["v35"]["v45"]
+    assert v45["mode"] == "positional" and v45["changed"] == 0, v45
+    assert v45["movement_cluster"] == "WASD", v45
+    # left preset is active here (map=COMMA, no WASD cluster left)
+    assert v45["mnemonic_bindings"] > 20 and v45["cluster_bindings"] >= 0, v45
+    assert api("/api/prompt_icons_toggle?layout=azerty&mnemonics=letter")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    v45 = pi["v35"]["v45"]
+    assert v45["layout"] == "azerty" and v45["mode"] == "letter", v45
+    assert v45["movement_cluster"] == "ZQSD", v45
+    assert api("/api/state")[1]["config"]["layout_mnemonics"] == "letter"
+    assert api("/api/prompt_icons_toggle?layout=us&mnemonics=positional")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    assert pi["v35"]["v45"]["mode"] == "positional"
+    assert pi["v35"]["v45"]["movement_cluster"] == "WASD"
+    # v46 state in prompt_icons_state mirrors the hid diagnostics
+    v46 = pi["v35"]["v46"]
+    assert v46["escalations"] == 2 and v46["last_reason"] == "stall_ep81", v46
+    assert v46["consec_stall"] == 5 and v46["cache_paths"] == 42, v46
+    assert v46["cache_skipped"] == 1234 and v46["debounce_hits"] == 3, v46
+    # v47 state in prompt_icons_state mirrors the hid diagnostics
+    v47 = pi["v35"]["v47"]
+    assert v47["measured_hz"] == 1000 and v47["class_hz"] == 1000, v47
+    assert v47["peak_class_hz"] == 1000 and v47["nominal_hz"] == 0, v47
+    assert v47["verdict"] == "measured_ok", v47
+    assert v47["poll_timeout_ms"] == 1 and v47["gap_p99_us"] == 1500, v47
+    assert v47["evidence_age_ms"] == 120 and v47["drain_transitions"] == 3, v47
+    # v48 state in prompt_icons_state mirrors the hid diagnostics
+    v48 = pi["v35"]["v48"]
+    assert v48["verdict"] == "scan_cost_ok" and v48["passes"] == 12, v48
+    assert v48["slices"] == 8 and v48["extended_paths"] == 158, v48
+    assert v48["last_duration_ms"] == 42 and v48["total_extended_finds"] == 1, v48
+    # v49 state in prompt_icons_state mirrors the hid diagnostics
+    v49 = pi["v35"]["v49"]
+    assert v49["reason"] == "absolute_active" and v49["reports"] == 900, v49
+    assert v49["emitted"] == 880 and v49["jumps"] == 3, v49
+    assert v49["range_x"] == 32767 and v49["active"] == 1, v49
+    # v51 promotion ladder: host has no system identity, so rung 1
+    # is honestly next and the combo stays collect-only
+    v51 = pi["v35"]["v51"]
+    assert v51["collect_only"] == 1 and v51["write_may_be_gated"] == 0, v51
+    assert v51["next_step"] == 1 and v51["next_step_name"] == "identity_system", v51
+    assert v51["steps_done_count"] == 0 and v51["out_of_order"] == 0, v51
+    # v52 system identity: no collector on host, rung 1 not proven
+    v52 = pi["v35"]["v52"]
+    assert v52["verdict"] == "not_collected", v52
+    assert v52["rung1_may_count"] == 0 and v52["identity_system"] == 0, v52
+    assert v52["fields_found"] == 0, v52
+    # v53 identity collector: no bridge provider on host, honest
+    # not_collected with zero rounds; nothing proven/invented
+    v53 = pi["v35"]["v53"]
+    assert v53["verdict"] == "not_collected", v53
+    assert v53["proven"] == 0 and v53["rounds"] == 0, v53
+    assert v53["rung1_may_count"] == 0 and v53["identity_system"] == 0, v53
+    assert v53["source_index"] == -1 and v53["source_path"] == "", v53
+    # v54 AOB collector: no bridge provider on host, honest
+    # not_collected; rung 2 unknown, never invented
+    v54 = pi["v35"]["v54"]
+    assert v54["verdict"] == "not_collected", v54
+    assert v54["collected"] == 0 and v54["rung2_may_count"] == 0, v54
+    assert v54["orig_hits"] == -1 and v54["aob_hits_for_ladder"] == -1, v54
+    # v55 site-context collector: no bridge provider on host,
+    # honest not_collected; rung 3 unknown, never invented
+    v55 = pi["v35"]["v55"]
+    assert v55["verdict"] == "not_collected", v55
+    assert v55["collected"] == 0 and v55["rung3_may_count"] == 0, v55
+    assert v55["expected_bytes_for_ladder"] == -1, v55
+    assert v55["context_hash"] == "0000000000000000", v55
+    assert v55["site_kind"] == "none" and v55["context_proof"] == "none", v55
+    # v56 cave/state collector: no bridge provider on host, honest
+    # not_collected; rung 4 unknown, never invented
+    v56 = pi["v35"]["v56"]
+    assert v56["verdict"] == "not_collected", v56
+    assert v56["collected"] == 0 and v56["rung4_may_count"] == 0, v56
+    assert v56["cave_clean_for_ladder"] == -1, v56
+    assert v56["cave_hash"] == "0000000000000000", v56
+    assert v56["provenance"] == "none", v56
+    assert v56["cave_class"] == "unknown" and v56["state_class"] == "unknown", v56
+    # v57 writable-proof journal: no installer round on host, honest
+    # not_collected; rung 5 unknown, never invented
+    v57 = pi["v35"]["v57"]
+    assert v57["verdict"] == "not_collected", v57
+    assert v57["collected"] == 0 and v57["rung5_may_count"] == 0, v57
+    assert v57["writable_for_ladder"] == -1, v57
+    assert v57["provenance"] == "none" and v57["failure_stage"] == "none", v57
+    assert v57["attempts"] == 0 and v57["successes"] == 0, v57
+    # v58 rollback-rehearsal journal: no rehearsal on host, honest
+    v58 = pi["v35"]["v58"]
+    assert v58["verdict"] == "not_collected", v58
+    assert v58["collected"] == 0 and v58["rung6_may_count"] == 0, v58
+    assert v58["rollback_for_ladder"] == -1, v58
+    assert v58["provenance"] == "none" and v58["failure_stage"] == "none", v58
+    assert v58["attempts"] == 0 and v58["successes"] == 0, v58
+    # v59 console-proof bundle: no collectors on host, honest
+    # not_collected, no code issued, rung 7 never self-proves.
+    v59 = pi["v35"]["v59"]
+    assert v59["verdict"] == "not_collected", v59
+    assert v59["collected"] == 0 and v59["rung7_may_count"] == 0, v59
+    assert v59["console_proof_for_ladder"] == -1, v59
+    assert v59["ready_for_photo"] == 0 and v59["proof_code"] == "", v59
+    assert v59["digest"] == "0000000000000000", v59
+    assert v59["provenance"] == "none" and v59["missing_mask"] == 127, v59
+    # v60 profile-key collection: no probe on host, honest
+    # not_collected, key never complete, stack not invented.
+    v60 = pi["v35"]["v60"]
+    assert v60["verdict"] == "not_collected", v60
+    assert v60["collected"] == 0 and v60["complete_for_ladder"] == 0, v60
+    assert v60["proven_mask"] == 0 and v60["missing_mask"] == 127, v60
+    assert v60["install"] == "" and v60["model"] == "", v60
+    assert v60["kstuff_seen"] == "" and v60["elfldr_seen"] == "", v60
+    # v61 frozen-proof registry: built-in table empty, honest
+    v61 = pi["v35"]["v61"]
+    assert v61["verdict"] in ("not_collected", "not_frozen"), v61
+    assert v61["table_rows"] == 0 and v61["applies_mask"] == 0, v61
+    assert v61["row_index"] == -1 and v61["proof_ref"] == "", v61
+    # v62 freeze-readiness: host has no evidence, honest
+    # not_collected, never ready, no candidate row self-issued.
+    v62 = pi["v35"]["v62"]
+    assert v62["verdict"] == "not_collected", v62
+    assert v62["collected"] == 0 and v62["ready"] == 0, v62
+    assert v62["candidate_row"] == "", v62
+    assert v62["row_refusal"] == "not_collected", v62
+    # v63 combo-change guard: host has no combo, honest
+    # not_collected, collect-only, no proof carry-over.
+    v63 = pi["v35"]["v63"]
+    assert v63["verdict"] == "not_collected", v63
+    assert v63["collected"] == 0 and v63["collect_only"] == 1, v63
+    assert v63["proof_carryover_allowed"] == 0, v63
+    assert v63["changed_mask"] == 0, v63
+    # v64 persistent baseline: no store on host, honest
+    # not_collected, nothing persisted or invented.
+    v64 = pi["v35"]["v64"]
+    assert v64["verdict"] == "not_collected", v64
+    assert v64["persisted"] == 0 and v64["baseline_present"] == 0, v64
+    assert v64["load_status"] == "no_provider", v64
+    assert v64["baseline_seq"] == 0 and v64["save_attempts"] == 0, v64
+    # v65 human ack/quarantine: nothing ready on host, no code
+    # issued; an ack with no known change is refused by name
+    # and the baseline is untouched.
+    v65 = pi["v35"]["v65"]
+    assert v65["verdict"] == "not_collected", v65
+    assert v65["ack_ready"] == 0 and v65["quarantine_ready"] == 0, v65
+    assert v65["code"] == "" and v65["last_verdict"] == "", v65
+    s, pi2 = api("/api/combo_ack?action=ack_change&code=0000-0000")
+    assert s == 200, pi2
+    v65 = pi2["v35"]["v65"]
+    assert v65["last_verdict"] == "ack_refused_no_change", v65
+    # v66 injector tick latency: no injector on host, honest
+    # not_collected, no cadence claim invented.
+    v66 = pi["v35"]["v66"]
+    assert v66["verdict"] == "not_collected", v66
+    assert v66["collected"] == 0 and v66["ticks"] == 0, v66
+    assert v66["hz"] == 0 and v66["late_pct"] == 0, v66
+    assert v66["skipped_total"] == 0, v66
+    # v67 raw movement age: no raw flush on host, honest
+    # not_collected, no age claim invented.
+    v67 = pi["v35"]["v67"]
+    assert v67["verdict"] == "not_collected", v67
+    assert v67["collected"] == 0 and v67["flushes"] == 0, v67
+    assert v67["hz"] == 0 and v67["window_reports"] == 0, v67
+    assert v67["stale_total"] == 0, v67
+    # v68 early wake: no injector on host, honest not_collected,
+    # no saved-wait claim invented.
+    v68 = pi["v35"]["v68"]
+    assert v68["verdict"] == "not_collected", v68
+    assert v68["collected"] == 0 and v68["wakes_total"] == 0, v68
+    assert v68["hz"] == 0 and v68["window_wakes"] == 0, v68
+    assert v68["saved_mean_us"] == 0, v68
+    # v69 measured DPI: no mouse session on host, honest
+    # not_collected, no measured DPI invented; endpoint refuses.
+    v69 = pi["v35"]["v69"]
+    assert v69["verdict"] == "not_collected", v69
+    assert v69["collected"] == 0 and v69["measured_dpi"] == 0, v69
+    assert v69["counts_x"] == 0 and v69["applied"] == 0, v69
+    s, bad = api("/api/dpi_calibrate?action=start&distance_cm_x10=100")
+    assert not bad["ok"], bad
+    # v70 accel linearity: no mouse session on host, honest
+    # not_collected, no deviation invented; endpoint refuses.
+    v70 = pi["v35"]["v70"]
+    assert v70["verdict"] == "not_collected", v70
+    assert v70["collected"] == 0 and v70["slow_counts"] == 0, v70
+    assert v70["fast_counts"] == 0 and v70["deviation_pct"] == 0, v70
+    s, bad = api("/api/accel_test?action=start&distance_cm_x10=100")
+    assert not bad["ok"], bad
+    # v71 anti-judder: no injector on host, honest not_collected,
+    # never enabled by default; endpoint refuses without provider.
+    v71 = pi["v35"]["v71"]
+    assert v71["verdict"] == "not_collected", v71
+    assert v71["collected"] == 0 and v71["enabled"] == 0, v71
+    assert v71["smoothed_flushes"] == 0 and v71["pending_x"] == 0, v71
+    s, bad = api("/api/anti_judder?action=on")
+    assert not bad["ok"], bad
+    # v72 adaptive anti-judder: no injector on host, honest
+    # not_collected, no measured interval invented.
+    v72 = pi["v35"]["v72"]
+    assert v72["verdict"] == "not_collected", v72
+    assert v72["collected"] == 0 and v72["interval_us"] == 0, v72
+    assert v72["source"] == "assumed_125" and v72["k"] == 1, v72
+    assert v72["decisions"] == 0 and v72["adoptions"] == 0, v72
+    # v73 remembered anti-judder: no injector on host, honest
+    # not_collected, never restored-on by default.
+    v73 = pi["v35"]["v73"]
+    assert v73["verdict"] == "not_collected", v73
+    assert v73["collected"] == 0 and v73["live"] == 0, v73
+    assert v73["saved"] == 0 and v73["restored_on"] == 0, v73
+    assert v73["save_pending"] == 0 and v73["toggles"] == 0, v73
+    # v74 still-mouse jitter: no mouse session on host, honest
+    # not_collected, no counts invented; endpoint refuses.
+    v74 = pi["v35"]["v74"]
+    assert v74["verdict"] == "not_collected", v74
+    assert v74["collected"] == 0 and v74["total_counts"] == 0, v74
+    assert v74["net_counts"] == 0 and v74["counts_per_sec_x10"] == 0, v74
+    assert v74["duration_ms"] == 0 and v74["max_single"] == 0, v74
+    s, bad = api("/api/jitter_test?action=start")
+    assert not bad["ok"], bad
+    # v75 click health: no mouse session on host, honest
+    # not_collected, no clicks invented; endpoint refuses.
+    v75 = pi["v35"]["v75"]
+    assert v75["verdict"] == "not_collected", v75
+    assert v75["collected"] == 0 and v75["clicks"] == 0, v75
+    assert v75["clicks_target"] == 10 and v75["bounce_events"] == 0, v75
+    assert v75["dropouts"] == 0 and v75["duration_ms"] == 0, v75
+    s, bad = api("/api/click_test?action=start")
+    assert not bad["ok"], bad
+    # v76 scroll-wheel encoder health: no mouse session on host,
+    # honest not_collected, no steps invented; endpoint refuses.
+    v76 = pi["v35"]["v76"]
+    assert v76["verdict"] == "not_collected", v76
+    assert v76["collected"] == 0 and v76["steps_leg1"] == 0, v76
+    assert v76["steps_leg2"] == 0 and v76["steps_target"] == 10, v76
+    assert v76["reverse_events"] == 0 and v76["burst_events"] == 0, v76
+    assert v76["multi_reports"] == 0 and v76["duration_ms"] == 0, v76
+    s, bad = api("/api/scroll_test?action=start")
+    assert not bad["ok"], bad
+    # v77 aim-button (right) health: no mouse session on host,
+    # honest not_collected, no clicks invented; endpoint refuses.
+    v77 = pi["v35"]["v77"]
+    assert v77["verdict"] == "not_collected", v77
+    assert v77["collected"] == 0 and v77["clicks"] == 0, v77
+    assert v77["clicks_target"] == 10 and v77["bounce_events"] == 0, v77
+    assert v77["dropouts"] == 0 and v77["duration_ms"] == 0, v77
+    # v78 fast-flick sensor: no mouse session on host,
+    # honest not_collected, endpoint refuses.
+    v78 = pi["v35"]["v78"]
+    assert v78["verdict"] == "not_collected", v78
+    assert v78["collected"] == 0 and v78["flicks"] == 0, v78
+    assert v78["flicks_target"] == 5 and v78["clip_reports"] == 0, v78
+    assert v78["reversal_events"] == 0 and v78["duration_ms"] == 0, v78
+    s, bad = api("/api/aim_test?action=start")
+    assert not bad["ok"], bad
+    s, bad = api("/api/flick_test?action=start")
+    assert not bad["ok"], bad
+    # v79 keyboard W health: no keyboard session on host,
+    # honest not_collected, no taps invented; endpoint refuses.
+    v79 = pi["v35"]["v79"]
+    assert v79["verdict"] == "not_collected", v79
+    assert v79["collected"] == 0 and v79["taps"] == 0, v79
+    assert v79["taps_target"] == 10 and v79["chatter_events"] == 0, v79
+    assert v79["dropouts"] == 0 and v79["duration_ms"] == 0, v79
+    s, bad = api("/api/key_test?action=start")
+    assert not bad["ok"], bad
+    # v80 consolidated PC quality: no providers on host, honest
+    # not_collected, all ten checks pending, none invented clean.
+    v80 = pi["v35"]["v80"]
+    assert v80["verdict"] == "not_collected", v80
+    assert v80["collected"] == 0 and v80["total"] == 10, v80
+    assert v80["judged"] == 0 and v80["clean"] == 0, v80
+    assert v80["pending"] == 10 and v80["fault"] == 0, v80
+    assert v80["worst_id"] == "", v80
+    assert set(v80["checks"].values()) == {"pending"}, v80
+    assert set(v80["checks"]) == {"tick", "raw_age", "dpi",
+        "accel", "jitter", "click", "scroll", "aim", "flick",
+        "key"}, v80
+    # v81 one-glance startup readiness: no provider on host,
+    # honest not_collected, no gate invented ok.
+    v81 = pi["v35"]["v81"]
+    assert v81["verdict"] == "not_collected", v81
+    assert v81["collected"] == 0 and v81["gates_total"] == 7, v81
+    assert v81["gates_ok"] == 0 and v81["ready_to_play"] == 0, v81
+    assert v81["raw_ready"] == 0 and v81["blocker_id"] == "", v81
+    assert set(v81["gates"].values()) == {"waiting"}, v81
+    assert set(v81["gates"]) == {"usb", "keyboard", "mouse",
+        "virtual", "physical", "gta", "raw"}, v81
+    # v82 one-button diagnostic: host parts not collected,
+    # icons never claimed swapped (renderer_ready=0).
+    v82 = pi["v35"]["v82"]
+    assert v82["verdict"] == "not_collected", v82
+    assert v82["collected"] == 0 and v82["share_ready"] == 0, v82
+    assert v82["renderer_ready"] == 0, v82
+    assert "not_collected" in v82["share_text_pt"], v82
+    # v83 session stability: no bridge on host, never stable.
+    v83 = pi["v35"]["v83"]
+    assert v83["verdict"] == "not_collected", v83
+    assert v83["collected"] == 0 and v83["streak_s"] == 0, v83
+    assert v83["goal_s"] == 1800 and v83["goal_pct"] == 0, v83
+    assert v83["interruptions"] == 0 and v83["samples"] == 0, v83
+    # v84 recovery time: no bridge on host, nothing timed.
+    v84 = pi["v35"]["v84"]
+    assert v84["verdict"] == "not_collected", v84
+    assert v84["collected"] == 0 and v84["down_now"] == 0, v84
+    assert v84["episodes"] == 0 and v84["recoveries"] == 0, v84
+    assert v84["last_recovery_s"] == -1 and v84["samples"] == 0, v84
+    # v85 time to play: no bridge on host, no startup timed.
+    v85 = pi["v35"]["v85"]
+    assert v85["verdict"] == "not_collected", v85
+    assert v85["collected"] == 0 and v85["ready_raw_now"] == 0, v85
+    assert v85["time_to_ready_s"] == -1, v85
+    assert v85["time_to_playable_s"] == -1, v85
+    assert v85["slowest_blocker_s"] == 0 and v85["samples"] == 0, v85
+    # v86 TV-readable: no bridge on host, honest not_collected,
+    # never on by default; endpoint refuses without provider.
+    v86 = pi["v35"]["v86"]
+    assert v86["verdict"] == "not_collected", v86
+    assert v86["collected"] == 0 and v86["live"] == 0, v86
+    assert v86["saved"] == 0 and v86["restored_on"] == 0, v86
+    assert v86["font_pct"] == 100 and v86["high_contrast"] == 0, v86
+    assert v86["save_pending"] == 0 and v86["toggles"] == 0, v86
+    s, bad = api("/api/tv_readable?action=on")
+    assert not bad["ok"], bad
+    # v87 toggle aim: no bridge on host, honest not_collected,
+    # never on by default, latch never active; endpoint refuses.
+    v87 = pi["v35"]["v87"]
+    assert v87["verdict"] == "not_collected", v87
+    assert v87["collected"] == 0 and v87["live"] == 0, v87
+    assert v87["saved"] == 0 and v87["restored_on"] == 0, v87
+    assert v87["latch_active"] == 0 and v87["physical_down"] == 0, v87
+    assert v87["save_pending"] == 0 and v87["toggles"] == 0, v87
+    assert v87["latch_presses"] == 0 and v87["latch_resets"] == 0, v87
+    s, bad = api("/api/aim_toggle?action=on")
+    assert not bad["ok"], bad
+    # v88 toggle sprint: no bridge on host, honest not_collected,
+    # never on by default, latch never active; endpoint refuses.
+    v88 = pi["v35"]["v88"]
+    assert v88["verdict"] == "not_collected", v88
+    assert v88["collected"] == 0 and v88["live"] == 0, v88
+    assert v88["saved"] == 0 and v88["restored_on"] == 0, v88
+    assert v88["latch_active"] == 0 and v88["physical_down"] == 0, v88
+    assert v88["save_pending"] == 0 and v88["toggles"] == 0, v88
+    assert v88["latch_presses"] == 0 and v88["latch_resets"] == 0, v88
+    s, bad = api("/api/sprint_toggle?action=on")
+    assert not bad["ok"], bad
+    # v89 toggle walk: no bridge on host, honest not_collected,
+    # never on by default, latch never active; endpoint refuses.
+    v89 = pi["v35"]["v89"]
+    assert v89["verdict"] == "not_collected", v89
+    assert v89["collected"] == 0 and v89["live"] == 0, v89
+    assert v89["saved"] == 0 and v89["restored_on"] == 0, v89
+    assert v89["latch_active"] == 0 and v89["physical_down"] == 0, v89
+    assert v89["save_pending"] == 0 and v89["toggles"] == 0, v89
+    assert v89["latch_presses"] == 0 and v89["latch_resets"] == 0, v89
+    assert v89["latch_cancels"] == 0, v89
+    s, bad = api("/api/walk_toggle?action=on")
+    assert not bad["ok"], bad
+    # v90 toggle crouch: no bridge on host, honest not_collected,
+    # never on by default, latch never active; endpoint refuses.
+    v90 = pi["v35"]["v90"]
+    assert v90["verdict"] == "not_collected", v90
+    assert v90["collected"] == 0 and v90["live"] == 0, v90
+    assert v90["saved"] == 0 and v90["restored_on"] == 0, v90
+    assert v90["latch_active"] == 0 and v90["physical_down"] == 0, v90
+    assert v90["save_pending"] == 0 and v90["toggles"] == 0, v90
+    assert v90["latch_presses"] == 0 and v90["latch_resets"] == 0, v90
+    assert v90["latch_cancels"] == 0, v90
+    s, bad = api("/api/crouch_toggle?action=on")
+    assert not bad["ok"], bad
+    # v91 toggle weapon wheel: no bridge on host, honest
+    # not_collected, never on by default; endpoint refuses.
+    v91 = pi["v35"]["v91"]
+    assert v91["verdict"] == "not_collected", v91
+    assert v91["collected"] == 0 and v91["live"] == 0, v91
+    assert v91["saved"] == 0 and v91["restored_on"] == 0, v91
+    assert v91["latch_active"] == 0 and v91["physical_down"] == 0, v91
+    assert v91["save_pending"] == 0 and v91["toggles"] == 0, v91
+    assert v91["latch_presses"] == 0 and v91["latch_resets"] == 0, v91
+    assert v91["latch_cancels"] == 0, v91
+    s, bad = api("/api/weapon_wheel_toggle?action=on")
+    assert not bad["ok"], bad
+    assert pi2["v35"]["v64"]["baseline_present"] == 0, pi2["v35"]["v64"]
+    s, bad = api("/api/combo_ack?action=bogus&code=0000-0000")
+    assert not bad["ok"], bad
+    assert pi["v25"]["stack"] == {"kstuff": "not_collected",
+                                  "elfldr": "not_collected"}, pi["v25"]
+    assert pi["v31"]["profile_key_complete"] == 0, pi["v31"]
+    # v38 extended combo/hold coverage: 52 more prompts, ambiguity audit
+    v38 = pi["v35"]["v38"]
+    assert v38["total"] == 52 and v38["planned"] == 35, v38
+    assert v38["hold"] == 15 and v38["combo"] == 6 and v38["hold_combo"] == 1, v38
+    assert v38["ambiguous_refused"] == 17 and v38["renderer_ready"] == 0, v38
+    assert v38["coverage_total"] == 82 and v38["coverage_planned"] == 61, v38
+    assert v38["labels_fit"] == v38["labels_total"] == 52, v38
+    p38 = {x["id"]: x for x in v38["prompts"]}
+    assert len(p38) == 52
+    assert p38["l3r3_focus"]["gesture"] == "combo"
+    # left preset still active: extended keycaps follow the binding
+    assert p38["l3r3_focus"]["key"] == "BACKSLASH"
+    assert p38["l3r3_focus"]["plan_allowed"] == 1
+    assert p38["l3r3_focus"]["draw_allowed"] == 0
+    assert p38["hold_l1r1_inventory"]["gesture"] == "hold_combo"
+    assert p38["hold_dpad_right_partner"]["hold_ms"] == 350
+    assert p38["hold_dpad_right_partner"]["ambiguity"] == "gesture"
+    assert p38["square_melee"]["plan_allowed"] == 0
+    assert p38["square_melee"]["reason"] == "ambiguous_button"
+    # v39 reverse audit: every inventory action classified exactly once
+    v39 = pi["v35"]["v39"]
+    assert v39["total_actions"] == 161 and v39["classified"] == 146, v39
+    assert v39["planned"] == 64 and v39["ambiguous"] == 26, v39
+    assert v39["ambiguous_button"] == 16 and v39["ambiguous_exf"] == 10, v39
+    assert v39["no_prompt"] == 56 and v39["missing"] == 15, v39
+    assert v39["supplement_total"] == 10 and v39["renderer_ready"] == 0, v39
+    assert v39["coverage_total"] == 92, v39
+    assert v39["coverage_planned"] == v38["coverage_planned"] + v39["supplement_planned"], v39
+    assert len(v39["actions"]) == 161 and len(v39["prompts"]) == 10
+    from collections import Counter
+    # v40: actions list is the v40 audit (161/161, gaps closed)
+    v40 = v39["v40"]
+    assert v40["total_actions"] == 161 and v40["classified"] == 161, v40
+    assert v40["planned"] == 68 and v40["ambiguous"] == 37, v40
+    assert v40["no_prompt"] == 56 and v40["missing"] == 0, v40
+    assert v40["gaps_closed"] == 15 and v40["supplement_total"] == 15, v40
+    assert v40["coverage_total"] == 107 and v40["renderer_ready"] == 0, v40
+    assert len(v40["prompts"]) == 15
+    p40 = {x["id"]: x for x in v40["prompts"]}
+    assert p40["circle_dodge"]["plan_allowed"] == 1
+    assert p40["dpad_up_phone_nav"]["plan_allowed"] == 0
+    assert p40["dpad_up_phone_nav"]["reason"] == "ambiguous_button"
+    assert p40["l3_pedal_hard_bike"]["plan_allowed"] == 0
+    cls = Counter(x["class"] for x in v39["actions"])
+    assert cls == {"prompt_planejado": 68, "prompt_ambiguo": 37,
+                   "sem_prompt_por_desenho": 56}, cls
+    p39 = {x["id"]: x for x in v39["prompts"]}
+    assert p39["dpad_up_map_nav"]["plan_allowed"] == 0
+    assert p39["dpad_up_map_nav"]["reason"] == "ambiguous_button"
+    assert p39["r1_fire_vehicle"]["draw_allowed"] == 0
+    assert p38["l3_horn_vehicle"]["keycap_label"] == "O"
+    assert p38["hold_dpad_right_partner"]["keycap_label"] == "H"
+    assert api("/api/prompt_icons_toggle?on=0")[1]["ok"]
+    assert api("/api/reset?profile=gta6")[1]["ok"]
+    s, pi = api("/api/prompt_icons_state")
+    prompts = {x["id"]: x for x in pi["v35"]["prompts"]}
+    assert prompts["triangle_interact"]["key"] == "E"
+    assert prompts["triangle_interact"]["source"] == "factory"
+    assert pi["pc_key"] == "F"
     # issue #1: Create (Share) can be bound in every profile
     for pid in ("generic", "gta6", "re2r"):
         acts = {a["id"]: a for a in api("/api/state?edit=" + pid)[1]["config"]["edit"]["actions"]}
@@ -408,7 +1004,7 @@ try:
     assert "f12_toggle=0" in ini and "ds_auto_off=0" in ini and "lan_input=0" in ini
     assert "prompt_icons_enabled=0" in ini and "prompt_icons_experimental=1" in ini and "prompt_icons_backup_confirmed=1" in ini  # v25 toggle persisted, kill switch OFF
     assert "lang=auto" in ini and "idle_exit_min=0" in ini and "ads_pct=220" in ini and "pointer_sens=50" in ini and "game_hooks=1" in ini and "wheel_car=720" in ini
-    assert "PPSA04289=requiem" in ini and "[profile.re2r]" not in ini and "[profile.requiem]" in ini and "[profile.elden_ring]" not in ini and "key.heal=Q,H" in ini and "inject_hz=120" in ini
+    assert "PPSA04289=requiem" in ini and "[profile.re2r]" in ini and "backup_key." in ini  # v34 rollback snapshot persists and "[profile.requiem]" in ini and "[profile.elden_ring]" not in ini and "key.heal=Q,H" in ini and "inject_hz=120" in ini
 
     # custom profiles: export a built-in, change it, import it back; import a new one; delete
     s, h, raw = get("/api/export?id=gta5")

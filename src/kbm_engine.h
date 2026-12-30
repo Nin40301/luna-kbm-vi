@@ -67,10 +67,13 @@
 #define KBM_OUT_HOLD_DPAD_RIGHT (1ull << 56) /* send only after ~350 ms held (partner/detonate) */
 #define KBM_OUT_HOLD_DPAD_UP    (1ull << 57) /* send only after ~350 ms held (vehicle talk) */
 #define KBM_OUT_HOLD_CHAR_SWITCH (1ull << 58) /* v32 Alt: tap=Circle dodge, hold>=350ms D-pad right+R1 character switch */
+#define KBM_OUT_HOLD_DPAD_DOWN_TAP (1ull << 59) /* v40 Z: tap=D-pad down objective, hold>=350ms D-pad down quick navigation */
+#define KBM_OUT_TAP_SCAN_HOLD_SUBOPTIONS (1ull << 60) /* v40 Y: tap=D-pad up+R1 Waink scan, hold>=350ms D-pad down sub-options */
+#define KBM_OUT_TAP_THROW_HOLD_INSPECT (1ull << 61) /* v40 Mouse3: tap=R3 throw path, hold>=350ms L2+R3 inspect */
 #define KBM_OUT_MACRO_MASK  (KBM_OUT_WEAPON_PREV | KBM_OUT_WEAPON_NEXT | \
                              KBM_OUT_SLOT_1 | KBM_OUT_SLOT_2 | KBM_OUT_SLOT_3 | KBM_OUT_SLOT_4 | \
                              KBM_OUT_SLOT_5 | KBM_OUT_SLOT_6 | KBM_OUT_SLOT_7 | KBM_OUT_SLOT_8 | \
-                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1 | KBM_OUT_HOLD_DPAD_RIGHT | KBM_OUT_HOLD_DPAD_UP | KBM_OUT_HOLD_CHAR_SWITCH)
+                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1 | KBM_OUT_HOLD_DPAD_RIGHT | KBM_OUT_HOLD_DPAD_UP | KBM_OUT_HOLD_CHAR_SWITCH | KBM_OUT_HOLD_DPAD_DOWN_TAP | KBM_OUT_TAP_SCAN_HOLD_SUBOPTIONS | KBM_OUT_TAP_THROW_HOLD_INSPECT)
 
 /* Key layers: a profile may bind a key differently on foot and in a vehicle. */
 #define KBM_LAYER_FOOT    0
@@ -138,6 +141,11 @@ typedef struct {
     int mouse_noise_milli;
     int pedal_accel_ms;  /* v22 GTA: W -> R2 ramp 75->255 in this many ms; 0 = instant */
     int pedal_brake_ms;  /* v22 GTA: S -> L2 ramp 90->255 in this many ms; 0 = instant */
+    int aim_toggle;      /* v87: 1 = RMB press toggles foot aim (L2 latch); 0 = hold, v86 identity */
+    int sprint_toggle;   /* v88: 1 = Shift press toggles foot running (L3/RUN_PULSE latch); 0 = hold, v87 identity */
+    int walk_toggle;     /* v89: 1 = W press toggles foot forward (LS_UP latch); 0 = hold, v88 identity */
+    int crouch_toggle;   /* v90: 1 = Ctrl press toggles foot crouch (Circle latch); 0 = hold, v89 identity */
+    int weapon_wheel_toggle; /* v91: 1 = Tab press toggles weapon wheel (L1 latch); 0 = hold, v90 identity */
 } KbmMapping;
 
 typedef struct {
@@ -145,6 +153,7 @@ typedef struct {
     uint8_t down[256];       /* raw state of every input code */
     uint8_t suppress[256];   /* ignore until released (used after capture) */
     int keyboard_owner, mouse_owner;
+    int consumer_owner;  /* v42: worker owning MEDIA_* codes 0xE8..0xEF */
     struct { uint64_t t; int32_t dx_milli, dy_milli; } ring[KBM_MOUSE_RING];
     unsigned ring_n, ring_head;
     uint64_t wheel_up_until, wheel_down_until;
@@ -195,12 +204,40 @@ typedef struct {
     uint64_t trig_l2_start_ns, trig_r2_start_ns; /* 0 = pedal not held (ramp layers) */
     uint32_t macro_tap_button, pending_tap_button; /* v32 tap-vs-hold: button pulsed on a short tap */
     uint32_t tap_button; uint64_t tap_until_ns; /* v32 tap pulse in flight */
+    int aim_latched;     /* v87 toggle-aim latch (foot only, RMB maps to L2) */
+    uint64_t aim_latch_presses, aim_latch_resets; /* v87 diagnostics */
+    int sprint_latched;  /* v88 toggle-sprint logical run state (foot only) */
+    uint64_t sprint_latch_presses, sprint_latch_resets; /* v88 diagnostics */
+    uint8_t sprint_press_code; /* v88: Shift code whose press flipped the latch
+                                * and is still held (chord revert); 0 = none */
+    int sprint_move_active;    /* v88: movement was active last frame (re-pulse) */
+    int walk_latched;    /* v89 toggle-walk logical forward state (foot only) */
+    uint64_t walk_latch_presses, walk_latch_resets, walk_latch_cancels; /* v89 diagnostics */
+    int crouch_latched;  /* v90 toggle-crouch logical crouch state (foot only) */
+    uint64_t crouch_latch_presses, crouch_latch_resets, crouch_latch_cancels; /* v90 diagnostics; cancels = chord reverts */
+    uint8_t crouch_press_code; /* v90: Ctrl code whose press flipped the latch
+                                * and is still held (chord revert); 0 = none */
+    int wheel_latched;   /* v91 toggle weapon wheel logical L1 state */
+    uint64_t wheel_latch_presses, wheel_latch_resets, wheel_latch_cancels; /* v91 diagnostics; cancels = chord reverts */
+    int wheel_press_held; /* v91: Tab press that flipped the latch is still
+                           * held (modifier chord revert); 0 = none */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);
 void kbm_mapping_defaults(KbmMapping *m);  /* params only; out[] cleared */
 /* Return 1 on accepted report, 0 rejected/other owner. */
 int  kbm_keyboard(KbmEngine *e, int owner, const uint8_t *report, size_t n);
+/* v41 NKRO: full decoded key set (count may exceed the 6 boot slots).
+ * rollover=1 keeps the previous state, exactly like ErrorRollOver. */
+int  kbm_keyboard_keys(KbmEngine *e, int owner, uint8_t modifiers,
+                       const uint8_t *keys, int count, int rollover);
+/* v42 consumer/media key set (virtual codes 0xE8..0xEF only; other
+ * codes are ignored). Merges with the keyboard state instead of
+ * replacing it: held WASD survives a media report and vice versa.
+ * One consumer owner at a time; another device takes over only
+ * when it presses a media key while none is held. */
+int  kbm_consumer_keys(KbmEngine *e, int owner,
+                       const uint8_t *keys, int count);
 int  kbm_mouse(KbmEngine *e, int owner, const uint8_t *report, size_t n, uint64_t t_ns);
 /* v21 int32 mouse path: no int8 truncation/carry before engine or raw aim. */
 int  kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns);
@@ -237,5 +274,43 @@ void kbm_calib_start(KbmEngine *e, uint64_t t_ns);
 #define KBM_CALIB_REACTION  4             /* ~240 ms reaction time, subtracted */   /* clamps to foot if the mapping has no layers */
 void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *out);
 int  kbm_is_down(const KbmEngine *e, uint8_t code);
+/* v87 effective aim: the latch when toggle aim is on and eligible
+ * (foot, RMB maps to L2), else the physical RMB. ADS sensitivity,
+ * scroll zoom and the raw-aim ADS flag follow this, never a
+ * released button while aim is latched. */
+int  kbm_aim_is_down(const KbmEngine *e);
+/* v87 safety clear of the aim latch. suppress_physical=1 also
+ * ignores a currently held RMB until it is released (preference
+ * change mid-hold must not reinterpret the hold). */
+void kbm_aim_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v88 effective running: the latch when toggle sprint is on and
+ * eligible (foot, Shift maps to plain L3 or L3+RUN_PULSE), else
+ * the physical Shift. */
+int  kbm_sprint_is_down(const KbmEngine *e);
+/* v88 safety clear of the sprint latch. suppress_physical=1 also
+ * ignores a currently held Shift until it is released (preference
+ * change mid-hold must not reinterpret the hold). */
+void kbm_sprint_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v89 effective forward: the latch when toggle walk is on and
+ * eligible (foot, W maps to plain LS_UP), else physical W. */
+int  kbm_walk_is_down(const KbmEngine *e);
+/* v89 safety clear of the walk latch. suppress_physical=1 also
+ * ignores a currently held W until it is released (preference
+ * change mid-hold must not reinterpret the hold). */
+void kbm_walk_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v90 effective crouch: the latch when toggle crouch is on and
+ * eligible (foot, Ctrl maps to plain Circle), else physical Ctrl. */
+int  kbm_crouch_is_down(const KbmEngine *e);
+/* v90 safety clear of the crouch latch. suppress_physical=1 also
+ * ignores a currently held Ctrl until it is released (preference
+ * change mid-hold must not reinterpret the hold). */
+void kbm_crouch_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v91 effective weapon wheel: the latch when toggle wheel is on
+ * and eligible (Tab maps to plain L1), else physical Tab. */
+int  kbm_weapon_wheel_is_down(const KbmEngine *e);
+/* v91 safety clear of the wheel latch. suppress_physical=1 also
+ * ignores a currently held Tab until it is released (preference
+ * change mid-hold must not reinterpret the hold). */
+void kbm_weapon_wheel_toggle_reset(KbmEngine *e, int suppress_physical);
 void kbm_capture_arm(KbmEngine *e);
 void kbm_capture_cancel(KbmEngine *e);

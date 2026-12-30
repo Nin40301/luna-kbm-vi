@@ -26,7 +26,7 @@ static int changes = 0;
 static void lk(void *u) { (void)u; pthread_mutex_lock(&mu); }
 static void ul(void *u) { (void)u; pthread_mutex_unlock(&mu); }
 static void save(void) {
-    static char buf[65536];
+    static char buf[131072];
     int n = kbm_config_write(&cfg, buf, sizeof(buf));
     if (cfg_path && n > 0) { FILE *f = fopen(cfg_path, "w"); if (f) { fwrite(buf, 1, (size_t)n, f); fclose(f); } }
 }
@@ -112,9 +112,92 @@ static void fake_sync_locked(void) {
     fake_test.hid.clip_127_hits = 0;
     fake_test.hid.polling_hz = 1000;
     fake_test.hid.gap_us_p50 = 1000; fake_test.hid.gap_us_p95 = 1100;
+    fake_test.hid.gap_us_p99 = 1500;
     fake_test.hid.gap_us_max = 2000; fake_test.hid.max_batch = 2;
     fake_test.hid.reports = 12345;
     fake_test.hid.fallback_reason[0] = 0;
+    fake_test.hid.resync_attempts = 3;
+    fake_test.hid.resync_ok = 2;
+    fake_test.hid.resync_fail = 1;
+    snprintf(fake_test.hid.resync_last_reason,
+             sizeof(fake_test.hid.resync_last_reason), "kb_released");
+    fake_test.hid.resync_kb_age_ms = 2500;
+    fake_test.hid.resync_mouse_age_ms = 300;
+    fake_test.hid.v46.escalations = 2;
+    snprintf(fake_test.hid.v46.last_reason,
+             sizeof(fake_test.hid.v46.last_reason), "stall_ep81");
+    fake_test.hid.v46.consec_stall = 5;
+    fake_test.hid.v46.consec_other = 1;
+    fake_test.hid.v46.consec_start = 0;
+    fake_test.hid.v46.cache_paths = 42;
+    fake_test.hid.v46.cache_skipped = 1234;
+    fake_test.hid.v46.cache_reprobes = 7;
+    fake_test.hid.v46.debounce_hits = 3;
+    fake_test.hid.v47.measured_hz = 1000;
+    fake_test.hid.v47.window_hz = 980;
+    fake_test.hid.v47.gap_hz = 1000;
+    fake_test.hid.v47.class_hz = 1000;
+    fake_test.hid.v47.peak_class_hz = 1000;
+    fake_test.hid.v47.nominal_hz = 0;
+    snprintf(fake_test.hid.v47.verdict,
+             sizeof(fake_test.hid.v47.verdict), "measured_ok");
+    fake_test.hid.v47.poll_timeout_ms = 1;
+    fake_test.hid.v47.hs_proven = 0;
+    fake_test.hid.v47.sleep_mode = 0;
+    fake_test.hid.v47.max_batch = 2;
+    fake_test.hid.v47.poll_late = 0;
+    fake_test.hid.v47.reports_window = 245;
+    fake_test.hid.v47.gap_p50_us = 1000;
+    fake_test.hid.v47.gap_p95_us = 1100;
+    fake_test.hid.v47.gap_p99_us = 1500;
+    fake_test.hid.v47.gap_max_us = 2000;
+    fake_test.hid.v47.evidence_age_ms = 120;
+    fake_test.hid.v47.drain_transitions = 3;
+    fake_test.hid.v47.backlog_drains = 0;
+    snprintf(fake_test.hid.v48.verdict,
+             sizeof(fake_test.hid.v48.verdict), "scan_cost_ok");
+    fake_test.hid.v48.passes = 12;
+    fake_test.hid.v48.slices = 8;
+    fake_test.hid.v48.slice = 3;
+    fake_test.hid.v48.primary_paths = 90;
+    fake_test.hid.v48.extended_paths = 158;
+    fake_test.hid.v48.extended_per_pass = 20;
+    fake_test.hid.v48.last_paths = 110;
+    fake_test.hid.v48.last_probes = 25;
+    fake_test.hid.v48.last_skips = 85;
+    fake_test.hid.v48.last_finds = 2;
+    fake_test.hid.v48.last_extended_finds = 1;
+    fake_test.hid.v48.last_duration_ms = 42;
+    fake_test.hid.v48.max_duration_ms = 97;
+    fake_test.hid.v48.total_probes = 300;
+    fake_test.hid.v48.total_skips = 1020;
+    fake_test.hid.v48.total_finds = 4;
+    fake_test.hid.v48.total_extended_finds = 1;
+    fake_test.hid.v48.backoffs = 0;
+    fake_test.hid.v48.speedups = 1;
+    snprintf(fake_test.hid.v49.reason,
+             sizeof(fake_test.hid.v49.reason), "absolute_active");
+    fake_test.hid.v49.reports = 900;
+    fake_test.hid.v49.emitted = 880;
+    fake_test.hid.v49.rebases = 20;
+    fake_test.hid.v49.jumps = 3;
+    fake_test.hid.v49.stale = 2;
+    fake_test.hid.v49.tip_releases = 15;
+    fake_test.hid.v49.clamped = 1;
+    fake_test.hid.v49.relative_seen = 0;
+    fake_test.hid.v49.last_dx = 64;
+    fake_test.hid.v49.last_dy = -32;
+    fake_test.hid.v49.range_x = 32767;
+    fake_test.hid.v49.range_y = 32767;
+    fake_test.hid.v49.active = 1;
+    snprintf(fake_test.hid.v50.verdict, sizeof(fake_test.hid.v50.verdict),
+             "large_accepted_v50");
+    fake_test.hid.v50.parsed = 3; fake_test.hid.v50.large_ok = 1;
+    fake_test.hid.v50.max_desc_len = 5000; fake_test.hid.v50.max_fields = 520;
+    fake_test.hid.v50.max_report = 65; fake_test.hid.v50.last_desc_len = 5000;
+    fake_test.hid.v50.last_fields = 520; fake_test.hid.v50.last_report = 65;
+    fake_test.hid.v50.cap_desc = 8192; fake_test.hid.v50.cap_fields = 768;
+    fake_test.hid.v50.cap_report = 128; fake_test.hid.v50.large_active = 1;
     fake_test.cave.frame_hits = 424242;
     fake_test.cave.frame_hits_rate_hz_x10 = 600;
     fake_test.cave.camtime_ms = 987654;
@@ -165,6 +248,55 @@ static int fake_exf_json(void *u, int full, char *b, size_t n) {
 }
 static void fake_exf_summary(void *u, KbmV28Summary *out) {
     (void)u; gta6_exf_summary(out);
+}
+static void fake_v46_summary(void *u, KbmV46Diag *out) {
+    (void)u;
+    memset(out, 0, sizeof(*out));
+    out->escalations = 2;
+    snprintf(out->last_reason, sizeof(out->last_reason), "stall_ep81");
+    out->consec_stall = 5; out->consec_other = 1; out->consec_start = 0;
+    out->cache_paths = 42; out->cache_skipped = 1234;
+    out->cache_reprobes = 7; out->debounce_hits = 3;
+}
+static void fake_v47_summary(void *u, KbmV47Diag *out) {
+    (void)u;
+    memset(out, 0, sizeof(*out));
+    out->measured_hz = 1000; out->window_hz = 980; out->gap_hz = 1000;
+    out->class_hz = 1000; out->peak_class_hz = 1000; out->nominal_hz = 0;
+    snprintf(out->verdict, sizeof(out->verdict), "measured_ok");
+    out->poll_timeout_ms = 1; out->hs_proven = 0; out->sleep_mode = 0;
+    out->max_batch = 2; out->poll_late = 0; out->reports_window = 245;
+    out->gap_p50_us = 1000; out->gap_p95_us = 1100;
+    out->gap_p99_us = 1500; out->gap_max_us = 2000;
+    out->evidence_age_ms = 120; out->drain_transitions = 3;
+    out->backlog_drains = 0;
+}
+static void fake_v48_summary(void *u, KbmV48Diag *out) {
+    (void)u;
+    memset(out, 0, sizeof(*out));
+    snprintf(out->verdict, sizeof(out->verdict), "scan_cost_ok");
+    out->passes = 12; out->slices = 8; out->slice = 3;
+    out->primary_paths = 90; out->extended_paths = 158;
+    out->extended_per_pass = 20;
+    out->last_paths = 110; out->last_probes = 25; out->last_skips = 85;
+    out->last_finds = 2; out->last_extended_finds = 1;
+    out->last_duration_ms = 42; out->max_duration_ms = 97;
+    out->total_probes = 300; out->total_skips = 1020;
+    out->total_finds = 4; out->total_extended_finds = 1;
+    out->backoffs = 0; out->speedups = 1;
+}
+static void fake_v49_summary(void *u, KbmV49Diag *out) {
+    (void)u;
+    memset(out, 0, sizeof(*out));
+    snprintf(out->reason, sizeof(out->reason), "absolute_active");
+    out->reports = 900; out->emitted = 880; out->rebases = 20;
+    out->jumps = 3; out->stale = 2; out->tip_releases = 15;
+    out->clamped = 1; out->relative_seen = 0;
+    out->last_dx = 64; out->last_dy = -32;
+    out->range_x = 32767; out->range_y = 32767; out->active = 1;
+}
+static void fake_v50_summary(void *u, KbmV50Diag *out) {
+    (void)u; *out = fake_test.hid.v50;
 }
 static int fake_test_command(void *u, const char *action, const KbmQuery *q, char *msg, size_t n) {
     (void)u; pthread_mutex_lock(&mu);
@@ -268,7 +400,7 @@ int main(int argc, char **argv) {
         kbm_test_mouse_report(&fake_test, lmb, sizeof(lmb), base + 12);
         kbm_test_mouse_report(&fake_test, rmb, sizeof(rmb), base + 13);
     }
-    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token", fake_exf_command, fake_exf_json, fake_exf_summary };
+    KbmApi api = { &cfg, &rt, NULL, lk, ul, changed, cap_start, cap_cancel, do_stop, fake_autostart, fake_pointer, fake_layer, pdir, fake_retake, fake_diag, fake_stick, fake_pause, fake_activate, fake_gearscan, "gearscan_host.bin", fake_mouse_calibrate, fake_test_state, fake_test_command, getenv("KBM_TEST_TOKEN") ? getenv("KBM_TEST_TOKEN") : "host-test-token", fake_exf_command, fake_exf_json, fake_exf_summary, fake_v46_summary, fake_v47_summary, fake_v48_summary, fake_v49_summary, fake_v50_summary, NULL /* v53: no collector on host */, NULL /* v54: no AOB collector on host */, NULL /* v55: no context collector on host */, NULL /* v56: no cave/state collector on host */, NULL /* v57: no installer journal on host */, NULL /* v58: no rehearsal on host */, NULL /* v60: no profile-key probe on host */, NULL /* v64: no baseline store on host */, NULL /* v64 save */, NULL /* v65: no quarantine on host */, NULL /* v66: no injector on host */, NULL /* v67: no raw flush on host */, NULL /* v68: no injector on host */, NULL /* v69: no mouse session on host */, NULL /* v69 command */, NULL /* v70: no mouse session on host */, NULL /* v70 command */, NULL /* v71: no injector on host */, NULL /* v71 command */, NULL /* v72: no injector on host */, NULL /* v73: no injector on host */, NULL /* v74: no mouse session on host */, NULL /* v74 command */, NULL /* v75: no mouse session on host */, NULL /* v75 command */, NULL /* v76: no mouse session on host */, NULL /* v76 command */, NULL /* v77: no mouse session on host */, NULL /* v77 command */, NULL /* v78: no mouse session on host */, NULL /* v78 command */, NULL /* v79: no keyboard session on host */, NULL /* v79 command */, NULL /* v81: no bridge gates on host */, NULL /* v86: no bridge on host */, NULL /* v86 command */, NULL /* v87: no bridge on host */, NULL /* v87 command */, NULL /* v88: no bridge on host */, NULL /* v88 command */, NULL /* v89: no bridge on host */, NULL /* v89 command */, NULL /* v90: no bridge on host */, NULL /* v90 command */, NULL /* v91: no bridge on host */, NULL /* v91 command */ };
     if (kbm_http_start(port, &api) != 0) { perror("kbm_http_start"); return 1; }
     {
         KbmNetInCb cb = { NULL, net_on, net_rep, net_conn };

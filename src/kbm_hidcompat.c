@@ -300,6 +300,10 @@ int kbm_hid_parse_report_descriptor(const uint8_t *raw, size_t len,
     uint8_t offset_used[256];
     memset(offsets, 0, sizeof(offsets));
     memset(offset_used, 0, sizeof(offset_used));
+    /* v43: output offsets tracked separately (LED report); output
+     * report IDs live in their own space and never touch input. */
+    uint32_t out_offsets[256];
+    memset(out_offsets, 0, sizeof(out_offsets));
     int id_mode = -1;          /* -1 unknown, 0 no IDs, 1 report IDs */
     int collection_depth = 0;
 
@@ -459,8 +463,66 @@ int kbm_hid_parse_report_descriptor(const uint8_t *raw, size_t len,
                 }
                 advance_offset:
                 *off += total_bits;
-            } else if (tag == 9 || tag == 11) {
-                /* Output / Feature: no input offset effect. */
+            } else if (tag == 9) {                     /* Output */
+                /* v43: record LED fields (page 0x08, usages 1..5) of
+                 * the first LED output report; everything else only
+                 * advances that report's offset. A descriptor with
+                 * zero size/count here is tolerated (some vendor
+                 * outputs are malformed) instead of rejecting the
+                 * whole keyboard map over an LED. */
+                if (g.report_size && g.report_count) {
+                    uint32_t *ooff = &out_offsets[g.report_id];
+                    int is_const = (value & 0x01) != 0;
+                    int variable = (value & 0x02) != 0;
+                    if (!is_const && variable) {
+                        for (int e = 0; e < g.report_count; e++) {
+                            uint16_t page = g.usage_page;
+                            uint16_t usage = 0;
+                            if (e < usage_count) {
+                                usage = usages[e].usage;
+                                if (usages[e].page) page = usages[e].page;
+                            } else if (has_min && has_max) {
+                                uint32_t u = (uint32_t)usage_min.usage +
+                                             (uint32_t)e;
+                                if (u > usage_max.usage) continue;
+                                usage = (uint16_t)u;
+                                if (usage_min.page) page = usage_min.page;
+                            } else if (usage_count > 0) {
+                                usage = usages[usage_count - 1].usage;
+                                if (usages[usage_count - 1].page)
+                                    page = usages[usage_count - 1].page;
+                            }
+                            if (page != 0x08 || usage < 1 || usage > 5)
+                                continue;
+                            if (!out->has_leds) {
+                                out->has_leds = 1;
+                                out->led_report_id = g.report_id;
+                            }
+                            if (g.report_id != out->led_report_id)
+                                continue; /* first LED report wins */
+                            if (out->led_count >= KBM_HID_MAX_LED_FIELDS)
+                                continue;
+                            KbmHidLedField *lf =
+                                &out->leds[out->led_count++];
+                            lf->report_id = g.report_id;
+                            lf->usage = usage;
+                            lf->bit_offset = (uint16_t)(*ooff +
+                                                e * g.report_size);
+                            lf->bit_size = (uint8_t)g.report_size;
+                        }
+                    }
+                    *ooff += (uint32_t)g.report_size * g.report_count;
+                    if (out->has_leds &&
+                        g.report_id == out->led_report_id) {
+                        uint32_t bytes = (*ooff + 7) / 8;
+                        if (bytes > KBM_HID_MAX_REPORT_BYTES)
+                            bytes = KBM_HID_MAX_REPORT_BYTES;
+                        if (bytes > out->led_output_bytes)
+                            out->led_output_bytes = (uint16_t)bytes;
+                    }
+                }
+            } else if (tag == 11) {
+                /* Feature: no input/output offset effect here. */
             } else if (tag == 10) {                    /* Collection */
                 if (++collection_depth > MAX_COLLECTION_DEPTH)
                     return KBM_HID_ERR_TOO_MANY;
@@ -503,6 +565,11 @@ int kbm_hid_parse_report_descriptor(const uint8_t *raw, size_t len,
         if (fld->usage_page == 0x01 &&
             (fld->usage == 0x30 || fld->usage == 0x31))
             out->has_mouse = 1;
+        /* v42: consumer/media fields; AC Pan alone is the mouse
+         * horizontal wheel, not a media interface. Array fields
+         * carry usages as values, so any 0x0C array counts. */
+        if (fld->usage_page == 0x0C && fld->usage != 0x0238)
+            out->has_consumer = 1;
     }
     return KBM_HID_OK;
 }
@@ -536,14 +603,14 @@ static int field_in_report(const KbmHidReportMap *map, const KbmHidField *f,
 }
 
 
-int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
-                            size_t len, uint8_t out[8]) {
+int kbm_hid_decode_keyboard_full(const KbmHidReportMap *map,
+                                 const uint8_t *report, size_t len,
+                                 KbmHidKeyboardState *out) {
     if (!map || !report || !out || len == 0) return KBM_HID_ERR_ARG;
-    memset(out, 0, 8);
+    memset(out, 0, sizeof(*out));
     uint8_t modifiers = 0;
-    uint8_t keys[6];
-    int key_count = 0, rollover = 0, found = 0, decoded_any = 0;
-    memset(keys, 0, sizeof(keys));
+    uint8_t *keys = out->keys;
+    int key_count = 0, total = 0, rollover = 0, found = 0, decoded_any = 0;
 
     for (int i = 0; i < map->field_count; i++) {
         const KbmHidField *f = &map->fields[i];
@@ -570,7 +637,7 @@ int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
                 int dup = 0;
                 for (int k = 0; k < key_count; k++)
                     if (keys[k] == v) dup = 1;
-                if (!dup && key_count < 6) keys[key_count++] = (uint8_t)v;
+                if (!dup) { total++; if (key_count < KBM_HID_MAX_KEYS) keys[key_count++] = (uint8_t)v; }
             }
         } else {                                       /* variable */
             uint32_t v;
@@ -589,8 +656,7 @@ int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
                     int dup = 0;
                     for (int k = 0; k < key_count; k++)
                         if (keys[k] == f->usage) dup = 1;
-                    if (!dup && key_count < 6)
-                        keys[key_count++] = (uint8_t)f->usage;
+                    if (!dup) { total++; if (key_count < KBM_HID_MAX_KEYS) keys[key_count++] = (uint8_t)f->usage; }
                 }
             } else if (v >= 0xE0 && v <= 0xE7) {
                 modifiers |= (uint8_t)(1u << (v - 0xE0));
@@ -598,16 +664,32 @@ int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
                 int dup = 0;
                 for (int k = 0; k < key_count; k++)
                     if (keys[k] == v) dup = 1;
-                if (!dup && key_count < 6) keys[key_count++] = (uint8_t)v;
+                if (!dup) { total++; if (key_count < KBM_HID_MAX_KEYS) keys[key_count++] = (uint8_t)v; }
             }
         }
     }
     if (!found || !decoded_any) return 0;
-    out[0] = modifiers;
-    if (rollover) {
+    out->modifiers = modifiers;
+    out->count = key_count;
+    out->total = total;
+    out->rollover = rollover;
+    out->truncated = total > KBM_HID_MAX_KEYS;
+    return 1;
+}
+
+int kbm_hid_decode_keyboard(const KbmHidReportMap *map, const uint8_t *report,
+                            size_t len, uint8_t out[8]) {
+    if (!out) return KBM_HID_ERR_ARG;
+    memset(out, 0, 8);
+    KbmHidKeyboardState st;
+    int r = kbm_hid_decode_keyboard_full(map, report, len, &st);
+    if (r != 1) return r;
+    out[0] = st.modifiers;
+    if (st.rollover) {
         for (int k = 0; k < 6; k++) out[2 + k] = 0x01;
     } else {
-        for (int k = 0; k < key_count; k++) out[2 + k] = keys[k];
+        int n = st.count < 6 ? st.count : 6;
+        for (int k = 0; k < n; k++) out[2 + k] = st.keys[k];
     }
     return 1;
 }
@@ -770,6 +852,18 @@ int kbm_hid_decode_both_i32(const KbmHidReportMap *map, const uint8_t *report,
                             int32_t *dx, int32_t *dy, int32_t *wheel,
                             int32_t *hwheel) {
     int kr = kbm_hid_decode_keyboard(map, report, len, kb_out);
+    int mr = kbm_hid_decode_mouse_i32(map, report, len, buttons, dx, dy, wheel, hwheel);
+    int mask = (kr == 1 ? 1 : 0) | (mr == 1 ? 2 : 0);
+    if (mask) return mask;
+    return kr < 0 ? kr : mr;
+}
+
+int kbm_hid_decode_both_full_i32(const KbmHidReportMap *map,
+                                 const uint8_t *report, size_t len,
+                                 KbmHidKeyboardState *kb, uint8_t *buttons,
+                                 int32_t *dx, int32_t *dy, int32_t *wheel,
+                                 int32_t *hwheel) {
+    int kr = kbm_hid_decode_keyboard_full(map, report, len, kb);
     int mr = kbm_hid_decode_mouse_i32(map, report, len, buttons, dx, dy, wheel, hwheel);
     int mask = (kr == 1 ? 1 : 0) | (mr == 1 ? 2 : 0);
     if (mask) return mask;

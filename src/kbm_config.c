@@ -139,6 +139,15 @@ void kbm_config_defaults(KbmConfig *c) {
     c->prompt_icons_enabled = 0; /* v25 SAFE default: OFF until Miguel turns it ON */
     c->prompt_icons_experimental = 0;
     c->prompt_icons_backup_confirmed = 0;
+    c->keyboard_layout = KBM_LAYOUT_US; /* v37: US legend until user picks theirs */
+    c->layout_mnemonics = 0; /* v45: positional = v44 behaviour until opt-in */
+    c->anti_judder = 0;
+    c->tv_readable = 0; /* v86: v85 look until Miguel turns TV-readable on; then remembered */ /* v73: raw 1:1 until Miguel turns anti-judder on; then remembered */
+    c->aim_toggle = 0; /* v87: hold-to-aim until Miguel turns toggle aim on; then remembered */
+    c->sprint_toggle = 0; /* v88: hold-Shift-to-run until Miguel turns toggle sprint on; then remembered */
+    c->walk_toggle = 0; /* v89: hold-W-to-walk until Miguel turns toggle walk on; then remembered */
+    c->crouch_toggle = 0; /* v90: hold-Ctrl-to-crouch until Miguel turns toggle crouch on; then remembered */
+    c->weapon_wheel_toggle = 0; /* v91: hold-Tab-to-open-wheel until Miguel turns toggle wheel on; then remembered */
     c->notify_mode = 1;   /* v16: always say on-foot/vehicle unless user turned it off after v16 */
     c->menu_hotkey = KBM_MENU_HOTKEY_ALL;
     copy_str(c->default_profile, sizeof(c->default_profile), "generic");
@@ -257,6 +266,31 @@ int kbm_menu_hotkey_from_code(const char *v) {
     if (!strcmp(v, "triple_touchpad")) return KBM_MENU_HOTKEY_TRIPLE_TOUCHPAD;
     if (!strcmp(v, "all")) return KBM_MENU_HOTKEY_ALL;
     return KBM_MENU_HOTKEY_BOTH;
+}
+const char *kbm_layout_code(int layout) {
+    switch (layout) {
+    case KBM_LAYOUT_ABNT2: return "abnt2";
+    case KBM_LAYOUT_AZERTY: return "azerty";
+    case KBM_LAYOUT_QWERTZ: return "qwertz";
+    case KBM_LAYOUT_JIS: return "jis";
+    case KBM_LAYOUT_ISO: return "iso";
+    default: return "us";
+    }
+}
+int kbm_layout_from_code(const char *v) {
+    if (!v) return KBM_LAYOUT_US;
+    if (!strcmp(v, "abnt2")) return KBM_LAYOUT_ABNT2;
+    if (!strcmp(v, "azerty")) return KBM_LAYOUT_AZERTY;
+    if (!strcmp(v, "qwertz")) return KBM_LAYOUT_QWERTZ;
+    if (!strcmp(v, "jis")) return KBM_LAYOUT_JIS;
+    if (!strcmp(v, "iso")) return KBM_LAYOUT_ISO;
+    return KBM_LAYOUT_US;
+}
+const char *kbm_mnemonics_code(int mode) {
+    return mode == 1 ? "letter" : "positional";
+}
+int kbm_mnemonics_from_code(const char *v) {
+    return (v && !strcmp(v, "letter")) ? 1 : 0;
 }
 int kbm_lang_from_system(int id) {
     /* SCE system language ids: 3 = Spanish (Spain), 20 = Spanish (Latin America). */
@@ -495,12 +529,12 @@ static const struct { uint64_t bit; const char *name; } OUTS[] = {
     {KBM_OUT_WEAPON_PREV,"WEAPON_PREV"},{KBM_OUT_WEAPON_NEXT,"WEAPON_NEXT"},
     {KBM_OUT_SLOT_1,"SLOT_1"},{KBM_OUT_SLOT_2,"SLOT_2"},{KBM_OUT_SLOT_3,"SLOT_3"},{KBM_OUT_SLOT_4,"SLOT_4"},
     {KBM_OUT_SLOT_5,"SLOT_5"},{KBM_OUT_SLOT_6,"SLOT_6"},{KBM_OUT_SLOT_7,"SLOT_7"},{KBM_OUT_SLOT_8,"SLOT_8"},
-    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},{KBM_OUT_HOLD_DPAD_RIGHT,"HOLD_DPAD_RIGHT"},{KBM_OUT_HOLD_DPAD_UP,"HOLD_DPAD_UP"},{KBM_OUT_RUN_PULSE,"RUN_PULSE"},{KBM_OUT_HOLD_CHAR_SWITCH,"HOLD_CHAR_SWITCH"},
+    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},{KBM_OUT_HOLD_DPAD_RIGHT,"HOLD_DPAD_RIGHT"},{KBM_OUT_HOLD_DPAD_UP,"HOLD_DPAD_UP"},{KBM_OUT_RUN_PULSE,"RUN_PULSE"},{KBM_OUT_HOLD_CHAR_SWITCH,"HOLD_CHAR_SWITCH"},{KBM_OUT_HOLD_DPAD_DOWN_TAP,"HOLD_DPAD_DOWN_TAP"},{KBM_OUT_TAP_SCAN_HOLD_SUBOPTIONS,"TAP_SCAN_HOLD_SUBOPTIONS"},{KBM_OUT_TAP_THROW_HOLD_INSPECT,"TAP_THROW_HOLD_INSPECT"},
 };
 /* "CROSS+L1" -> bits. 0 if any part is unknown (or empty). */
 uint64_t kbm_out_parse(const char *s) {
     uint64_t m = 0;
-    char part[24];
+    char part[32];
     while (s && *s) {
         size_t n = strcspn(s, "+");
         if (!n || n >= sizeof(part)) return 0;
@@ -688,10 +722,11 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
             a->out = MV[i].out; a->layer = KBM_LAYER_BOTH; ++repairs;
             repair_note(msg, n, MV[i].note);
         }
-        if ((a->key[0] || a->key[1]) && one_shot) {
-            /* Deliberate remap (ESDF etc.) is kept, but movement wins over a
-             * foot/both button action on the same key (E interact would
-             * shadow E forward).  Vehicle-layer keys (S brake) stay. */
+        if (a->key[0] || a->key[1]) {
+            /* v34: deliberate remap (ESDF/IJKL preset) is kept on every
+             * load/import, not only one-shot migration. Movement wins
+             * over a foot/both button action on the same key (E interact
+             * would shadow E forward). Vehicle-layer keys stay. */
             for (int sl = 0; sl < 2; ++sl) {
                 uint8_t k = a->key[sl];
                 if (!k || k == MV[i].key || (k >= KBM_KEY_RIGHT && k <= KBM_KEY_UP)) continue;
@@ -785,6 +820,16 @@ static void parse_keys(KbmAction *a, char *v) {
     a->key[1] = (uint8_t)(c2 > 0 && !kbm_key_reserved((uint8_t)c2) ? c2 : 0);
 }
 
+static void parse_key_pair(uint8_t key[2], char *v) {
+    char *comma = strchr(v, ',');
+    char *k2 = NULL;
+    if (comma) { *comma = 0; k2 = trim(comma + 1); }
+    int c1 = kbm_key_from_name(trim(v));
+    int c2 = k2 ? kbm_key_from_name(k2) : 0;
+    key[0] = (uint8_t)(c1 > 0 && !kbm_key_reserved((uint8_t)c1) ? c1 : 0);
+    key[1] = (uint8_t)(c2 > 0 && !kbm_key_reserved((uint8_t)c2) ? c2 : 0);
+}
+
 int kbm_config_parse(KbmConfig *c, const char *text) {
     char line[256];
     int applied = 0;
@@ -842,6 +887,15 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "open_settings_on_launch")) c->open_settings_on_launch = iv ? 1 : 0;
             else if (!strcmp(k, "lang")) c->lang = kbm_lang_from_code(v);
             else if (!strcmp(k, "menu_hotkey")) c->menu_hotkey = kbm_menu_hotkey_from_code(v);
+            else if (!strcmp(k, "keyboard_layout")) c->keyboard_layout = kbm_layout_from_code(v);
+            else if (!strcmp(k, "layout_mnemonics")) c->layout_mnemonics = kbm_mnemonics_from_code(v);
+            else if (!strcmp(k, "anti_judder")) c->anti_judder = iv ? 1 : 0;
+            else if (!strcmp(k, "tv_readable")) c->tv_readable = iv ? 1 : 0;
+            else if (!strcmp(k, "aim_toggle")) c->aim_toggle = iv ? 1 : 0;
+            else if (!strcmp(k, "sprint_toggle")) c->sprint_toggle = iv ? 1 : 0;
+            else if (!strcmp(k, "walk_toggle")) c->walk_toggle = iv ? 1 : 0;
+            else if (!strcmp(k, "crouch_toggle")) c->crouch_toggle = iv ? 1 : 0;
+            else if (!strcmp(k, "weapon_wheel_toggle")) c->weapon_wheel_toggle = iv ? 1 : 0;
             else if (!strcmp(k, "luna_v15_migrated")) { c->luna_v15_migrated = iv ? 1 : 0; saw_migrated = 1; }
             else if (!strcmp(k, "luna_v16_migrated")) { c->luna_v16_migrated = iv ? 1 : 0; saw_v16 = 1; }
             else if (!strcmp(k, "luna_v18_migrated")) { c->luna_v18_migrated = iv ? 1 : 0; saw_v18 = 1; }
@@ -878,6 +932,16 @@ int kbm_config_parse(KbmConfig *c, const char *text) {
             else if (!strcmp(k, "vehicle_pct")) prof->vehicle_pct = iv;
             else if (!strcmp(k, "pedal_accel_ms")) prof->pedal_accel_ms = iv;
             else if (!strcmp(k, "pedal_brake_ms")) prof->pedal_brake_ms = iv;
+            else if (!strcmp(k, "binding_preset")) copy_str(prof->binding_preset, sizeof(prof->binding_preset), v);
+            else if (!strcmp(k, "binding_backup_valid")) prof->binding_backup_valid = iv ? 1 : 0;
+            else if (!strcmp(k, "binding_backup_seq")) prof->binding_backup_seq = iv < 0 ? 0 : iv;
+            else if (!strcmp(k, "binding_backup_reason")) copy_str(prof->binding_backup_reason, sizeof(prof->binding_backup_reason), v);
+            else if (!strcmp(k, "binding_backup_preset")) copy_str(prof->binding_backup_preset, sizeof(prof->binding_backup_preset), v);
+            else if (!strncmp(k, "backup_key.", 11)) {
+                KbmAction *a = kbm_profile_action(prof, k + 11);
+                if (!a) continue;
+                parse_key_pair(prof->binding_backup_key[a - prof->a], v);
+            }
             else if (!strncmp(k, "key.", 4)) {
                 KbmAction *a = kbm_profile_action(prof, k + 4);
                 if (!a) continue;
@@ -1057,18 +1121,29 @@ int kbm_config_write(const KbmConfig *c, char *buf, size_t n) {
     buf[0] = 0;
     outf(&o, "# PS5 Control Hub config (v2). Editable from http://<PS5-IP>:8099\n"
              "# Only profiles you changed are stored; the rest come built into the bridge.\n");
-    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\nluna_v27_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\nprompt_icons_enabled=%d\nprompt_icons_experimental=%d\nprompt_icons_backup_confirmed=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
-         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->luna_v27_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, c->game_hooks, c->f12_toggle,
+    outf(&o, "[global]\ninject_hz=%d\nauto_activate=%d\nrelease_on_exit=%d\nnative_switch=%d\nauto_native=%d\nidle_exit_min=%d\nopen_settings_on_launch=%d\nluna_v15_migrated=%d\nluna_v16_migrated=%d\nluna_v18_migrated=%d\nluna_v20_migrated=%d\nluna_v21_migrated=%d\nluna_v22_migrated=%d\nluna_v27_migrated=%d\npointer_sens=%d\nlang=%s\nmenu_hotkey=%s\nnotify_mode=%d\nprompt_icons_mode=%d\nprompt_icons_stage=%d\nprompt_icons_enabled=%d\nprompt_icons_experimental=%d\nprompt_icons_backup_confirmed=%d\nkeyboard_layout=%s\nlayout_mnemonics=%s\nanti_judder=%d\ntv_readable=%d\naim_toggle=%d\nsprint_toggle=%d\nwalk_toggle=%d\ncrouch_toggle=%d\nweapon_wheel_toggle=%d\ngame_hooks=%d\nf12_toggle=%d\nwheel_ffb=%d\nwheel_spring=%d\nwheel_car=%d\nwheel_bike=%d\nwheel_air=%d\nwheel_adz=%d\nwheel_pedal_adz=%d\nwheel_reverse=%d\nds_auto_off=%d\nlan_input=%d\ndefault_profile=%s\n\n",
+         c->inject_hz, c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min, c->open_settings_on_launch, c->luna_v15_migrated, c->luna_v16_migrated, c->luna_v18_migrated, c->luna_v20_migrated, c->luna_v21_migrated, c->luna_v22_migrated, c->luna_v27_migrated, c->pointer_sens, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->prompt_icons_mode, c->prompt_icons_stage, c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, kbm_layout_code(c->keyboard_layout), kbm_mnemonics_code(c->layout_mnemonics), c->anti_judder, c->tv_readable, c->aim_toggle, c->sprint_toggle, c->walk_toggle, c->crouch_toggle, c->weapon_wheel_toggle, c->game_hooks, c->f12_toggle,
          c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input, c->default_profile);
     outf(&o, "[titles]\n");
     for (int i = 0; i < c->n_titles; ++i) outf(&o, "%s=%s\n", c->titles[i].tid, c->titles[i].target);
     for (int i = 0; i < c->n_profiles; ++i) {
         const KbmProfile *p = &c->p[i];
-        if (!kbm_profile_modified(p)) continue;
-        outf(&o, "\n[profile.%s]\nsens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\nscope_pct=%d\nvehicle_pct=%d\npedal_accel_ms=%d\npedal_brake_ms=%d\n",
-             p->id, p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->scope_pct, p->vehicle_pct, p->pedal_accel_ms, p->pedal_brake_ms);
-        for (int a = 0; a < p->n; ++a)
-            outf(&o, "key.%s=%s,%s\n", p->a[a].id, kn(p->a[a].key[0]), kn(p->a[a].key[1]));
+        int modified = kbm_profile_modified(p);
+        if (!modified && !p->binding_backup_valid && !p->binding_preset[0]) continue;
+        outf(&o, "\n[profile.%s]\n", p->id);
+        if (modified)
+            outf(&o, "sens=%d\nraw_sens=%d\nraw_cm360_x10=%d\nshift_mode=%d\nanalog_sat_cps=%d\nmouse_dpi=%d\nyratio=%d\nsmooth_ms=%d\ndeadzone=%d\ncurve=%d\nanti_jitter=%d\ny_stabilize=%d\nmouse_bias_x_milli=%d\nmouse_bias_y_milli=%d\nmouse_noise_milli=%d\ninvert_y=%d\nads_pct=%d\nscope_pct=%d\nvehicle_pct=%d\npedal_accel_ms=%d\npedal_brake_ms=%d\n",
+                 p->sens, p->raw_sens, p->raw_cm360_x10, p->shift_mode, p->analog_sat_cps, p->mouse_dpi, p->yratio, p->smooth_ms, p->deadzone, p->curve, p->anti_jitter, p->y_stabilize, p->mouse_bias_x_milli, p->mouse_bias_y_milli, p->mouse_noise_milli, p->invert_y, p->ads_pct, p->scope_pct, p->vehicle_pct, p->pedal_accel_ms, p->pedal_brake_ms);
+        outf(&o, "binding_preset=%s\nbinding_backup_valid=%d\nbinding_backup_seq=%d\nbinding_backup_reason=%s\nbinding_backup_preset=%s\n",
+             p->binding_preset, p->binding_backup_valid, p->binding_backup_seq,
+             p->binding_backup_reason, p->binding_backup_preset);
+        for (int a = 0; a < p->n; ++a) {
+            if (modified)
+                outf(&o, "key.%s=%s,%s\n", p->a[a].id, kn(p->a[a].key[0]), kn(p->a[a].key[1]));
+            if (p->binding_backup_valid)
+                outf(&o, "backup_key.%s=%s,%s\n", p->a[a].id,
+                     kn(p->binding_backup_key[a][0]), kn(p->binding_backup_key[a][1]));
+        }
     }
     return o.over ? -1 : (int)o.len;
 }
@@ -1112,6 +1187,13 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
     kbm_json_raw(j, ",\"tips_en\":"); kbm_json_str(j, p->tips_en);
     kbm_json_fmt(j, ",\"conf\":%d,\"native\":%d,\"mod\":%d,\"layers\":%d,\"custom\":%d,\"overrides\":%d",
                  p->conf, p->native, kbm_profile_modified(p), kbm_profile_has_layers(p), p->custom, p->custom && p->builtin >= 0);
+    kbm_json_raw(j, ",\"binding_editor\":{\"preset\":"); kbm_json_str(j, p->binding_preset);
+    kbm_json_fmt(j, ",\"backup_valid\":%d,\"backup_seq\":%d,\"backup_reason\":",
+                 p->binding_backup_valid, p->binding_backup_seq);
+    kbm_json_str(j, p->binding_backup_reason);
+    kbm_json_raw(j, ",\"backup_preset\":"); kbm_json_str(j, p->binding_backup_preset);
+    kbm_json_raw(j, ",\"presets\":[\"pc\",\"compact\",\"mouse\",\"left\"]"
+                    ",\"contexts\":[\"all\",\"both\",\"foot\",\"vehicle\",\"moto\",\"passenger\",\"bike\",\"air\",\"boat\",\"swim\",\"parachute\",\"map\"]}");
     kbm_json_raw(j, ",\"title_ids\":[");
     for (int t = 0; t < p->n_tids; ++t) { if (t) jput(j, ','); kbm_json_str(j, p->tids[t]); }
     jput(j, ']');
@@ -1132,7 +1214,13 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
         kbm_json_str(j, p->a[a].key[0] ? kn(p->a[a].key[0]) : "");
         jput(j, ',');
         kbm_json_str(j, p->a[a].key[1] ? kn(p->a[a].key[1]) : "");
-        kbm_json_raw(j, "]}");
+        kbm_json_raw(j, "],\"def_keys\":[");
+        kbm_json_str(j, p->def.key[a][0] ? kn(p->def.key[a][0]) : "");
+        jput(j, ',');
+        kbm_json_str(j, p->def.key[a][1] ? kn(p->def.key[a][1]) : "");
+        kbm_json_fmt(j, "],\"changed\":%d}",
+                     p->a[a].key[0] != p->def.key[a][0] ||
+                     p->a[a].key[1] != p->def.key[a][1]);
     }
     kbm_json_raw(j, "]}");
 }
@@ -1149,11 +1237,11 @@ int kbm_config_json(const KbmConfig *c, const char *edit, char *buf, size_t n) {
     kbm_json_fmt(&j, "{\"inject_hz\":%d,\"effective_hz\":%d,\"auto_activate\":%d,\"release_on_exit\":%d,"
                  "\"native_switch\":%d,\"auto_native\":%d,\"idle_exit_min\":%d,\"open_settings_on_launch\":%d,\"pointer_sens\":%d,"
                  "\"title_db\":%d,\"lang\":\"%s\",\"menu_hotkey\":\"%s\",\"notify_mode\":%d,\"game_hooks\":%d,\"f12_toggle\":%d,"
-                 "\"prompt_icons_enabled\":%d,\"prompt_icons_experimental\":%d,\"prompt_icons_backup_confirmed\":%d,\"wheel_ffb\":%d,\"wheel_spring\":%d,\"wheel_car\":%d,\"wheel_bike\":%d,\"wheel_air\":%d,\"wheel_adz\":%d,\"wheel_pedal_adz\":%d,\"wheel_reverse\":%d,\"ds_auto_off\":%d,\"lan_input\":%d,"
+                 "\"prompt_icons_enabled\":%d,\"prompt_icons_experimental\":%d,\"prompt_icons_backup_confirmed\":%d,\"keyboard_layout\":\"%s\",\"layout_mnemonics\":\"%s\",\"anti_judder\":%d,\"tv_readable\":%d,\"aim_toggle\":%d,\"sprint_toggle\":%d,\"walk_toggle\":%d,\"crouch_toggle\":%d,\"weapon_wheel_toggle\":%d,\"wheel_ffb\":%d,\"wheel_spring\":%d,\"wheel_car\":%d,\"wheel_bike\":%d,\"wheel_air\":%d,\"wheel_adz\":%d,\"wheel_pedal_adz\":%d,\"wheel_reverse\":%d,\"ds_auto_off\":%d,\"lan_input\":%d,"
                  "\"default_profile\":", c->inject_hz, kbm_config_effective_hz(c),
                  c->auto_activate, c->release_on_exit, c->native_switch, c->auto_native, c->idle_exit_min,
                  c->open_settings_on_launch, c->pointer_sens, KBM_TITLE_COUNT, kbm_lang_code(c->lang), kbm_menu_hotkey_code(c->menu_hotkey), c->notify_mode, c->game_hooks, c->f12_toggle,
-                 c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed,
+                 c->prompt_icons_enabled, c->prompt_icons_experimental, c->prompt_icons_backup_confirmed, kbm_layout_code(c->keyboard_layout), kbm_mnemonics_code(c->layout_mnemonics), c->anti_judder, c->tv_readable, c->aim_toggle, c->sprint_toggle, c->walk_toggle, c->crouch_toggle, c->weapon_wheel_toggle,
                  c->wheel_ffb, c->wheel_spring, c->wheel_car, c->wheel_bike, c->wheel_air, c->wheel_adz, c->wheel_pedal_adz, c->wheel_reverse, c->ds_auto_off, c->lan_input);
     kbm_json_str(&j, c->default_profile);
     kbm_json_raw(&j, ",\"titles\":[");

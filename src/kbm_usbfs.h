@@ -24,9 +24,10 @@
 
 #define KBM_KIND_KEYBOARD 1
 #define KBM_KIND_MOUSE    2
+#define KBM_KIND_CONSUMER 4  /* v42 media/consumer extra interface */
 
 #define KBM_MAX_EP      8
-#define KBM_MAX_REPORT  64
+#define KBM_MAX_REPORT  128 /* v50: was 64, long reports truncated */
 #define KBM_SAMPLES     256
 
 /* usb_error_t values from FreeBSD dev/usb/usbdi.h (checked in PS5 SDK headers). */

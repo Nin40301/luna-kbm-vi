@@ -71,7 +71,8 @@ static void new_process(pid_t pid, uint64_t base) {
     fvms.d[0] = (uint64_t)arena + pml4; fvms.d[1] = pml4;
     live_pid = pid; game_base = base;
     memcpy(map(base + HOOK_RVA), ORIG_BYTES, HOOK_LEN);
-    map(base + CAVE_RVA); map(base + STATE_RVA); map(base + CAMTIME_RVA);
+    map(base + CAVE_RVA); map(base + STATE_RVA);
+    *(uint32_t *)map(base + CAMTIME_RVA) = 100000; /* game clock running */
     uint64_t dir = 0x200000000ull;
     memcpy(map(base + CAM_DIR_RVA), &dir, 8);
     map(dir); map(dir + DIR_INVEH);
@@ -86,8 +87,14 @@ static RawAimState *gstate(void) { return (RawAimState *)map(game_base + STATE_R
 static uint64_t T = 10000000000ull;
 static void tick(int is_gta6, int hooks, int hits) {   /* 200 ms of game time */
     T += 200000000ull;
-    if (hits && g_hooked) gstate()->frame_hits += 12;
+    /* v58: frame_hits advance only while our jump is at the site
+     * (original bytes restored = cave unreachable = hits frozen),
+     * while the game clock advances regardless. */
+    uint8_t jump[HOOK_LEN]; build_jump(jump);
+    if (hits && g_hooked && !memcmp(map(game_base + HOOK_RVA), jump, HOOK_LEN))
+        gstate()->frame_hits += 12;
     gta6_poll(T, is_gta6, hooks);
+    if (live_pid > 0) *(uint32_t *)map(game_base + CAMTIME_RVA) += 200;
 }
 static void settle(int hooks) { for (int k = 0; k < 11; ++k) tick(1, hooks, 1); }   /* attach retries every 2 s */
 static Gta6Info info(void) { Gta6Info i; gta6_info(&i); return i; }
@@ -105,7 +112,17 @@ int main(void) {
     assert(!memcmp(map(game_base + CAVE_RVA), CAVE_BYTES, sizeof(CAVE_BYTES)));
     assert(gstate()->magic == RAW_MAGIC && gstate()->enabled == 0);
     assert(gta6_set_wanted(1) == 0);                  /* camera not running yet (no hits) */
-    tick(1, 1, 1); tick(1, 1, 1);
+    /* v58 rollback rehearsal runs staged across these ticks:
+     * drain -> restore original -> quiet -> reinstall -> resume. */
+    for (int k = 0; k < 8; ++k) tick(1, 1, 1);
+    {
+        KbmV58Diag d58; gta6_v58_summary(&d58);
+        assert(!strcmp(d58.verdict, "rollback_rehearsed"));
+        assert(d58.rung6_may_count == 1 && d58.rollback_for_ladder == 1);
+        assert(d58.successes == 1 && d58.running == 0);
+        assert(!memcmp(map(game_base + HOOK_RVA), jump, HOOK_LEN));
+        assert(gstate()->enabled == 0);
+    }
     assert(info().in_menu == 0 && gta6_set_wanted(1) == 1 && info().state == GTA6_ST_ACTIVE);
     assert(gstate()->enabled == 1 && gstate()->reset_req == 2);
     gta6_feed(100, 0, 10, 100, 100, 0, 0);

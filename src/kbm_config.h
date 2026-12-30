@@ -29,6 +29,12 @@
 #define KBM_MENU_HOTKEY_CTRL_ALT_M 2
 #define KBM_MENU_HOTKEY_TRIPLE_TOUCHPAD 3
 #define KBM_MENU_HOTKEY_ALL 4
+#define KBM_LAYOUT_US 0
+#define KBM_LAYOUT_ABNT2 1
+#define KBM_LAYOUT_AZERTY 2
+#define KBM_LAYOUT_QWERTZ 3
+#define KBM_LAYOUT_JIS 4
+#define KBM_LAYOUT_ISO 5
 
 
 typedef struct {
@@ -68,6 +74,13 @@ typedef struct {
     int n_tids;           /* custom profiles: Title IDs they apply to automatically */
     char tids[KBM_MAX_PROFILE_TIDS][12];
     KbmProfileDefaults def;
+    /* v34 live binding editor: one persistent rollback snapshot/profile. */
+    int binding_backup_valid;
+    int binding_backup_seq;
+    char binding_backup_reason[24];
+    char binding_preset[24];       /* last preset applied ("" = custom/manual) */
+    char binding_backup_preset[24];
+    uint8_t binding_backup_key[KBM_MAX_ACTIONS][2];
     int n;
     KbmAction a[KBM_MAX_ACTIONS];
 } KbmProfile;
@@ -103,6 +116,15 @@ typedef struct {
     int prompt_icons_enabled; /* v25 toggle: 1=ON, 0=OFF kill switch. SAFE default OFF, persisted */
     int prompt_icons_experimental; /* v25: explicit experimental ack for compat profiles */
     int prompt_icons_backup_confirmed; /* v25: user attests save backup (not runtime-verified) */
+    int keyboard_layout; /* v37 KBM_LAYOUT_*: printed legend for keycap labels, persisted */
+    int layout_mnemonics; /* v45: 0 positional (default), 1 mnemonic actions follow printed letter */
+    int anti_judder; /* v73: optional anti-judder remembered across boots, 0 = raw 1:1 (default) */
+    int tv_readable; /* v86: TV-readable test screen (large font, high contrast), remembered, 0 = v85 look (default) */
+    int aim_toggle; /* v87: toggle aim (RMB press latches foot aim), remembered, 0 = hold (default) */
+    int sprint_toggle; /* v88: toggle sprint (Shift press latches foot running), remembered, 0 = hold (default) */
+    int walk_toggle; /* v89: toggle walk (W press latches foot forward), remembered, 0 = hold (default) */
+    int crouch_toggle; /* v90: toggle crouch (Ctrl press latches foot crouch), remembered, 0 = hold (default) */
+    int weapon_wheel_toggle; /* v91: toggle weapon wheel (Tab press latches L1), remembered, 0 = hold (default) */
     int notify_mode;      /* PS5 notification when switching on foot / vehicle */
     int game_hooks;       /* GTA VI: 1:1 raw mouse aim (patches the camera code) + live vehicle detection */
     int f12_toggle;       /* 1 = F12 switches keyboard & mouse on / off (Shift+F12 quits); 0 = F12 quits */
@@ -151,6 +173,10 @@ const char *kbm_lang_code(int lang);      /* auto/pt/en/es/ru/fr/de/it/ja/zh */
 int kbm_lang_from_code(const char *code); /* KBM_LANG_*; AUTO if unsupported */
 const char *kbm_menu_hotkey_code(int mode);
 int kbm_menu_hotkey_from_code(const char *v);
+const char *kbm_layout_code(int layout);
+int kbm_layout_from_code(const char *v);
+const char *kbm_mnemonics_code(int mode);   /* v45 positional|letter */
+int kbm_mnemonics_from_code(const char *v); /* unknown -> positional */
 /* PS5 system language id (sceSystemServiceParamGetInt, param 1) -> ES / EN. */
 int kbm_lang_from_system(int id);
 

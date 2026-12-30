@@ -29,7 +29,7 @@ BTN = {"L3": 0x2, "R3": 0x4, "OPTIONS": 0x8, "DPAD_UP": 0x10, "DPAD_RIGHT": 0x20
        "SLOT_1": 1 << 40, "SLOT_2": 1 << 41, "SLOT_3": 1 << 42, "SLOT_4": 1 << 43,
        "SLOT_5": 1 << 44, "SLOT_6": 1 << 45, "SLOT_7": 1 << 46, "SLOT_8": 1 << 47,
        "HOLD_TOUCHPAD": 1 << 48, "HOLD_DPAD_LEFT": 1 << 49, "HOLD_SOCIAL": 1 << 50, "HOLD_DPAD_DOWN": 1 << 52, "HOLD_L1_R1": 1 << 53, "CAMERA_MACRO": 1 << 54, "PULSE_L1": 1 << 55, "HOLD_DPAD_RIGHT": 1 << 56, "HOLD_DPAD_UP": 1 << 57,
-       "RUN_PULSE": 1 << 51, "HOLD_CHAR_SWITCH": 1 << 58, "NONE": 0}
+       "RUN_PULSE": 1 << 51, "HOLD_CHAR_SWITCH": 1 << 58, "HOLD_DPAD_DOWN_TAP": 1 << 59, "TAP_SCAN_HOLD_SUBOPTIONS": 1 << 60, "TAP_THROW_HOLD_INSPECT": 1 << 61, "NONE": 0}
 RESERVED = {"F8", "F9", "F10", "F11", "F12"}
 
 

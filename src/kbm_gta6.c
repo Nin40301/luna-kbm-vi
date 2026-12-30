@@ -202,10 +202,33 @@ static const uint8_t CAVE_BYTES[194] = {
     0xc2, 0xfb
 };
 
+_Static_assert(sizeof(CAVE_BYTES) == KBM_V56_CAVE_LEN,
+               "v56 cave length must match CAVE_BYTES");
+_Static_assert(sizeof(RawAimState) == KBM_V56_STATE_LEN,
+               "v56 state length must match RawAimState");
+
 static int g_state = GTA6_ST_OFF;
 static pid_t g_pid = -1, g_bad_pid = -1;   /* g_bad_pid: version mismatch, don't retry this process */
 static uint64_t g_base, g_dmap, g_cr3, g_state_pa;
 static int g_hooked;                       /* our jump + cave are in this process */
+/* v57 writable-proof journal (under g_lock6): last installer round
+ * input + evaluated diag for this pid; reset on detach. */
+static KbmV57Input g_v57_in;
+static KbmV57Diag g_v57_diag;
+static int g_v57_init;
+static unsigned g_v57_attempts, g_v57_successes;
+/* v58 rollback-rehearsal journal + staged machine (under g_lock6).
+ * stage: 0 idle, 1 drain, 2 quiet (original bytes restored),
+ * 3 resume (jump reinstalled). One settled round per pid; an
+ * unknown round (timeout/abort) may retry, bounded. */
+static KbmV58Input g_v58_in;
+static KbmV58Diag g_v58_diag;
+static int g_v58_init, g_v58_stage, g_v58_settled;
+static unsigned g_v58_attempts, g_v58_successes;
+static uint64_t g_v58_stage_ns, g_v58_next_ns;
+static uint32_t g_v58_hits0, g_v58_camtime0;
+static pid_t g_v58_pid0;
+static uint64_t g_v58_base0, g_v58_cr30;
 static int g_hooks_allowed = 1;
 static uint32_t g_enabled_val;
 static int g_hook_live, g_in_vehicle = -1;
@@ -290,7 +313,7 @@ static pid_t find_gta_family_collect(char tid_out[16]) {
     uint8_t *buf = malloc(sz);
     if (!buf) return -1;
     if (sysctl(mib, 4, buf, &sz, NULL, 0)) { free(buf); return -1; }
-    KbmV31Candidate cands[8];
+    KbmV31Candidate cands[8] = {{0}}; /* v54: silence maybe-uninitialized in sim build */
     char tids[8][16];
     size_t nc = 0;
     for (uint8_t *p = buf; p < buf + sz && nc < 8;) {
@@ -395,6 +418,15 @@ static void detach_locked(const char *why) {
     g_tel_camtime_valid = 0; g_tel_rate_x10 = 0; g_tel_prev_ns = 0; g_tel_zoom_valid = 0;
     g_tel_zoom_ns = 0; kbm_v27_lock_init(&g_zoom_lock); g_zoom_last_valid = 0;
     g_in_vehicle = -1; g_vclass = 0; g_veh = 0; g_last_mouse_ns = 0;
+    memset(&g_v57_in, 0, sizeof g_v57_in);
+    kbm_v57_diag_default(&g_v57_diag);
+    g_v57_init = 1;
+    g_v57_attempts = g_v57_successes = 0;
+    memset(&g_v58_in, 0, sizeof g_v58_in);
+    kbm_v58_diag_default(&g_v58_diag);
+    g_v58_init = 1; g_v58_stage = 0; g_v58_settled = 0;
+    g_v58_attempts = g_v58_successes = 0;
+    g_v58_stage_ns = g_v58_next_ns = 0;
     g_state = GTA6_ST_WAITING;
 }
 
@@ -410,55 +442,387 @@ static void bump_reset_locked(void) {
     state_rw(0x1c, &g_reset_seq, 4, 1);
 }
 
+/* v57: publish one installer journal round (g_lock6 held). */
+static void v57_publish_locked(KbmV57Input *in) {
+    in->attempts = g_v57_attempts;
+    in->successes = g_v57_successes;
+    g_v57_in = *in;
+    kbm_v57_evaluate(in, &g_v57_diag);
+    g_v57_init = 1;
+    RLOG("v57 writable collect %s verdict=%s rung5=%d prov=%s stage=%s attempts=%u successes=%u\n",
+         g_v57_diag.title_id, g_v57_diag.verdict,
+         g_v57_diag.rung5_may_count,
+         kbm_v57_provenance_name(g_v57_diag.provenance),
+         kbm_v57_stage_name(g_v57_diag.failure_stage),
+         g_v57_diag.attempts, g_v57_diag.successes);
+}
+
+
+/* v58: publish one rehearsal journal round (g_lock6 held). */
+static void v58_publish_locked(int settled) {
+    g_v58_in.attempts = g_v58_attempts;
+    g_v58_in.successes = g_v58_successes;
+    g_v58_in.identity_ok = g_pid == g_v58_pid0 &&
+                           g_base == g_v58_base0 &&
+                           g_cr3 == g_v58_cr30 && alive();
+    kbm_v58_evaluate(&g_v58_in, &g_v58_diag);
+    g_v58_diag.running = g_v58_stage != 0;
+    g_v58_init = 1;
+    if (settled) g_v58_settled = 1;
+    RLOG("v58 rollback collect %s verdict=%s rung6=%d prov=%s stage=%s attempts=%u successes=%u\n",
+         g_v58_diag.title_id, g_v58_diag.verdict,
+         g_v58_diag.rung6_may_count,
+         kbm_v58_provenance_name(g_v58_diag.provenance),
+         kbm_v58_stage_name(g_v58_diag.failure_stage),
+         g_v58_diag.attempts, g_v58_diag.successes);
+}
+
+static int v58_camtime_locked(uint32_t *out) {
+    return phys_rw(g_base + CAMTIME_RVA, out, 4, 0) == 0;
+}
+
+/* Reinstall our jump after a restore (success or failure path).
+ * Returns 1 when the jump is back and read back. On failure the
+ * game is left on its original bytes (the safe rollback state)
+ * and raw aim is declared blocked instead of pretending. */
+static int v58_reinstall_locked(void) {
+    uint8_t jump[HOOK_LEN], cur[HOOK_LEN];
+    build_jump(jump);
+    if (phys_rw(g_base + HOOK_RVA, jump, HOOK_LEN, 1)) {
+        g_v58_in.reinstall_write_ok = 0;
+        if (g_v58_in.failure_stage == KBM_V58_STAGE_NONE)
+            g_v58_in.failure_stage = KBM_V58_STAGE_REINSTALL_WRITE;
+        g_hooked = 0; g_enabled_val = 0; g_hook_live = 0;
+        g_state = GTA6_ST_BLOCKED;
+        return 0;
+    }
+    g_v58_in.reinstall_write_ok = 1;
+    if (phys_rw(g_base + HOOK_RVA, cur, HOOK_LEN, 0) ||
+        memcmp(cur, jump, HOOK_LEN)) {
+        g_v58_in.reinstall_readback_ok = 0;
+        if (g_v58_in.failure_stage == KBM_V58_STAGE_NONE)
+            g_v58_in.failure_stage = KBM_V58_STAGE_REINSTALL_READBACK;
+        g_hooked = 0; g_enabled_val = 0; g_hook_live = 0;
+        g_state = GTA6_ST_BLOCKED;
+        return 0;
+    }
+    g_v58_in.reinstall_readback_ok = 1;
+    return 1;
+}
+
+static void v58_finish_locked(uint64_t now, int settled) {
+    g_v58_stage = 0;
+    g_v58_next_ns = now + 10000000000ull; /* unknown rounds: 10 s */
+    v58_publish_locked(settled);
+}
+
+/* Abort before/without completing: before the restore nothing was
+ * changed; in the quiet stage the original bytes are already back,
+ * which is the safe state hooks-off wants anyway. */
+static void v58_abort_locked(uint64_t now, const char *why) {
+    if (!g_v58_stage) return;
+    RLOG("v58 rollback rehearsal aborted (%s) at stage %d\n", why,
+         g_v58_stage);
+    if (g_v58_stage == 2) { /* original bytes in place: stay rolled back */
+        g_hooked = 0; g_enabled_val = 0; g_hook_live = 0;
+        if (g_state == GTA6_ST_ATTACHED || g_state == GTA6_ST_ACTIVE)
+            g_state = GTA6_ST_DETECT;
+    }
+    if (g_v58_in.failure_stage == KBM_V58_STAGE_NONE)
+        g_v58_in.failure_stage = KBM_V58_STAGE_ABORTED;
+    v58_finish_locked(now, 0);
+}
+
+/* Staged rehearsal, called from gta6_poll after telemetry.
+ * Trigger: proven combo, hook installed and live, raw still off.
+ * Raw enable is refused (gta6_set_wanted_ex) while it runs. */
+static void v58_step_locked(uint64_t now, int hooks_allowed) {
+    if (!g_v58_stage) {
+        if (g_v58_settled || g_v58_attempts >= 3 || now < g_v58_next_ns)
+            return;
+        if (!hooks_allowed || !g_hooked || !g_hook_live ||
+            g_enabled_val != 0 || g_state != GTA6_ST_ATTACHED)
+            return;
+        if (!g_v57_init || !g_v57_diag.collected ||
+            (g_v57_diag.provenance != KBM_V57_PROV_FRESH &&
+             g_v57_diag.provenance != KBM_V57_PROV_FOUND_OURS))
+            return; /* only where the installer already proved ours */
+        memset(&g_v58_in, 0, sizeof g_v58_in);
+        g_v58_in.collected = 1;
+        g_v58_in.identity_ok = 1;
+        g_v58_in.provenance = g_v57_diag.provenance == KBM_V57_PROV_FRESH
+            ? KBM_V58_PROV_FRESH : KBM_V58_PROV_FOUND_OURS;
+        g_v58_in.drain_ok = g_v58_in.restore_write_ok = -1;
+        g_v58_in.restore_readback_ok = g_v58_in.quiet_ok = -1;
+        g_v58_in.reinstall_write_ok = -1;
+        g_v58_in.reinstall_readback_ok = -1;
+        g_v58_in.resume_ok = g_v58_in.enabled_off_ok = -1;
+        g_v58_in.pid = (int)g_pid;
+        snprintf(g_v58_in.title_id, sizeof g_v58_in.title_id, "%s",
+                 GTA6_TITLE_ID);
+        g_v58_pid0 = g_pid; g_v58_base0 = g_base; g_v58_cr30 = g_cr3;
+        ++g_v58_attempts;
+        /* Drain: enabled=0 written and read back, then frame_hits
+         * must keep advancing (sync-only cave passes). */
+        uint32_t zero = 0, back = 0xffffffffu;
+        if (state_rw(0x04, &zero, 4, 1) || state_rw(0x04, &back, 4, 0) ||
+            back != 0) {
+            g_v58_in.drain_ok = 0;
+            g_v58_in.failure_stage = KBM_V58_STAGE_DRAIN;
+            v58_finish_locked(now, 0);
+            return;
+        }
+        g_enabled_val = 0;
+        g_v58_hits0 = g_tel_hits;
+        g_v58_stage = 1;
+        g_v58_stage_ns = now;
+        v58_publish_locked(0);
+        return;
+    }
+    if (g_pid != g_v58_pid0 || g_base != g_v58_base0 ||
+        g_cr3 != g_v58_cr30 || !alive()) {
+        if (g_v58_stage == 2) { g_hooked = 0; g_enabled_val = 0; }
+        g_v58_in.failure_stage = KBM_V58_STAGE_IDENTITY;
+        v58_finish_locked(now, 0);
+        return;
+    }
+    if (g_v58_stage == 1) { /* drain */
+        if ((uint32_t)(g_tel_hits - g_v58_hits0) >= 3) {
+            g_v58_in.drain_ok = 1;
+            uint8_t cur[HOOK_LEN];
+            if (phys_rw(g_base + HOOK_RVA, (void *)ORIG_BYTES,
+                        HOOK_LEN, 1)) {
+                g_v58_in.restore_write_ok = 0;
+                g_v58_in.failure_stage = KBM_V58_STAGE_RESTORE_WRITE;
+                v58_finish_locked(now, 1);
+                return;
+            }
+            g_v58_in.restore_write_ok = 1;
+            if (phys_rw(g_base + HOOK_RVA, cur, HOOK_LEN, 0) ||
+                memcmp(cur, ORIG_BYTES, HOOK_LEN)) {
+                g_v58_in.restore_readback_ok = 0;
+                g_v58_in.failure_stage =
+                    KBM_V58_STAGE_RESTORE_READBACK;
+                v58_reinstall_locked(); /* back to known state */
+                v58_finish_locked(now, 1);
+                return;
+            }
+            g_v58_in.restore_readback_ok = 1;
+            g_v58_hits0 = g_tel_hits;
+            g_v58_camtime0 = 0;
+            v58_camtime_locked(&g_v58_camtime0);
+            g_v58_stage = 2;
+            g_v58_stage_ns = now;
+            v58_publish_locked(0);
+        } else if (now - g_v58_stage_ns > 3000000000ull) {
+            g_v58_in.drain_ok = 0;
+            g_v58_in.failure_stage = KBM_V58_STAGE_DRAIN;
+            v58_finish_locked(now, 0); /* menu/loading: unknown */
+        }
+        return;
+    }
+    if (g_v58_stage == 2) { /* quiet: original bytes in place */
+        if (g_tel_hits != g_v58_hits0) {
+            g_v58_in.quiet_ok = 0;
+            g_v58_in.failure_stage = KBM_V58_STAGE_QUIET_HITS;
+            v58_reinstall_locked();
+            v58_finish_locked(now, 1); /* restore did not take */
+            return;
+        }
+        uint32_t ct = g_v58_camtime0;
+        int ct_ok = v58_camtime_locked(&ct);
+        if (now - g_v58_stage_ns >= 400000000ull && ct_ok &&
+            ct != g_v58_camtime0) {
+            g_v58_in.quiet_ok = 1;
+            if (!v58_reinstall_locked()) {
+                v58_finish_locked(now, 1);
+                return;
+            }
+            g_v58_hits0 = g_tel_hits;
+            g_v58_stage = 3;
+            g_v58_stage_ns = now;
+            v58_publish_locked(0);
+        } else if (now - g_v58_stage_ns > 3000000000ull) {
+            g_v58_in.quiet_ok = 0;
+            g_v58_in.failure_stage = KBM_V58_STAGE_QUIET_NO_TIME;
+            if (v58_reinstall_locked()) {
+                g_v58_hits0 = g_tel_hits;
+                g_v58_stage = 3; /* still prove resume, verdict stays */
+                g_v58_stage_ns = now;
+                v58_publish_locked(0);
+            } else {
+                v58_finish_locked(now, 1);
+            }
+        }
+        return;
+    }
+    /* stage 3: resume */
+    if ((uint32_t)(g_tel_hits - g_v58_hits0) >= 3) {
+        uint32_t back = 0xffffffffu;
+        g_v58_in.resume_ok = 1;
+        g_v58_in.enabled_off_ok =
+            state_rw(0x04, &back, 4, 0) == 0 && back == 0 ? 1 : 0;
+        if (g_v58_in.enabled_off_ok == 0 &&
+            g_v58_in.failure_stage == KBM_V58_STAGE_NONE)
+            g_v58_in.failure_stage = KBM_V58_STAGE_RESUME;
+        int proven = g_v58_in.failure_stage == KBM_V58_STAGE_NONE &&
+                     g_v58_in.enabled_off_ok == 1;
+        if (proven) ++g_v58_successes;
+        v58_finish_locked(now, proven ||
+                          g_v58_in.failure_stage ==
+                              KBM_V58_STAGE_QUIET_NO_TIME);
+    } else if (now - g_v58_stage_ns > 3000000000ull) {
+        g_v58_in.resume_ok = 0;
+        if (g_v58_in.failure_stage == KBM_V58_STAGE_NONE)
+            g_v58_in.failure_stage = KBM_V58_STAGE_RESUME;
+        v58_finish_locked(now, 0); /* menu entered: unknown */
+    }
+}
+
 /* Install the hook. Every spot is read and checked first. Returns the new state. */
 static int try_hook_locked(void) {
     uint8_t cur[HOOK_LEN], jump[HOOK_LEN], cave[sizeof(CAVE_BYTES)];
     RawAimState st;
     build_jump(jump);
+    /* v57 journal: same install sequence as before, now recorded.
+     * Identity is captured up front and re-proven at the end. */
+    KbmV57Input v57;
+    memset(&v57, 0, sizeof v57);
+    v57.collected = 1;
+    v57.identity_ok = 1;
+    v57.provenance = KBM_V57_PROV_FRESH;
+    v57.pre_read_ok = v57.clean_before_ok = -1;
+    v57.state_write_ok = v57.state_readback_ok = -1;
+    v57.cave_write_ok = v57.cave_readback_ok = -1;
+    v57.jump_write_ok = v57.jump_readback_ok = -1;
+    v57.state_pa_ok = -1;
+    v57.pid = (int)g_pid;
+    snprintf(v57.title_id, sizeof v57.title_id, "%s", GTA6_TITLE_ID);
+    const pid_t pid0 = g_pid;
+    const uint64_t base0 = g_base, cr30 = g_cr3;
+    ++g_v57_attempts;
     if (phys_rw(g_base + HOOK_RVA, cur, HOOK_LEN, 0) ||
         phys_rw(g_base + CAVE_RVA, cave, sizeof(cave), 0) ||
-        phys_rw(g_base + STATE_RVA, &st, sizeof(st), 0)) return GTA6_ST_BLOCKED;
+        phys_rw(g_base + STATE_RVA, &st, sizeof(st), 0)) {
+        v57.pre_read_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_PRE_READ;
+        v57.identity_ok = g_pid == pid0 && g_base == base0 &&
+                          g_cr3 == cr30 && alive();
+        v57_publish_locked(&v57);
+        return GTA6_ST_BLOCKED;
+    }
+    v57.pre_read_ok = 1;
     int ours = !memcmp(cur, jump, HOOK_LEN);
+    if (ours) {
+        v57.provenance = KBM_V57_PROV_FOUND_OURS;
+        v57.jump_write_ok = -1; /* not written by this run */
+        v57.jump_readback_ok = 1; /* verified in place by pre-read */
+    }
     int cave_ok = all_zero(cave, sizeof(cave)) || !memcmp(cave, CAVE_BYTES, sizeof(cave));
     int state_ok = all_zero((const uint8_t *)&st, sizeof(st)) || st.magic == RAW_MAGIC;
     if (ours && memcmp(cave, CAVE_BYTES, sizeof(cave))) {
         RLOG("our jump is there but the cave at +0x%llx differs (old v23 cave or another patch): restart the game, never overwrite live code\n",
              (unsigned long long)CAVE_RVA);
+        v57.clean_before_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_JUMP_WITHOUT_CAVE;
+        v57.identity_ok = g_pid == pid0 && g_base == base0 &&
+                          g_cr3 == cr30 && alive();
+        v57_publish_locked(&v57);
         return GTA6_ST_BLOCKED;
     }
     if (!cave_ok || !state_ok) {
         RLOG("raw aim OFF: %s at +0x%llx is used by another patch (VI-Patch \"No clothing\" uses this space). "
              "Vehicle detection still works\n", !cave_ok ? "code space" : "state memory",
              (unsigned long long)(!cave_ok ? CAVE_RVA : STATE_RVA));
+        v57.clean_before_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_FOREIGN;
+        v57.identity_ok = g_pid == pid0 && g_base == base0 &&
+                          g_cr3 == cr30 && alive();
+        v57_publish_locked(&v57);
         return GTA6_ST_BLOCKED;
     }
+    v57.clean_before_ok = 1;
     memset(&st, 0, sizeof(st));
     st.magic = RAW_MAGIC;
     st.reset_req = g_reset_seq = 1;
     g_acc_yaw = g_acc_pitch = 0.0;
     uint8_t chk[sizeof(CAVE_BYTES)];
-    if (phys_rw(g_base + STATE_RVA, &st, sizeof(st), 1) ||
-        phys_rw(g_base + CAVE_RVA, (void *)CAVE_BYTES, sizeof(CAVE_BYTES), 1) ||
-        phys_rw(g_base + CAVE_RVA, chk, sizeof(chk), 0) || memcmp(chk, CAVE_BYTES, sizeof(chk))) {
-        RLOG("could not write the cave/state: raw aim off\n");
-        return GTA6_ST_BLOCKED;
+    /* Stage-by-stage so the journal names the exact failing write.
+     * v57 adds the state read-back (magic + sane enabled) that the
+     * sequence never verified; no new write is introduced. */
+    if (phys_rw(g_base + STATE_RVA, &st, sizeof(st), 1)) {
+        v57.state_write_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_STATE_WRITE;
+        goto write_failed;
     }
-    if (!ours && (phys_rw(g_base + HOOK_RVA, jump, HOOK_LEN, 1) ||
-                  phys_rw(g_base + HOOK_RVA, cur, HOOK_LEN, 0) || memcmp(cur, jump, HOOK_LEN))) {
-        RLOG("could not write the hook: raw aim off\n");
-        return GTA6_ST_BLOCKED;
+    v57.state_write_ok = 1;
+    if (phys_rw(g_base + CAVE_RVA, (void *)CAVE_BYTES, sizeof(CAVE_BYTES), 1)) {
+        v57.cave_write_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_CAVE_WRITE;
+        goto write_failed;
     }
-    uint64_t lim = 0;
-    uint64_t pa = v2p(g_base + STATE_RVA, &lim);
-    if (pa == (uint64_t)-1 || lim - pa < sizeof(RawAimState)) return GTA6_ST_BLOCKED;
-    g_state_pa = pa;
+    v57.cave_write_ok = 1;
+    if (phys_rw(g_base + CAVE_RVA, chk, sizeof(chk), 0) ||
+        memcmp(chk, CAVE_BYTES, sizeof(chk))) {
+        v57.cave_readback_ok = 0;
+        v57.failure_stage = KBM_V57_STAGE_CAVE_READBACK;
+        goto write_failed;
+    }
+    v57.cave_readback_ok = 1;
+    {
+        RawAimState back;
+        memset(&back, 0, sizeof back);
+        if (phys_rw(g_base + STATE_RVA, &back, sizeof(back), 0) ||
+            back.magic != RAW_MAGIC || back.enabled > 2) {
+            v57.state_readback_ok = 0;
+            v57.failure_stage = KBM_V57_STAGE_STATE_READBACK;
+            goto write_failed;
+        }
+        v57.state_readback_ok = 1;
+    }
+    if (!ours) {
+        if (phys_rw(g_base + HOOK_RVA, jump, HOOK_LEN, 1)) {
+            v57.jump_write_ok = 0;
+            v57.failure_stage = KBM_V57_STAGE_JUMP_WRITE;
+            goto write_failed;
+        }
+        v57.jump_write_ok = 1;
+        if (phys_rw(g_base + HOOK_RVA, cur, HOOK_LEN, 0) ||
+            memcmp(cur, jump, HOOK_LEN)) {
+            v57.jump_readback_ok = 0;
+            v57.failure_stage = KBM_V57_STAGE_JUMP_READBACK;
+            goto write_failed;
+        }
+        v57.jump_readback_ok = 1;
+    }
+    {
+        uint64_t lim = 0;
+        uint64_t pa = v2p(g_base + STATE_RVA, &lim);
+        if (pa == (uint64_t)-1 || lim - pa < sizeof(RawAimState)) {
+            v57.state_pa_ok = 0;
+            v57.failure_stage = KBM_V57_STAGE_STATE_PA;
+            goto write_failed;
+        }
+        v57.state_pa_ok = 1;
+        g_state_pa = pa;
+    }
     g_hooked = 1;
     g_enabled_val = 0;
     g_last_hits = 0;
     g_hit_change_ns = 0;
+    ++g_v57_successes;
+    v57.identity_ok = g_pid == pid0 && g_base == base0 &&
+                      g_cr3 == cr30 && alive();
+    v57_publish_locked(&v57);
     RLOG("raw aim hook %s (cave +0x%llx, state +0x%llx)\n", ours ? "found from an earlier run" : "installed",
          (unsigned long long)CAVE_RVA, (unsigned long long)STATE_RVA);
     return GTA6_ST_ATTACHED;
+write_failed:
+    RLOG("could not write the cave/state/hook: raw aim off\n");
+    v57.identity_ok = g_pid == pid0 && g_base == base0 &&
+                      g_cr3 == cr30 && alive();
+    v57_publish_locked(&v57);
+    return GTA6_ST_BLOCKED;
 }
 
 static void try_attach_locked(void) {
@@ -607,6 +971,7 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
     g_last_call_ns = now;
     g_hooks_allowed = hooks_allowed;
     if (!is_gta6) {
+        v58_abort_locked(now, "left game");
         /* Left the game (PS5 menu, another app). Only write if the same process is still there. */
         if (g_hooked && g_enabled_val && alive()) set_enabled_locked(0);
         g_hook_live = 0;
@@ -632,6 +997,7 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
         if (hooks_allowed && !g_hooked && g_state == GTA6_ST_DETECT) g_state = try_hook_locked();
         if (hooks_allowed && g_hooked && g_state == GTA6_ST_DETECT) g_state = GTA6_ST_ATTACHED;
         if (!hooks_allowed && g_hooked) {
+            v58_abort_locked(now, "hooks off");
             set_enabled_locked(0);   /* the cave then runs the game's own three instructions: same as unhooked */
             if (g_state == GTA6_ST_ATTACHED || g_state == GTA6_ST_ACTIVE) g_state = GTA6_ST_DETECT;
         }
@@ -680,12 +1046,21 @@ void gta6_poll(uint64_t now, int is_gta6, int hooks_allowed) {
         /* v26: menu/idle is declared only after 500 ms of silence
          * (hysteresis holds raw ownership through it; see kbm_v26). */
         g_hook_live = g_hit_change_ns && now - g_hit_change_ns < 500000000ull;
-        if (now - g_last_cave_ns >= 1000000000ull) {   /* someone overwrote the cave? */
+        v58_step_locked(now, hooks_allowed);
+        if (!g_v58_stage && now - g_last_cave_ns >= 1000000000ull) {   /* someone overwrote the cave? */
             g_last_cave_ns = now;
             uint8_t chk[sizeof(CAVE_BYTES)];
             if (!phys_rw(g_base + CAVE_RVA, chk, sizeof(chk), 0) && memcmp(chk, CAVE_BYTES, sizeof(chk))) {
                 phys_rw(g_base + HOOK_RVA, (void *)ORIG_BYTES, HOOK_LEN, 1);
                 RLOG("another patch overwrote the raw aim cave: hook removed, raw aim off\n");
+                if (g_v57_init && g_v57_in.collected) {
+                    g_v57_in.overwritten_after = 1;
+                    kbm_v57_evaluate(&g_v57_in, &g_v57_diag);
+                    RLOG("v57 writable collect %s verdict=%s rung5=%d stage=%s\n",
+                         g_v57_diag.title_id, g_v57_diag.verdict,
+                         g_v57_diag.rung5_may_count,
+                         kbm_v57_stage_name(g_v57_diag.failure_stage));
+                }
                 g_hooked = 0; g_state_pa = 0; g_enabled_val = 0; g_hook_live = 0;
                 g_state = GTA6_ST_BLOCKED;
             }
@@ -707,7 +1082,8 @@ int gta6_set_wanted(int want) { return gta6_set_wanted_ex(want, 0, 0); }
  * now land in the accumulator, not directly in feed). */
 int gta6_set_wanted_ex(int want, int hold_silent, int mouse_recent) {
     pthread_mutex_lock(&g_lock6);
-    int on = want && g_hooked && g_hooks_allowed && (g_hook_live || hold_silent);
+    int on = want && g_hooked && g_hooks_allowed && !g_v58_stage &&
+             (g_hook_live || hold_silent); /* v58 rehearsal owns the site */
     uint32_t en = 0;
     if (on) {
         int hold = g_in_vehicle == 1 &&
@@ -1378,6 +1754,447 @@ void gta6_exf_summary(KbmV28Summary *out) {
     pthread_mutex_unlock(&g_exf_lock);
 }
 
+/* ------------------------------------------------ v54 AOB collector
+ * Ladder rung 2: exactly-1-hit signature scan of the module's
+ * executable ranges, read-only, reusing the E x F vmmap
+ * classification + guarded reader (XO/DEVICE never DMAP-read).
+ * One finished scan per pid; failed rounds retry bounded with
+ * cooldown. Worker thread; g_lock6 never held while scanning. */
+static KbmV54Diag g_v54_diag;
+static KbmV55Diag g_v55_diag; /* v55, stored under g_v54_lock */
+static KbmV56Diag g_v56_diag; /* v56, stored under g_v54_lock */
+static int g_v54_init, g_v54_running, g_v54_rounds;
+static pid_t g_v54_pid = -1;
+static uint64_t g_v54_last_try_ns;
+static pthread_mutex_t g_v54_lock = PTHREAD_MUTEX_INITIALIZER;
+#define V54_MAX_BYTES (256ull * 1024 * 1024)
+#define V54_MAX_MS 30000ull
+#define V54_CHUNK 65536u
+
+
+/* ------------------------------------------------ v55 context collector
+ * Ladder rung 3: expected bytes + neighbouring context. Runs at
+ * the end of the v54 worker (same thread, same classified vmmap
+ * + guarded reader, identity revalidated around the window
+ * read), never on the input hot path and never while an E x F
+ * capture scans (the v54 worker already excludes that). Only
+ * the 13 site bytes are known constants (kbm_gta6.c ORIG_BYTES /
+ * our jump); no neighbouring byte is known for any combo, so no
+ * expected context is passed: the verdict is the honest
+ * context_unknown / hooked_context_unknown with the context hash
+ * collected for a future freeze, and rung 3 does not count. */
+static KbmV55Diag v55_from_scan(ExfWork *w, const KbmV54Diag *d54,
+                                const uint8_t *jump) {
+    KbmV55Input in;
+    memset(&in, 0, sizeof in);
+    in.aob_collected = d54->collected;
+    in.aob_complete = d54->complete;
+    in.identity_ok = d54->identity_ok;
+    in.truncated = d54->truncated;
+    in.read_errors = d54->read_errors;
+    in.text_xo = d54->text_xo;
+    in.orig_hits = d54->orig_hits;
+    in.jump_hits = d54->jump_hits;
+    in.jump = jump;
+    snprintf(in.title_id, sizeof in.title_id, "%s", d54->title_id);
+    int candidate = d54->complete && d54->identity_ok &&
+        ((d54->orig_hits == 1 && d54->jump_hits == 0) ||
+         (d54->orig_hits == 0 && d54->jump_hits == 1));
+    uint8_t win[KBM_V55_WINDOW_LEN];
+    if (candidate) {
+        in.site_kind = d54->orig_hits == 1 ? KBM_V55_SITE_ORIG
+                                           : KBM_V55_SITE_JUMP;
+        in.site_rva = d54->orig_hits == 1 ? d54->orig_first_rva
+                                          : d54->jump_first_rva;
+        uint64_t site = w->id.base + in.site_rva;
+        const KbmExfVma *tv = NULL;
+        for (size_t i = 0; i < w->vma_count; i++) {
+            const KbmExfVma *v = &w->vmas[i];
+            if (v->is_text && kbm_exf_vma_readable(v) &&
+                site >= v->start && site + KBM_V55_SITE_LEN <= v->end) {
+                tv = v;
+                break;
+            }
+        }
+        if (!tv) {
+            /* Site not in readable text (XO/gap): refuse, the
+             * DMAP reader is never pointed at it to force. */
+            in.window_xo = 1;
+        } else {
+            uint64_t pre_avail = site - tv->start;
+            if (pre_avail > KBM_V55_PRE_LEN) pre_avail = KBM_V55_PRE_LEN;
+            uint64_t post_avail = tv->end - (site + KBM_V55_SITE_LEN);
+            if (post_avail > KBM_V55_POST_LEN)
+                post_avail = KBM_V55_POST_LEN;
+            in.pre_len = (size_t)pre_avail;
+            in.post_len = (size_t)post_avail;
+            size_t n = in.pre_len + KBM_V55_SITE_LEN + in.post_len;
+            KbmExfIdentity cur;
+            if (!exf_identity(w, &cur)) {
+                in.identity_ok = 0;
+            } else if (exf_read(w, site - pre_avail, win, n) != (int)n) {
+                in.window_read_ok = 0;
+            } else if (!exf_identity(w, &cur)) {
+                in.identity_ok = 0;
+            } else {
+                in.window = win;
+                in.window_read_ok = 1;
+            }
+        }
+    }
+    KbmV55Diag d;
+    kbm_v55_evaluate(&in, &d);
+    return d;
+}
+
+/* ------------------------------------------------ v56 cave/state collector
+ * Ladder rung 4: cave/state zeroed or provably ours. Runs at the
+ * end of the v54 worker (same thread, same classified vmmap +
+ * guarded reader, identity revalidated around each read), never
+ * on the input hot path. The candidate RVAs are the known-combo
+ * constants (CAVE_RVA/STATE_RVA); on another combo they are a
+ * probe only and kbm_v56 refuses to count them. Provenance is
+ * proven only by a unique v54 site at exactly HOOK_RVA on
+ * PPSA38500, or by our verified hook being live in this exact
+ * process at evaluation time. XO/DEVICE ranges are never
+ * DMAP-read to force a verdict. */
+static int v56_read_guarded(ExfWork *w, uint64_t addr, uint8_t *buf,
+                            size_t len, int *xo) {
+    *xo = 1;
+    for (size_t i = 0; i < w->vma_count; i++) {
+        const KbmExfVma *v = &w->vmas[i];
+        if (addr >= v->start && addr + len <= v->end &&
+            kbm_exf_vma_readable(v)) { *xo = 0; break; }
+    }
+    if (*xo) return -1;
+    KbmExfIdentity cur;
+    if (!exf_identity(w, &cur)) return -2;
+    if (exf_read(w, addr, buf, len) != (int)len) return -1;
+    if (!exf_identity(w, &cur)) return -2;
+    return 0;
+}
+
+static KbmV56Diag v56_from_scan(ExfWork *w, const KbmV54Diag *d54,
+                                int collector_ok) {
+    KbmV56Input in;
+    memset(&in, 0, sizeof in);
+    in.collected = 1;
+    in.collector_ok = collector_ok;
+    in.identity_ok = d54->identity_ok;
+    in.provenance = KBM_V56_PROV_CANDIDATE;
+    in.cave_rva = CAVE_RVA;
+    in.state_rva = STATE_RVA;
+    in.expected_cave = CAVE_BYTES;
+    snprintf(in.title_id, sizeof in.title_id, "%s", d54->title_id);
+    int unique_orig = d54->orig_hits == 1 && d54->jump_hits == 0;
+    int unique_jump = d54->orig_hits == 0 && d54->jump_hits == 1;
+    if (unique_orig) in.site_kind = KBM_V55_SITE_ORIG;
+    else if (unique_jump) in.site_kind = KBM_V55_SITE_JUMP;
+    uint64_t site_rva = unique_orig ? d54->orig_first_rva
+                        : unique_jump ? d54->jump_first_rva : 0;
+    if (d54->complete && d54->identity_ok &&
+        (unique_orig || unique_jump) && site_rva == HOOK_RVA &&
+        !strcmp(d54->title_id, GTA6_TITLE_ID))
+        in.provenance = KBM_V56_PROV_SITE_RVA_MATCH;
+    /* Fresh installed check at evaluation time: the hook may
+     * have been removed (cave overwritten) during the scan. */
+    pthread_mutex_lock(&g_lock6);
+    if (g_pid == w->id.pid && g_hooked && alive())
+        in.provenance = KBM_V56_PROV_INSTALLED;
+    pthread_mutex_unlock(&g_lock6);
+
+    uint8_t cave[KBM_V56_CAVE_LEN], state[KBM_V56_STATE_LEN];
+    if (collector_ok) {
+        int xo = 0;
+        int rc = v56_read_guarded(w, w->id.base + CAVE_RVA, cave,
+                                  sizeof cave, &xo);
+        if (rc == 0) { in.cave = cave; in.cave_read_ok = 1; }
+        else if (rc == -2) in.identity_ok = 0;
+        else in.cave_xo = xo;
+        rc = v56_read_guarded(w, w->id.base + STATE_RVA, state,
+                              sizeof state, &xo);
+        if (rc == 0) { in.state = state; in.state_read_ok = 1; }
+        else if (rc == -2) in.identity_ok = 0;
+        else in.state_xo = xo;
+    }
+    KbmV56Diag d;
+    kbm_v56_evaluate(&in, &d);
+    return d;
+}
+
+static void *v54_worker(void *arg) {
+    ExfWork *w = arg;
+    KbmV54Diag d;
+    KbmV55Diag d55;
+    KbmV56Diag d56;
+    kbm_v55_diag_default(&d55);
+    kbm_v56_diag_default(&d56);
+    kbm_v54_diag_default(&d);
+    snprintf(d.title_id, sizeof d.title_id, "%s", w->id.title_id);
+    d.identity_ok = 1;
+    uint8_t jump[HOOK_LEN];
+    build_jump(jump);
+    KbmV54Scanner scan;
+    kbm_v54_scanner_init(&scan, w->id.base, jump);
+    uint8_t *chunk = malloc(V54_CHUNK);
+    if (!chunk || exf_classify(w)) {
+        d.collected = 1;
+        d.complete = 0;
+        d.read_errors = 1;
+        d.orig_hits = scan.orig_hits;
+        d.jump_hits = scan.jump_hits;
+        kbm_v54_finish(&d);
+        d55 = v55_from_scan(w, &d, jump);
+        d56 = v56_from_scan(w, &d, 0);
+        goto done;
+    }
+    {
+        uint64_t t0 = mono() / 1000000ull;
+        int cut = 0;
+        for (size_t vi = 0; vi < w->vma_count && !cut; vi++) {
+            KbmExfVma *v = &w->vmas[vi];
+            if (!v->is_text) continue;
+            uint64_t len = v->end - v->start;
+            d.text_bytes += len;
+            if (!kbm_exf_vma_readable(v)) {
+                d.text_xo += len;
+                continue;
+            }
+            d.text_readable += len;
+            for (uint64_t a = v->start; a < v->end;) {
+                size_t n = (size_t)((v->end - a) > V54_CHUNK
+                                        ? V54_CHUNK : (v->end - a));
+                KbmExfIdentity cur;
+                if (!exf_identity(w, &cur)) {
+                    d.identity_ok = 0;
+                    cut = 1;
+                    break;
+                }
+                if (scan.bytes_scanned + n > V54_MAX_BYTES ||
+                    mono() / 1000000ull - t0 > V54_MAX_MS) {
+                    d.truncated = 1;
+                    cut = 1;
+                    break;
+                }
+                if (exf_read(w, a, chunk, n) != (int)n) {
+                    ++d.read_errors;
+                    cut = 1;
+                    break;
+                }
+                kbm_v54_scanner_feed(&scan, a, chunk, n);
+                a += n;
+            }
+        }
+        d.collected = 1;
+        d.complete = !cut && !d.text_xo && !d.read_errors;
+        d.bytes_scanned = scan.bytes_scanned;
+        d.ranges_scanned = scan.ranges_scanned;
+        d.orig_hits = scan.orig_hits;
+        d.jump_hits = scan.jump_hits;
+        d.orig_first_rva = scan.orig_first_rva;
+        d.orig_second_rva = scan.orig_second_rva;
+        d.jump_first_rva = scan.jump_first_rva;
+        kbm_v54_finish(&d);
+        d55 = v55_from_scan(w, &d, jump);
+        d56 = v56_from_scan(w, &d, 1);
+    }
+done:
+    free(chunk);
+    free(w->vmas);
+    pthread_mutex_lock(&g_v54_lock);
+    g_v54_diag = d;
+    g_v55_diag = d55;
+    g_v56_diag = d56;
+    g_v54_running = 0;
+    pthread_mutex_unlock(&g_v54_lock);
+    RLOG("v55 context collect %s verdict=%s rung3=%d kind=%s "
+         "site_rva=0x%llx pre=%zu post=%zu ctx_hash=%016llx\n",
+         d55.title_id, d55.verdict, d55.rung3_may_count,
+         kbm_v55_site_kind_name(d55.site_kind),
+         (unsigned long long)d55.site_rva, d55.pre_len, d55.post_len,
+         (unsigned long long)d55.context_hash);
+    RLOG("v56 cave/state collect %s verdict=%s rung4=%d prov=%s "
+         "cave=%s state=%s cave_hash=%016llx\n",
+         d56.title_id, d56.verdict, d56.rung4_may_count,
+         kbm_v56_provenance_name(d56.provenance),
+         kbm_v56_class_name(d56.cave_class),
+         kbm_v56_class_name(d56.state_class),
+         (unsigned long long)d56.cave_hash);
+    RLOG("v54 aob collect %s verdict=%s orig=%d jump=%d "
+         "text=%llu readable=%llu xo=%llu scanned=%llu\n",
+         d.title_id, d.verdict, d.orig_hits, d.jump_hits,
+         (unsigned long long)d.text_bytes,
+         (unsigned long long)d.text_readable,
+         (unsigned long long)d.text_xo,
+         (unsigned long long)d.bytes_scanned);
+    free(w);
+    return NULL;
+}
+
+void gta6_v54_summary(KbmV54Diag *out) {
+    pthread_mutex_lock(&g_v54_lock);
+    if (!g_v54_init) {
+        kbm_v54_diag_default(&g_v54_diag);
+        kbm_v55_diag_default(&g_v55_diag);
+        kbm_v56_diag_default(&g_v56_diag);
+        g_v54_init = 1;
+    }
+    *out = g_v54_diag;
+    out->running = g_v54_running;
+    pthread_mutex_unlock(&g_v54_lock);
+}
+
+void gta6_v55_summary(KbmV55Diag *out) {
+    pthread_mutex_lock(&g_v54_lock);
+    if (!g_v54_init) {
+        kbm_v54_diag_default(&g_v54_diag);
+        kbm_v55_diag_default(&g_v55_diag);
+        kbm_v56_diag_default(&g_v56_diag);
+        g_v54_init = 1;
+    }
+    *out = g_v55_diag;
+    out->running = g_v54_running;
+    pthread_mutex_unlock(&g_v54_lock);
+}
+
+void gta6_v56_summary(KbmV56Diag *out) {
+    pthread_mutex_lock(&g_v54_lock);
+    if (!g_v54_init) {
+        kbm_v54_diag_default(&g_v54_diag);
+        kbm_v55_diag_default(&g_v55_diag);
+        kbm_v56_diag_default(&g_v56_diag);
+        g_v54_init = 1;
+    }
+    *out = g_v56_diag;
+    out->running = g_v54_running;
+    pthread_mutex_unlock(&g_v54_lock);
+}
+
+void gta6_v57_summary(KbmV57Diag *out) {
+    pthread_mutex_lock(&g_lock6);
+    if (!g_v57_init) {
+        kbm_v57_diag_default(&g_v57_diag);
+        g_v57_init = 1;
+    }
+    *out = g_v57_diag;
+    pthread_mutex_unlock(&g_lock6);
+}
+
+void gta6_v58_summary(KbmV58Diag *out) {
+    pthread_mutex_lock(&g_lock6);
+    if (!g_v58_init) {
+        kbm_v58_diag_default(&g_v58_diag);
+        g_v58_init = 1;
+    }
+    *out = g_v58_diag;
+    out->running = g_v58_stage != 0;
+    pthread_mutex_unlock(&g_lock6);
+}
+
+/* v56: a finished scan is settled when rung 4 is decided
+ * (proven or known-no). An unknown verdict on the hook title
+ * (XO/read error before our hook installed) may retry within
+ * the bounded rounds below, so an early scan cannot freeze
+ * unknown for the whole pid. Candidate probes on other titles
+ * never retry: their verdict cannot change. Caller holds
+ * g_v54_lock. */
+static int v54_scan_settled_locked(const char *title_id) {
+    if (!g_v54_diag.collected ||
+        strcmp(g_v54_diag.title_id, title_id) ||
+        !g_v54_diag.identity_ok || g_v54_diag.truncated ||
+        g_v54_diag.read_errors)
+        return 0;
+    if (strcmp(title_id, GTA6_TITLE_ID)) return 1;
+    return g_v56_diag.rung4_may_count ||
+           g_v56_diag.cave_clean_for_ladder == 0;
+}
+
+/* Watcher thread. Bounded: family titles only, never while an
+ * E x F capture is scanning, one settled scan per pid, at most
+ * 3 rounds per pid with 10 s cooldown. */
+void gta6_v54_maybe_collect(const char *title_id) {
+    if (!title_id || !kbm_v31_is_family_title(title_id)) return;
+    uint64_t now = mono();
+    pthread_mutex_lock(&g_v54_lock);
+    if (!g_v54_init) {
+        kbm_v54_diag_default(&g_v54_diag);
+        kbm_v55_diag_default(&g_v55_diag);
+        kbm_v56_diag_default(&g_v56_diag);
+        g_v54_init = 1;
+    }
+    int busy = g_v54_running ||
+               v54_scan_settled_locked(title_id) ||
+               g_v54_rounds >= 3 ||
+               (g_v54_last_try_ns &&
+                now - g_v54_last_try_ns < 10000000000ull);
+    pthread_mutex_unlock(&g_v54_lock);
+    if (busy) return;
+    pthread_mutex_lock(&g_exf_lock);
+    int exf_busy = g_exf.running;
+    pthread_mutex_unlock(&g_exf_lock);
+    if (exf_busy) return;
+
+    ExfWork *w = exf_zalloc(1, sizeof *w);
+    if (!w) return;
+    pthread_mutex_lock(&g_lock6);
+    if (g_pid > 0 && alive()) {
+        w->id.pid = g_pid;
+        w->id.base = g_base;
+        w->id.cr3 = g_cr3;
+        w->dmap = g_dmap;
+        snprintf(w->id.title_id, sizeof w->id.title_id, "%s",
+                 GTA6_TITLE_ID);
+    }
+    pthread_mutex_unlock(&g_lock6);
+    if (!w->id.pid) {
+        char collect_tid[16] = "";
+        pid_t pid = find_gta_family_collect(collect_tid);
+        uint32_t h = 0;
+        intptr_t b = 0;
+        uint64_t dmap = 0, cr3 = 0;
+        if (pid > 0 && !kernel_dynlib_handle(pid, "eboot.bin", &h))
+            b = kernel_dynlib_mapbase_addr(pid, h);
+        if (b > 0) cr3 = proc_cr3(pid, &dmap);
+        if (!cr3 || strcmp(collect_tid, title_id)) {
+            free(w);
+            return;
+        }
+        w->id.pid = pid;
+        w->id.base = (uint64_t)b;
+        w->id.cr3 = cr3;
+        w->dmap = dmap;
+        snprintf(w->id.title_id, sizeof w->id.title_id, "%s",
+                 collect_tid);
+    } else if (strcmp(w->id.title_id, title_id)) {
+        free(w);
+        return;
+    }
+    pthread_mutex_lock(&g_v54_lock);
+    if (g_v54_running || (g_v54_pid == w->id.pid &&
+                          v54_scan_settled_locked(title_id))) {
+        pthread_mutex_unlock(&g_v54_lock);
+        free(w);
+        return;
+    }
+    if (g_v54_pid != w->id.pid) {
+        g_v54_pid = w->id.pid;
+        g_v54_rounds = 0;
+    }
+    ++g_v54_rounds;
+    g_v54_last_try_ns = now;
+    g_v54_running = 1;
+    pthread_mutex_unlock(&g_v54_lock);
+    pthread_t th;
+    if (pthread_create(&th, NULL, v54_worker, w) != 0) {
+        pthread_mutex_lock(&g_v54_lock);
+        g_v54_running = 0;
+        pthread_mutex_unlock(&g_v54_lock);
+        free(w);
+        return;
+    }
+    pthread_detach(th);
+}
+
 
 void gta6_shutdown(void) {
     pthread_mutex_lock(&g_lock6);
@@ -1446,6 +2263,13 @@ void gta6_exf_summary(KbmV28Summary *out) {
     if (!g_exf_host_init) { kbm_exf_session_init(&g_exf_host); g_exf_host_init = 1; }
     kbm_v28_session_summary(&g_exf_host, out);
 }
+/* host: no console process to scan; honest not_collected. */
+void gta6_v54_maybe_collect(const char *title_id) { (void)title_id; }
+void gta6_v54_summary(KbmV54Diag *out) { kbm_v54_diag_default(out); }
+void gta6_v55_summary(KbmV55Diag *out) { kbm_v55_diag_default(out); }
+void gta6_v56_summary(KbmV56Diag *out) { kbm_v56_diag_default(out); }
+void gta6_v57_summary(KbmV57Diag *out) { kbm_v57_diag_default(out); }
+void gta6_v58_summary(KbmV58Diag *out) { kbm_v58_diag_default(out); }
 /* host tests: learned table lookup */
 int gta6_test_learned(uint32_t vt) { pthread_mutex_lock(&g_lock6); int l = learned_locked(vt); pthread_mutex_unlock(&g_lock6); return l; }
 #endif
