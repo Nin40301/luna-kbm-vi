@@ -1,4 +1,4 @@
-# LUNA KBM VI v93 — teste do Miguel (preset de acessibilidade)
+# LUNA KBM VI v94 — teste do Miguel (freio por toque)
 
 Não é a v100 e ainda não troca ícone. Faixa plug-and-play
 (v81–99). Nenhum PKG novo nesta versão: o PKG da v91 que
@@ -6,32 +6,34 @@ você já tem continua sendo o de testar agora.
 
 O que muda de verdade:
 
-1. **Preset de acessibilidade em 1 botão**: botão "Ligar
-   preset de acessibilidade (7 opções, fica salvo)" na
-   tela do teste. Um toque liga de uma vez TV legível +
-   mirar, correr, andar, agachar, roda de armas e
-   acelerar por toque. "Desligar preset" apaga as 7 e
-   volta a segurar tecla, igual à v92.
-2. **Fica salvo no console**: ligou uma vez, volta ligado
-   no próximo boot. Desligado é o padrão.
-3. Linha **"preset acessibilidade v93"** na tela do teste
-   mostra o veredito: `preset_all_on` (7/7 ligadas),
-   `preset_all_off` (0/7), `preset_partial` (algumas,
-   nomeando quais faltam) ou `save_pending` (salvar
-   falhou, a LUNA tenta de novo sozinha). Anti-judder e
-   ícones não entram no preset.
+1. **Freio por toque**: botão "Ligar freio por toque
+   (fica salvo)" na tela do teste. Ligado, no carro/moto/
+   barco um toque no S trava o freio/ré e você pode
+   soltar a tecla; outro toque no S solta. Apertar o W
+   (acelerador) ou o Espaço (freio de mão) também solta
+   na hora. Desligado é o padrão: segurar o S freia,
+   igual à v93.
+2. **Junto com acelerar por toque**: tocar W vai, tocar
+   S para. Nunca os dois travados ao mesmo tempo.
+3. **Preset de acessibilidade agora tem 8 opções**: TV
+   legível + os 7 por toque (mirar, correr, andar,
+   agachar, roda de armas, acelerar e freio).
+4. Linha **"freio por toque v94"** na tela do teste
+   mostra o veredito: `brake_latched` (freio travado),
+   `on_saved`/`on_restored` (ligado e salvo / voltou do
+   boot anterior), `off_saved` ou `save_pending` (salvar
+   falhou, a LUNA tenta de novo sozinha).
 
 Roteiro (quando esta versão for para PKG):
 
 1. Instalar, abrir a tela do teste (F10/F11).
-2. Foto da linha v93 (esperado `preset_all_off` ou o
-   parcial que você já tinha ligado na mão).
-3. Apertar "Ligar preset de acessibilidade". Foto da
-   linha v93 (`preset_all_on`, 7/7) e conferir as linhas
-   v86–v92 todas ligadas.
-4. Jogar: mirar/correr/andar/agachar/roda por toque a pé
-   e acelerar por toque no carro, sem segurar tecla.
-5. Reiniciar o PS5, abrir a tela do teste sem ligar nada:
-   foto da linha v93 (esperado `preset_all_on` de novo).
-6. Desligar o preset e confirmar que voltou a segurar
-   tecla (0/7).
+2. Foto da linha v94 (esperado `off_saved`).
+3. Ligar o freio por toque (ou o preset de 8 opções).
+   Entrar num carro, tocar o S e soltar: foto da linha
+   v94 (`brake_latched`) com o carro freando/dando ré
+   sem segurar tecla.
+4. Apertar o W: o freio solta e o carro sai. Tocar o S
+   de novo trava, tocar de novo solta.
+5. Reiniciar o PS5, abrir a tela do teste sem ligar
+   nada: foto da linha v94 (esperado `on_restored`).
+6. Desligar e confirmar que voltou a segurar o S.

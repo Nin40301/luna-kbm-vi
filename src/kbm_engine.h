@@ -147,6 +147,7 @@ typedef struct {
     int crouch_toggle;   /* v90: 1 = Ctrl press toggles foot crouch (Circle latch); 0 = hold, v89 identity */
     int weapon_wheel_toggle; /* v91: 1 = Tab press toggles weapon wheel (L1 latch); 0 = hold, v90 identity */
     int cruise_toggle;   /* v92: 1 = W press toggles driver throttle (R2 latch, car/moto/boat); 0 = hold, v91 identity */
+    int brake_toggle;    /* v94: 1 = S press toggles driver brake/reverse (L2 latch, car/moto/boat); 0 = hold, v93 identity */
 } KbmMapping;
 
 typedef struct {
@@ -224,6 +225,8 @@ typedef struct {
                            * held (modifier chord revert); 0 = none */
     int cruise_latched;  /* v92 toggle-cruise logical throttle state (driver layers) */
     uint64_t cruise_latch_presses, cruise_latch_resets, cruise_latch_cancels; /* v92 diagnostics; cancels = brake/handbrake */
+    int brake_latched;   /* v94 toggle-brake logical brake/reverse state (driver layers) */
+    uint64_t brake_latch_presses, brake_latch_resets, brake_latch_cancels; /* v94 diagnostics; cancels = throttle/handbrake */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);
@@ -323,5 +326,13 @@ int  kbm_cruise_is_down(const KbmEngine *e);
  * also ignores a currently held W until it is released
  * (preference change mid-hold must not reinterpret it). */
 void kbm_cruise_toggle_reset(KbmEngine *e, int suppress_physical);
+/* v94 effective brake: the latch when toggle brake is on
+ * and eligible (car/moto/boat, S maps to plain L2 and W to
+ * plain R2), else physical S. */
+int  kbm_brake_is_down(const KbmEngine *e);
+/* v94 safety clear of the brake latch. suppress_physical=1
+ * also ignores a currently held S until it is released
+ * (preference change mid-hold must not reinterpret it). */
+void kbm_brake_toggle_reset(KbmEngine *e, int suppress_physical);
 void kbm_capture_arm(KbmEngine *e);
 void kbm_capture_cancel(KbmEngine *e);

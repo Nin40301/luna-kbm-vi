@@ -853,7 +853,19 @@ try:
     assert v93["verdict"] == "not_collected", v93
     assert v93["collected"] == 0 and v93["on_count"] == 0, v93
     assert v93["saved_on_count"] == 0 and v93["save_pending"] == 0, v93
-    assert v93["live"] == [0]*7 and v93["saved"] == [0]*7, v93
+    assert v93["live"] == [0]*8 and v93["saved"] == [0]*8, v93
+    # v94 toggle brake: no bridge on host, honest
+    # not_collected, never on by default; endpoint refuses.
+    v94 = pi["v35"]["v94"]
+    assert v94["verdict"] == "not_collected", v94
+    assert v94["collected"] == 0 and v94["live"] == 0, v94
+    assert v94["saved"] == 0 and v94["restored_on"] == 0, v94
+    assert v94["latch_active"] == 0 and v94["physical_down"] == 0, v94
+    assert v94["save_pending"] == 0 and v94["toggles"] == 0, v94
+    assert v94["latch_presses"] == 0 and v94["latch_resets"] == 0, v94
+    assert v94["latch_cancels"] == 0, v94
+    s, bad = api("/api/brake_toggle?action=on")
+    assert not bad["ok"], bad
     s, bad = api("/api/cruise_toggle?action=on")
     assert not bad["ok"], bad
     assert pi2["v35"]["v64"]["baseline_present"] == 0, pi2["v35"]["v64"]

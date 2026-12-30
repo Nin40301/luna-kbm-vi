@@ -3,7 +3,12 @@
 Cópia `app-v92 → app-v93`, v92 intacta (ELF conferido
 `c8f0dd7c…` antes/depois). KBM **0.111.0**. **Nenhum PKG
 novo gerado** (PKG da v91 já entregue ao Miguel para
-teste). Não é a v100, não troca ícone, nada escrito no
+teste). GitHub publicado com a autorização ampla: fonte
+sincronizada sem binários/segredos (670 arquivos,
+varredura de segredos 0, nenhum .elf/.pkg/.zip),
+commit remoto `26db754309b90d4c25cea9f0e314d8f00a3c55ec`
+verificado pelo helper (tree confere, 670 blobs).
+Não é a v100, não troca ícone, nada escrito no
 PS5, coleta E×F intacta.
 
 ## Gap fechado

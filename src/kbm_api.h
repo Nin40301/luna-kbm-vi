@@ -45,6 +45,7 @@
 #include "kbm_v91.h"
 #include "kbm_v92.h"
 #include "kbm_v93.h"
+#include "kbm_v94.h"
 
 typedef struct {
     int n;
@@ -340,10 +341,16 @@ typedef struct {
     void (*v92_summary)(void *user, KbmV92Diag *out);
     int (*v92_command)(void *user, const char *action,
                        int distance_cm_x10, char *msg, size_t n);
-    /* v93: accessibility preset in one button (v86-v92 set).
+    /* v93: accessibility preset in one button (v86-v92+v94 set).
      * NULL = not_collected / command unavailable. */
     void (*v93_summary)(void *user, KbmV93Diag *out);
     int (*v93_command)(void *user, const char *action,
+                       int distance_cm_x10, char *msg, size_t n);
+    /* v94: toggle brake remembered across boots.
+     * NULL = not_collected / command unavailable. Default off.
+     * Appended at the end: positional initializers keep working. */
+    void (*v94_summary)(void *user, KbmV94Diag *out);
+    int (*v94_command)(void *user, const char *action,
                        int distance_cm_x10, char *msg, size_t n);
 } KbmApi;
 

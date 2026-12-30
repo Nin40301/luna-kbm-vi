@@ -67,6 +67,7 @@
 #include "kbm_v91.h"
 #include "kbm_v92.h"
 #include "kbm_v93.h"
+#include "kbm_v94.h"
 #include "kbm_v74.h"
 #include "kbm_v75.h"
 #include "kbm_v76.h"
@@ -108,7 +109,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.111.0"
+#define KBM_VERSION "0.112.0"
 static KbmV33 g_v33;            /* v33 context/layer arbiter */
 static int g_v33_init_done = 0;
 static unsigned g_v33_seen_seq = 0;
@@ -447,6 +448,11 @@ static pthread_mutex_t g_v91_lock = PTHREAD_MUTEX_INITIALIZER;
 static KbmV92State g_v92_state;
 static int g_v92_state_init = 0;
 static pthread_mutex_t g_v92_lock = PTHREAD_MUTEX_INITIALIZER;
+/* v94: toggle-brake preference (saved vs live). Same lock
+ * contract as v92; the latch itself lives in the engine. */
+static KbmV94State g_v94_state;
+static int g_v94_state_init = 0;
+static pthread_mutex_t g_v94_lock = PTHREAD_MUTEX_INITIALIZER;
 /* v74: still-mouse jitter session. Same lock contract as v69/v70;
  * fed the same raw counts, read-only, applies nothing. */
 static KbmV74State g_v74_state;
@@ -1932,7 +1938,86 @@ static int api_v92_command(void *u, const char *action,
     return rc;
 }
 
-/* v93 summary: preset state over the seven v86-v92
+/* v94 summary: saved vs live toggle-brake preference plus the
+ * engine latch. Runs under the API lock (g_lock), so reading
+ * g_engine here is safe; the preference copy takes its own
+ * lock briefly, same shape as v92. */
+static void api_v94_summary(void *u, KbmV94Diag *out) {
+    (void)u;
+    pthread_mutex_lock(&g_v94_lock);
+    if (!g_v94_state_init) {
+        kbm_v94_init(&g_v94_state, 0);
+        g_v94_state_init = 1;
+    }
+    KbmV94State copy = g_v94_state;
+    pthread_mutex_unlock(&g_v94_lock);
+    kbm_v94_diag(&copy, 1, g_engine.brake_latched,
+                 kbm_is_down(&g_engine, KBM_KEY_S),
+                 g_engine.brake_latch_presses,
+                 g_engine.brake_latch_resets,
+                 g_engine.brake_latch_cancels, out);
+}
+/* v94 command: on/off/status, token-gated in kbm_api.c.
+ * The engine flag flips under g_lock and any latch/held S
+ * is cleared, so changing the preference mid-hold never
+ * reinterprets the hold; the choice is saved like v92. */
+static int api_v94_command(void *u, const char *action,
+                           int distance_cm_x10, char *msg, size_t n) {
+    (void)u; (void)distance_cm_x10;
+    if (!action) action = "status";
+    int want = -1;
+    pthread_mutex_lock(&g_v94_lock);
+    if (!g_v94_state_init) {
+        kbm_v94_init(&g_v94_state, 0);
+        g_v94_state_init = 1;
+    }
+    int rc = 0;
+    if (!strcmp(action, "on")) {
+        want = 1;
+        kbm_v94_set_live(&g_v94_state, 1);
+    } else if (!strcmp(action, "off")) {
+        want = 0;
+        kbm_v94_set_live(&g_v94_state, 0);
+    } else if (!strcmp(action, "status")) {
+        KbmV94Diag d94;
+        kbm_v94_diag(&g_v94_state, 1, 0, 0, 0, 0, 0, &d94);
+        snprintf(msg, n, "freio por toque: %s; %s", d94.verdict,
+                 d94.next_action_pt);
+    } else {
+        snprintf(msg, n, "ação inválida: on, off ou status");
+        rc = -1;
+    }
+    int live_now = g_v94_state.live;
+    pthread_mutex_unlock(&g_v94_lock);
+    if (rc == 0 && want >= 0) {
+        /* Locks sequential, never nested (same as v92). */
+        pthread_mutex_lock(&g_lock);
+        g_cfg.brake_toggle = want;
+        g_engine.map.brake_toggle = want;
+        kbm_brake_toggle_reset(&g_engine, 1);
+        g_cfg_dirty = 1;
+        pthread_mutex_unlock(&g_lock);
+        int saved = save_config(); /* success syncs v94 inside */
+        if (!saved) {
+            pthread_mutex_lock(&g_v94_lock);
+            kbm_v94_record_save(&g_v94_state, 0);
+            pthread_mutex_unlock(&g_v94_lock);
+        }
+        if (want && saved)
+            snprintf(msg, n, "freio por toque LIGADO e salvo: no carro/moto/barco um toque no S trava o freio/ré, outro toque ou o acelerador solta, também no próximo boot");
+        else if (want)
+            snprintf(msg, n, "freio por toque LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+        else if (saved)
+            snprintf(msg, n, "freio por toque DESLIGADO e salvo: segurar o S freia, também no próximo boot");
+        else
+            snprintf(msg, n, "freio por toque DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
+    }
+    if (rc == 0)
+        KLOG("v94 brake-toggle action=%s live=%d\n", action, live_now);
+    return rc;
+}
+
+/* v93 summary: preset state over the eight v86-v92+v94
  * preferences. Runs under the API lock (g_lock), so g_cfg
  * holds the live values; each saved value is copied under
  * its own lock briefly, locks sequential never nested. */
@@ -1946,6 +2031,7 @@ static void api_v93_summary(void *u, KbmV93Diag *out) {
     live[KBM_V93_CROUCH] = g_cfg.crouch_toggle;
     live[KBM_V93_WHEEL] = g_cfg.weapon_wheel_toggle;
     live[KBM_V93_CRUISE] = g_cfg.cruise_toggle;
+    live[KBM_V93_BRAKE] = g_cfg.brake_toggle;
 #define V93_SAVED(idx, ver) do { \
     pthread_mutex_lock(&g_v##ver##_lock); \
     saved[idx] = g_v##ver##_state_init ? g_v##ver##_state.saved \
@@ -1958,11 +2044,12 @@ static void api_v93_summary(void *u, KbmV93Diag *out) {
     V93_SAVED(KBM_V93_CROUCH, 90);
     V93_SAVED(KBM_V93_WHEEL, 91);
     V93_SAVED(KBM_V93_CRUISE, 92);
+    V93_SAVED(KBM_V93_BRAKE, 94);
 #undef V93_SAVED
     kbm_v93_diag(live, saved, 1, out);
 }
 /* v93 command: on/off/status, token-gated in kbm_api.c.
- * On turns the whole v86-v92 set on, off turns it all
+ * On turns the whole v86-v92+v94 set on, off turns it all
  * off, exactly as pressing each button; every individual
  * preference state is synced and saved through the same
  * atomic config path. Anti-judder and prompt icons are
@@ -1979,7 +2066,7 @@ static int api_v93_command(void *u, const char *action,
         pthread_mutex_lock(&g_lock);
         api_v93_summary(NULL, &d93);
         pthread_mutex_unlock(&g_lock);
-        snprintf(msg, n, "preset de acessibilidade: %s (%d de 7); %s",
+        snprintf(msg, n, "preset de acessibilidade: %s (%d de 8); %s",
                  d93.verdict, d93.on_count, d93.next_action_pt);
     } else {
         snprintf(msg, n, "ação inválida: on, off ou status");
@@ -2001,6 +2088,7 @@ static int api_v93_command(void *u, const char *action,
         V93_SET_LIVE(90);
         V93_SET_LIVE(91);
         V93_SET_LIVE(92);
+        V93_SET_LIVE(94);
 #undef V93_SET_LIVE
         pthread_mutex_lock(&g_lock);
         g_cfg.tv_readable = want;
@@ -2022,9 +2110,12 @@ static int api_v93_command(void *u, const char *action,
         g_cfg.cruise_toggle = want;
         g_engine.map.cruise_toggle = want;
         kbm_cruise_toggle_reset(&g_engine, 1);
+        g_cfg.brake_toggle = want;
+        g_engine.map.brake_toggle = want;
+        kbm_brake_toggle_reset(&g_engine, 1);
         g_cfg_dirty = 1;
         pthread_mutex_unlock(&g_lock);
-        int saved = save_config(); /* success syncs v86-v92 inside */
+        int saved = save_config(); /* success syncs v86-v92+v94 inside */
         if (!saved) {
 #define V93_SAVE_FAIL(ver) do { \
     pthread_mutex_lock(&g_v##ver##_lock); \
@@ -2037,14 +2128,15 @@ static int api_v93_command(void *u, const char *action,
             V93_SAVE_FAIL(90);
             V93_SAVE_FAIL(91);
             V93_SAVE_FAIL(92);
+            V93_SAVE_FAIL(94);
 #undef V93_SAVE_FAIL
         }
         if (want && saved)
-            snprintf(msg, n, "preset de acessibilidade LIGADO e salvo: TV legível e os 6 por toque ligados, também no próximo boot");
+            snprintf(msg, n, "preset de acessibilidade LIGADO e salvo: TV legível e os 7 por toque ligados, também no próximo boot");
         else if (want)
             snprintf(msg, n, "preset de acessibilidade LIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
         else if (saved)
-            snprintf(msg, n, "preset de acessibilidade DESLIGADO e salvo: segurar as teclas igual à v92, também no próximo boot");
+            snprintf(msg, n, "preset de acessibilidade DESLIGADO e salvo: segurar as teclas igual à v93, também no próximo boot");
         else
             snprintf(msg, n, "preset de acessibilidade DESLIGADO agora, mas salvar falhou; a LUNA tenta de novo sozinha");
     }
@@ -2914,6 +3006,7 @@ static void apply_profile_locked(const char *title) {
     m.crouch_toggle = g_cfg.crouch_toggle; /* v90 global preference */
     m.weapon_wheel_toggle = g_cfg.weapon_wheel_toggle; /* v91 global preference */
     m.cruise_toggle = g_cfg.cruise_toggle; /* v92 global preference */
+    m.brake_toggle = g_cfg.brake_toggle; /* v94 global preference */
     g_engine.map = m;
     kbm_set_layer(&g_engine, g_engine.layer);   /* back to on foot if this profile has no layers */
     g_rt.has_layers = m.has_layers ? (int)m.layers : 0;
@@ -3001,6 +3094,7 @@ static int save_config(void) {
     int ct_saved = g_cfg.crouch_toggle; /* v90: value this write carries */
     int ww_saved = g_cfg.weapon_wheel_toggle; /* v91: value this write carries */
     int cr_saved = g_cfg.cruise_toggle; /* v92: value this write carries */
+    int br_saved = g_cfg.brake_toggle; /* v94: value this write carries */
     if (n > 0) g_cfg_dirty = 0; /* keep dirty on overflow so it can retry */
     pthread_mutex_unlock(&g_lock);
     if (n <= 0) { KLOG("config too large to save\n"); return 0; }
@@ -3087,6 +3181,11 @@ static int save_config(void) {
             cr_saved == g_v92_state.live)
             kbm_v92_record_save(&g_v92_state, 1);
         pthread_mutex_unlock(&g_v92_lock);
+        pthread_mutex_lock(&g_v94_lock);
+        if (g_v94_state_init && g_v94_state.save_pending &&
+            br_saved == g_v94_state.live)
+            kbm_v94_record_save(&g_v94_state, 1);
+        pthread_mutex_unlock(&g_v94_lock);
     }
     return 1;
 }
@@ -4179,13 +4278,31 @@ static void *inject_thread(void *unused) {
                          (unsigned long long)d92.saves_ok,
                          (unsigned long long)d92.saves_failed);
             }
+            {   /* v94 remembered-preference window, INJECT cadence */
+                KbmV94Diag d94;
+                pthread_mutex_lock(&g_lock);
+                api_v94_summary(NULL, &d94);
+                pthread_mutex_unlock(&g_lock);
+                if (d94.restored_on || d94.toggles || d94.save_pending ||
+                    d94.latch_presses)
+                    KLOG("v94 braketoggle verdict=%s saved=%d live=%d latch=%d physical=%d presses=%llu resets=%llu cancels=%llu restored_on=%d save_pending=%d toggles=%llu saves_ok=%llu saves_failed=%llu\n",
+                         d94.verdict, d94.saved, d94.live,
+                         d94.latch_active, d94.physical_down,
+                         (unsigned long long)d94.latch_presses,
+                         (unsigned long long)d94.latch_resets,
+                         (unsigned long long)d94.latch_cancels,
+                         d94.restored_on, d94.save_pending,
+                         (unsigned long long)d94.toggles,
+                         (unsigned long long)d94.saves_ok,
+                         (unsigned long long)d94.saves_failed);
+            }
             {   /* v93 preset window, INJECT cadence */
                 KbmV93Diag d93;
                 pthread_mutex_lock(&g_lock);
                 api_v93_summary(NULL, &d93);
                 pthread_mutex_unlock(&g_lock);
                 if (d93.on_count || d93.save_pending)
-                    KLOG("v93 accesspreset verdict=%s on=%d/7 saved_on=%d save_pending=%d missing=%s\n",
+                    KLOG("v93 accesspreset verdict=%s on=%d/8 saved_on=%d save_pending=%d missing=%s\n",
                          d93.verdict, d93.on_count, d93.saved_on_count,
                          d93.save_pending, d93.missing_pt);
             }
@@ -8012,6 +8129,16 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
         KLOG("v92 cruise-toggle restored=%s (saved in config)\n",
              g_cfg.cruise_toggle ? "on" : "off");
     }
+    {   /* v94: restore the remembered toggle brake before the
+         * first frame; default saved=0 = hold-S (v93).
+         * apply_profile_locked below carries it into the map. */
+        pthread_mutex_lock(&g_v94_lock);
+        kbm_v94_init(&g_v94_state, g_cfg.brake_toggle);
+        g_v94_state_init = 1;
+        pthread_mutex_unlock(&g_v94_lock);
+        KLOG("v94 brake-toggle restored=%s (saved in config)\n",
+             g_cfg.brake_toggle ? "on" : "off");
+    }
     if (g_cfg.input_repair_applied)
         NOTIFY("LUNA KBM VI: mapa reparado na v16. Confira WASD na tela de teste (F10).");
     read_launch_hint();
@@ -8092,6 +8219,8 @@ int kbm_bridge_start(kbm_inject_cb inject, kbm_notify_cb notify) {
     g_api.v92_command = api_v92_command;
     g_api.v93_summary = api_v93_summary;
     g_api.v93_command = api_v93_command;
+    g_api.v94_summary = api_v94_summary;
+    g_api.v94_command = api_v94_command;
     g_api.v74_summary = api_v74_summary;
     g_api.v74_command = api_v74_command;
     g_api.v75_summary = api_v75_summary;
