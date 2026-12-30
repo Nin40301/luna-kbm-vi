@@ -90,6 +90,8 @@ int kbm_v28_session_serialize(const KbmExfSession *s, uint8_t *buf,
     w_u32(&w, z->cov.labelled_neg);
     w_u32(&w, z->cov.repeats_e); w_u32(&w, z->cov.repeats_f);
     w_u32(&w, z->cov.boots); w_u32(&w, z->cov.divergences);
+    w_u32(&w, z->cov.labelled_n); w_u32(&w, z->cov.labelled_v);
+    w_u32(&w, z->cov.labelled_m);
     w_u32(&w, (uint32_t)z->finished);
     for (int i = 0; i < 4; i++) w_u32(&w, z->boot_ids[i]);
     w_u32(&w, z->rotation_idx);
@@ -164,7 +166,8 @@ int kbm_v28_session_deserialize(KbmExfSession *s, const uint8_t *buf,
         return 0;
     }
     Rd r = { buf, len - 8, 8, 0 };
-    if (r_u32(&r) != KBM_V28_SESSION_FORMAT) r.err = 1;
+    uint32_t fmt = r_u32(&r);
+    if (fmt != 1 && fmt != KBM_V28_SESSION_FORMAT) r.err = 1;
     KbmExfWizard *z = &s->wizard;
     uint32_t scene = r_u32(&r);
     if (scene >= KBM_EXF_SCENE_COUNT) r.err = 1;
@@ -174,6 +177,11 @@ int kbm_v28_session_deserialize(KbmExfSession *s, const uint8_t *buf,
     z->cov.labelled_neg = r_u32(&r);
     z->cov.repeats_e = r_u32(&r); z->cov.repeats_f = r_u32(&r);
     z->cov.boots = r_u32(&r); z->cov.divergences = r_u32(&r);
+    if (fmt >= 2) {
+        z->cov.labelled_n = r_u32(&r);
+        z->cov.labelled_v = r_u32(&r);
+        z->cov.labelled_m = r_u32(&r);
+    }
     if (z->cov.labelled_e > 100000 || z->cov.labelled_f > 100000 ||
         z->cov.labelled_neg > 100000 || z->cov.boots > 4)
         r.err = 1;
@@ -283,6 +291,18 @@ int kbm_v28_session_undo_last(KbmExfSession *s) {
             if (cov->labelled_f) cov->labelled_f--;
             if (cov->repeats_f > cov->labelled_f)
                 cov->repeats_f = cov->labelled_f;
+            break;
+        case KBM_EXF_SCENE_N:
+            if (cov->labelled_neg) cov->labelled_neg--;
+            if (cov->labelled_n) cov->labelled_n--;
+            break;
+        case KBM_EXF_SCENE_V:
+            if (cov->labelled_neg) cov->labelled_neg--;
+            if (cov->labelled_v) cov->labelled_v--;
+            break;
+        case KBM_EXF_SCENE_M:
+            if (cov->labelled_neg) cov->labelled_neg--;
+            if (cov->labelled_m) cov->labelled_m--;
             break;
         default:
             if (cov->labelled_neg) cov->labelled_neg--;

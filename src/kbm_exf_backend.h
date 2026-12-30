@@ -45,6 +45,7 @@ typedef struct {
     uint64_t bytes_read;
     uint64_t vmas_scanned, vmas_refused;
     int truncated;          /* total/page cap hit: partial coverage */
+    int partial;            /* v29: time_cap, stored, never labelled */
     char reason[24];        /* guarded-scan reason */
     KbmExfPageHash *pages;  /* owned, sorted by addr */
     size_t page_count;
@@ -59,7 +60,8 @@ typedef struct {
 } KbmExfVmmapSummary;
 
 typedef struct {
-    uint64_t addr;
+    uint64_t addr;          /* v29: offset from image base when key_is_offset */
+    int key_is_offset;
     uint64_t hash_e, hash_f, hash_n;
     unsigned n_e, n_f, n_n, n_v, n_m;
     int survives;
@@ -120,6 +122,10 @@ int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap);
  * written to out (<= max). Survivors first, then by addr. */
 size_t kbm_exf_session_candidates(const KbmExfSession *s,
                                   KbmExfPageCandidate *out, size_t max);
+/* v29: same, plus count of pre-filtered candidates dropped by cap. */
+size_t kbm_exf_session_candidates_ex(const KbmExfSession *s,
+                                     KbmExfPageCandidate *out, size_t max,
+                                     size_t *dropped);
 
 /* JSON status for UI/API: wizard, coverage, vmmap, captures,
  * candidate summary. Returns length or -1 on overflow. */

@@ -100,8 +100,17 @@ static int cmp_page(const void *a, const void *b) {
 
 int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap) {
     if (!s || !cap) return 0;
+    /* v29: finished collection is locked: export/reset before more
+     * captures can evict proven evidence. */
+    if (s->wizard.finished) {
+        s->captures_rejected++;
+        snprintf(s->last_reason, sizeof s->last_reason,
+                 "rejected:collection_complete");
+        return 0;
+    }
+    int partial = !strcmp(cap->reason, "time_cap");
     int scan_ok = !strcmp(cap->reason, "ok") ||
-                  !strcmp(cap->reason, "total_cap");
+                  !strcmp(cap->reason, "total_cap") || partial;
     if (!scan_ok || !cap->pages || cap->page_count == 0 ||
         cap->scene < 0 || cap->scene >= KBM_EXF_SCENE_COUNT) {
         s->captures_rejected++;
@@ -120,12 +129,29 @@ int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap) {
     }
     cap->page_count = w;
 
+    cap->partial = partial;
     unsigned slot = s->capture_count[cap->scene];
     if (slot >= KBM_EXF_MAX_CAPTURES_PER_SCENE) {
-        /* Keep the newest evidence: evict oldest of this scene. */
-        free(s->captures[cap->scene][0].pages);
-        memmove(&s->captures[cap->scene][0], &s->captures[cap->scene][1],
-                sizeof(KbmExfCapture) * (KBM_EXF_MAX_CAPTURES_PER_SCENE - 1));
+        /* v29 boot-diverse eviction: never evict the only capture of
+         * a boot while another boot has a duplicate in this scene. */
+        unsigned victim = 0;
+        for (unsigned i = 0; i < KBM_EXF_MAX_CAPTURES_PER_SCENE; i++) {
+            unsigned same = 0;
+            for (unsigned k = 0; k < KBM_EXF_MAX_CAPTURES_PER_SCENE; k++)
+                if (s->captures[cap->scene][k].boot_id ==
+                    s->captures[cap->scene][i].boot_id)
+                    same++;
+            if (same > 1 || s->captures[cap->scene][i].boot_id ==
+                                cap->boot_id) {
+                victim = i;
+                break;
+            }
+        }
+        free(s->captures[cap->scene][victim].pages);
+        memmove(&s->captures[cap->scene][victim],
+                &s->captures[cap->scene][victim + 1],
+                sizeof(KbmExfCapture) *
+                    (KBM_EXF_MAX_CAPTURES_PER_SCENE - victim - 1));
         slot = KBM_EXF_MAX_CAPTURES_PER_SCENE - 1;
     } else {
         s->capture_count[cap->scene]++;
@@ -134,11 +160,13 @@ int kbm_exf_session_accept(KbmExfSession *s, KbmExfCapture *cap) {
     cap->pages = NULL;
     cap->page_count = 0;
     s->captures_accepted++;
-    snprintf(s->last_reason, sizeof s->last_reason, "accepted:%s",
+    snprintf(s->last_reason, sizeof s->last_reason, "%s:%s",
+             partial ? "accepted_partial" : "accepted",
              kbm_exf_scene_name(s->captures[cap->scene][slot].scene));
     /* Wizard only advances when the capture is the scene it asked
      * for; out-of-order manual captures still store evidence. */
-    int advanced =
+    /* Partial (time_cap) evidence is stored but never labelled. */
+    int advanced = !partial &&
         s->captures[cap->scene][slot].scene == s->wizard.scene;
     if (advanced)
         kbm_exf_wizard_record(&s->wizard,
@@ -178,19 +206,63 @@ static int cmp_candidate(const void *a, const void *b) {
     return x->addr < y->addr ? -1 : x->addr > y->addr;
 }
 
-size_t kbm_exf_session_candidates(const KbmExfSession *s,
-                                  KbmExfPageCandidate *out, size_t max) {
+/* v29 candidate key: offset from image base when the page is inside
+ * the image window, so the same field survives ASLR between boots.
+ * Heap pages keep absolute addr and key_is_offset=0 (declared). */
+#define KBM_EXF_IMAGE_WINDOW 0x40000000ull
+static uint64_t capture_key(const KbmExfCapture *c, uint64_t addr,
+                            int *is_offset) {
+    if (c->identity.base && addr >= c->identity.base &&
+        addr - c->identity.base < KBM_EXF_IMAGE_WINDOW) {
+        *is_offset = 1;
+        return addr - c->identity.base;
+    }
+    *is_offset = 0;
+    return addr;
+}
+typedef struct { uint64_t key; int is_offset; } ExfKey;
+static int cmp_key(const void *a, const void *b) {
+    const ExfKey *x = a, *y = b;
+    if (x->key != y->key) return x->key < y->key ? -1 : 1;
+    return x->is_offset - y->is_offset;
+}
+
+size_t kbm_exf_session_candidates_ex(const KbmExfSession *s,
+                                     KbmExfPageCandidate *out, size_t max,
+                                     size_t *dropped) {
+    if (dropped) *dropped = 0;
     if (!s || !out || !max) return 0;
     if (!s->capture_count[KBM_EXF_SCENE_E] ||
         !s->capture_count[KBM_EXF_SCENE_F] ||
         !s->capture_count[KBM_EXF_SCENE_N])
         return 0;
-    /* Discovery set: pages of the first E capture. Verification runs
-     * the shared A-B-A differential over every stored capture. */
-    const KbmExfCapture *e0 = &s->captures[KBM_EXF_SCENE_E][0];
-    size_t found = 0;
-    for (size_t p = 0; p < e0->page_count; p++) {
-        uint64_t addr = e0->pages[p].addr;
+    /* Discovery set: union of E and F capture keys (v29; was first
+     * E capture only, by absolute address). */
+    size_t key_cap = 0;
+    for (int sc = KBM_EXF_SCENE_E; sc <= KBM_EXF_SCENE_F; sc++)
+        for (unsigned i = 0; i < s->capture_count[sc]; i++)
+            key_cap += s->captures[sc][i].page_count;
+    ExfKey *keys = malloc(key_cap * sizeof *keys);
+    if (!keys) return 0;
+    size_t nk = 0;
+    for (int sc = KBM_EXF_SCENE_E; sc <= KBM_EXF_SCENE_F; sc++)
+        for (unsigned i = 0; i < s->capture_count[sc]; i++) {
+            const KbmExfCapture *c = &s->captures[sc][i];
+            for (size_t p = 0; p < c->page_count; p++) {
+                int off;
+                keys[nk].key = capture_key(c, c->pages[p].addr, &off);
+                keys[nk].is_offset = off;
+                nk++;
+            }
+        }
+    kbm_exf_sort(keys, nk, sizeof *keys, cmp_key);
+    size_t found = 0, prefiltered = 0;
+    for (size_t p = 0; p < nk; p++) {
+        if (p && keys[p].key == keys[p - 1].key &&
+            keys[p].is_offset == keys[p - 1].is_offset)
+            continue;
+        uint64_t key = keys[p].key;
+        int key_is_offset = keys[p].is_offset;
         KbmExfSample samples[KBM_EXF_SCENE_COUNT *
                               KBM_EXF_MAX_CAPTURES_PER_SCENE];
         size_t ns = 0;
@@ -198,10 +270,14 @@ size_t kbm_exf_session_candidates(const KbmExfSession *s,
         for (int sc = 0; sc < KBM_EXF_SCENE_COUNT; sc++)
             for (unsigned i = 0; i < s->capture_count[sc]; i++) {
                 const KbmExfCapture *c = &s->captures[sc][i];
+                if (c->partial) continue; /* never labelled evidence */
+                uint64_t addr = key_is_offset && c->identity.base
+                                    ? c->identity.base + key
+                                    : key;
                 uint64_t h;
                 if (!capture_hash(c, addr, &h)) continue;
                 samples[ns].scene = (KbmExfScene)sc;
-                samples[ns].slot_id = addr;
+                samples[ns].slot_id = key;
                 samples[ns].value_hash = h;
                 samples[ns].boot_id = c->boot_id;
                 ns++;
@@ -209,13 +285,15 @@ size_t kbm_exf_session_candidates(const KbmExfSession *s,
                 if (sc == KBM_EXF_SCENE_F && !h_f) h_f = h;
                 if (sc == KBM_EXF_SCENE_N && !h_n) h_n = h;
             }
-        /* Cheap pre-filter: must differ E vs F and return in N. */
-        if (!h_f || !h_n || h_e == h_f || h_n == h_e || h_n == h_f)
+        if (!h_e || !h_f || !h_n || h_e == h_f || h_n == h_e ||
+            h_n == h_f)
             continue;
-        KbmExfCandidate d = kbm_exf_differential(samples, ns, addr);
+        prefiltered++;
+        KbmExfCandidate d = kbm_exf_differential(samples, ns, key);
         KbmExfPageCandidate pc;
         memset(&pc, 0, sizeof pc);
-        pc.addr = addr;
+        pc.addr = key;
+        pc.key_is_offset = key_is_offset;
         pc.hash_e = h_e; pc.hash_f = h_f; pc.hash_n = h_n;
         pc.n_e = d.n_e; pc.n_f = d.n_f; pc.n_n = d.n_n;
         pc.n_v = d.n_v; pc.n_m = d.n_m;
@@ -223,16 +301,23 @@ size_t kbm_exf_session_candidates(const KbmExfSession *s,
         pc.reason = d.reason;
         if (found < max) out[found++] = pc;
         else {
-            /* Keep survivors over non-survivors when full. */
             size_t worst = max;
             for (size_t i = 0; i < max; i++)
                 if (!out[i].survives) { worst = i; break; }
             if (pc.survives && worst < max) out[worst] = pc;
         }
     }
+    free(keys);
+    if (dropped) *dropped = prefiltered > found ? prefiltered - found : 0;
     kbm_exf_sort(out, found, sizeof *out, cmp_candidate);
     return found;
 }
+
+size_t kbm_exf_session_candidates(const KbmExfSession *s,
+                                  KbmExfPageCandidate *out, size_t max) {
+    return kbm_exf_session_candidates_ex(s, out, max, NULL);
+}
+
 
 /* ---- JSON ------------------------------------------------------------------ */
 
@@ -250,11 +335,13 @@ static void jw(Jw *j, const char *fmt, ...) {
 static void status_body(const KbmExfSession *s, Jw *j, int full) {
     const KbmExfCoverage *cov = &s->wizard.cov;
     KbmExfPageCandidate cands[KBM_EXF_MAX_CANDIDATES];
-    size_t nc = kbm_exf_session_candidates(s, cands,
-                                           KBM_EXF_MAX_CANDIDATES);
+    size_t dropped = 0;
+    size_t nc = kbm_exf_session_candidates_ex(s, cands,
+                                           KBM_EXF_MAX_CANDIDATES,
+                                           &dropped);
     size_t survivors = 0;
     for (size_t i = 0; i < nc; i++) survivors += cands[i].survives != 0;
-    jw(j, "{\"ok\":true,\"backend\":\"ps5_guarded_scanner\","
+    jw(j, "{\"ok\":true,\"schema_version\":2,\"backend\":\"ps5_guarded_scanner\","
           "\"running\":%d,\"running_scene\":\"%s\","
           "\"progress_bytes\":%llu,\"progress_pages\":%llu,"
           "\"last_reason\":\"%s\",\"captures_accepted\":%u,"
@@ -305,8 +392,9 @@ static void status_body(const KbmExfSession *s, Jw *j, int full) {
         }
         jw(j, "]");
     }
-    jw(j, "},\"candidates_total\":%zu,\"candidates_surviving\":%zu",
-       nc, survivors);
+    jw(j, "},\"candidates_total\":%zu,\"candidates_surviving\":%zu,"
+          "\"candidates_dropped\":%zu",
+       nc, survivors, dropped);
     if (full) {
         jw(j, ",\"candidates\":[");
         for (size_t i = 0; i < nc; i++) {

@@ -1,5 +1,12 @@
 # Changelog — LUNA KBM VI
 
+## v29 — candidato por offset, retenção por boot, janela rotativa
+
+- Chave do diferencial E×F é offset da base da imagem (sobrevive ao ASLR entre boots), descoberta pela união E∪F, `candidates_dropped` e export `schema_version:2`.
+- Evicção de capturas preserva os dois boots; parcial `time_cap` é guardado sem contar rótulo; janela do scanner gira a cada rotação do wizard.
+- Cobertura negativa por cena (N≥3 e M≥2 obrigatórios), persistência formato 2 (v1 aceito), trava ao concluir a coleta.
+- PKG Jogos 01.029.000, imports idênticos aos da v28. Ícone real segue dependente da coleta no console.
+
 ## v28 — coleta/sombra E×F estável (persistência entre boots)
 
 - Sessão de coleta E×F salva no console a cada captura aceita (`/data/ps5-control-hub/exf-session.bin`, hashes apenas, checksum+validação) e retomada automaticamente ao reabrir/reiniciar/reinstalar — a coleta de 2 boots deixa de apagar no reboot.

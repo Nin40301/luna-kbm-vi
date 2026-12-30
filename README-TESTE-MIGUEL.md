@@ -1,6 +1,6 @@
-# LUNA KBM VI v28 — teste do Miguel (coleta E×F estável)
+# LUNA KBM VI v29 — teste do Miguel (coleta E×F estável)
 
-Não é a v100 e ainda não troca ícone. A v28 faz a coleta completa
+Não é a v100 e ainda não troca ícone. A v29 faz a coleta completa
 ser possível: ela salva no console a cada captura e retoma sozinha
 ao reabrir/reiniciar. É essa coleta que libera a sombra (v29) e o
 primeiro ícone real (v30).
@@ -8,7 +8,7 @@ primeiro ícone real (v30).
 ## Instalar
 1. Backup do save. Desbloqueio normal e esperar
    `FPKG patch installed successfully`.
-2. Excluir a LUNA antiga, instalar só este PKG (Jogos, 01.028.000),
+2. Excluir a LUNA antiga, instalar só este PKG (Jogos, 01.029.000),
    abrir sem PSN. Ficar no GTA 01.002.001 offline.
 3. Confirmar que a tela guiada sobe (sem tela preta). Enter abre o GTA.
 
@@ -27,6 +27,6 @@ primeiro ícone real (v30).
    `luna-exf-hashes-candidatos.json` + foto da tela de progresso.
 
 ## Se travar
-Foto do erro + reboot. Rollback: excluir a v28 e reinstalar o PKG
+Foto do erro + reboot. Rollback: excluir a v29 e reinstalar o PKG
 v27 guardado. A coleta é somente leitura: não escreve no jogo nem
 no save.

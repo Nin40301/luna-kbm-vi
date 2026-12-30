@@ -23,7 +23,7 @@
 #include "kbm_exf_backend.h"
 
 #define KBM_V28_SESSION_MAGIC "LUNEXF28"
-#define KBM_V28_SESSION_FORMAT 1u
+#define KBM_V28_SESSION_FORMAT 2u
 /* Hard cap on the persisted blob: 20 captures x 16384 pages x 16 B
  * is ~5.2 MiB; anything bigger is refused, never truncated silently. */
 #define KBM_V28_MAX_BLOB (8u * 1024u * 1024u)

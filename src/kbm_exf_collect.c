@@ -424,6 +424,7 @@ int kbm_exf_coverage_met(const KbmExfCoverage *cov) {
            cov->repeats_e >= KBM_EXF_TARGET_REPEATS &&
            cov->repeats_f >= KBM_EXF_TARGET_REPEATS &&
            cov->boots >= KBM_EXF_TARGET_BOOTS &&
+           cov->labelled_n >= 3 && cov->labelled_m >= 2 &&
            cov->divergences == 0;
 }
 
@@ -464,6 +465,15 @@ KbmExfScene kbm_exf_wizard_record(KbmExfWizard *w, uint32_t boot_id) {
     case KBM_EXF_SCENE_F:
         w->cov.labelled_f++;
         if (w->cov.repeats_f < KBM_EXF_TARGET_REPEATS) w->cov.repeats_f++;
+        break;
+    case KBM_EXF_SCENE_N:
+        w->cov.labelled_neg++; w->cov.labelled_n++;
+        break;
+    case KBM_EXF_SCENE_V:
+        w->cov.labelled_neg++; w->cov.labelled_v++;
+        break;
+    case KBM_EXF_SCENE_M:
+        w->cov.labelled_neg++; w->cov.labelled_m++;
         break;
     default:
         w->cov.labelled_neg++;

@@ -1075,11 +1075,34 @@ static void *exf_worker(void *arg) {
                                         KBM_EXF_MAX_MS, &g_exf_cancel };
             uint64_t t0 = exf_now(NULL);
             const char *reason = "ok";
+            /* v29 rotating window: each full wizard rotation scans
+             * the next 64 MiB window of readable memory, so a prompt
+             * page beyond the first window is not a permanent blind
+             * spot. Scenes inside one rotation share the window. */
+            pthread_mutex_lock(&g_exf_lock);
+            uint64_t skip_bytes =
+                (uint64_t)((g_exf.captures_accepted / 8) % 4) *
+                KBM_EXF_MAX_PAGES_PER_CAPTURE * KBM_EXF_PAGE_BYTES;
+            pthread_mutex_unlock(&g_exf_lock);
+            uint64_t readable_bytes = 0;
+            for (size_t vi = 0; vi < w->vma_count; vi++)
+                if (kbm_exf_vma_readable(&w->vmas[vi]))
+                    readable_bytes += w->vmas[vi].end - w->vmas[vi].start;
+            if (readable_bytes <=
+                (uint64_t)KBM_EXF_MAX_PAGES_PER_CAPTURE *
+                    KBM_EXF_PAGE_BYTES)
+                skip_bytes = 0;
+            else if (skip_bytes >= readable_bytes)
+                skip_bytes = 0;
             for (size_t vi = 0; vi < w->vma_count; vi++) {
                 KbmExfVma v = w->vmas[vi];
                 if (!kbm_exf_vma_readable(&v)) { cap.vmas_refused++; continue; }
                 cap.vmas_scanned++;
                 for (uint64_t a = v.start; a < v.end; a += KBM_EXF_PAGE_BYTES) {
+                    if (skip_bytes >= KBM_EXF_PAGE_BYTES) {
+                        skip_bytes -= KBM_EXF_PAGE_BYTES;
+                        continue;
+                    }
                     if (g_exf_cancel) { reason = "cancelled"; goto done; }
                     if (exf_now(NULL) - t0 > KBM_EXF_MAX_MS) {
                         reason = "time_cap"; goto done;

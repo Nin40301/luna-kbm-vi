@@ -5,7 +5,7 @@ CORE := ../src/kbm_engine.c ../src/kbm_keys.c ../src/kbm_config.c ../src/kbm_cus
 GEN := ../src/kbm_builtin_gen.c ../src/kbm_builtin_gen.h
 
 .PHONY: all test clean
-all: test_v28 test_v27 test_v26 test_exf_backend test_kbm test_usbfs test_gta6_sim test_guided test_hidcompat test_luna test_prompt_icons test_v24 test_v25 test_prompt_render test_exf_collect
+all: test_v29 test_v28 test_v27 test_v26 test_exf_backend test_kbm test_usbfs test_gta6_sim test_guided test_hidcompat test_luna test_prompt_icons test_v24 test_v25 test_prompt_render test_exf_collect
 # generated sources (also done by build_wsl.sh)
 ../src/kbm_builtin_gen.c ../src/kbm_builtin_gen.h: ../tools/gen_builtin.py $(wildcard ../data/*.json ../data/profiles/*.json ../data/templates/*.json)
 	cd .. && python3 tools/gen_builtin.py
@@ -37,11 +37,14 @@ test_prompt_render: test_prompt_render.c ../src/kbm_prompt_render.c ../src/kbm_p
 	$(CC) $(CFLAGS) -o $@ test_prompt_render.c ../src/kbm_prompt_render.c
 test_exf_collect: test_exf_collect.c ../src/kbm_exf_collect.c ../src/kbm_exf_collect.h ../src/kbm_prompt_render.c
 	$(CC) $(CFLAGS) -o $@ test_exf_collect.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
+test_v29: test_v29.c ../src/kbm_v28.c ../src/kbm_exf_backend.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
+	$(CC) $(CFLAGS) -o $@ test_v29.c ../src/kbm_v28.c ../src/kbm_exf_backend.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
 test_v28: test_v28.c ../src/kbm_v28.c ../src/kbm_v28.h ../src/kbm_exf_backend.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
 	$(CC) $(CFLAGS) -o $@ test_v28.c ../src/kbm_v28.c ../src/kbm_exf_backend.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
 test_exf_backend: test_exf_backend.c ../src/kbm_exf_backend.c ../src/kbm_exf_backend.h ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
 	$(CC) $(CFLAGS) -o $@ test_exf_backend.c ../src/kbm_exf_backend.c ../src/kbm_exf_collect.c ../src/kbm_prompt_render.c
 test: all
+	./test_v29
 	./test_v28
 	./test_v27
 	./test_v26
@@ -60,7 +63,7 @@ test: all
 	./test_usbfs
 	python3 test_profile_v22.py
 clean:
-	rm -f test_v28 test_v27 test_v26 test_kbm test_usbfs test_gta6_sim test_guided test_hidcompat test_luna test_prompt_icons test_v24 test_v25 test_prompt_render test_exf_collect test_exf_backend gta6_sim.log config_test.json host_server host_config.ini ui_*.png
+	rm -f test_v29 test_v28 test_v27 test_v26 test_kbm test_usbfs test_gta6_sim test_guided test_hidcompat test_luna test_prompt_icons test_v24 test_v25 test_prompt_render test_exf_collect test_exf_backend gta6_sim.log config_test.json host_server host_config.ini ui_*.png
 
 host_server: host_server.c ../src/kbm_http.c ../src/kbm_api.c ../src/kbm_profiles_io.c $(CORE) ../src/kbm_webui_gen.h
 	$(CC) $(CFLAGS) -pthread -o $@ host_server.c ../src/kbm_http.c ../src/kbm_api.c ../src/kbm_profiles_io.c $(CORE)

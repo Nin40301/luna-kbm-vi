@@ -236,6 +236,7 @@ KbmExfCandidate kbm_exf_differential(const KbmExfSample *samples,
 
 typedef struct {
     unsigned labelled_e, labelled_f, labelled_neg; /* N+V+M negatives */
+    unsigned labelled_n, labelled_v, labelled_m; /* v29 per-scene */
     unsigned repeats_e, repeats_f;
     unsigned boots;
     unsigned divergences;   /* same tuple, two labels: must stay 0 */
