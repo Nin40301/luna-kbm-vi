@@ -204,7 +204,7 @@ static int keyboard_idle(const KbmEngine *e) {
     return 1;
 }
 static int mouse_idle(const KbmEngine *e) {
-    for (int b = 0; b < 5; ++b) if (e->down[KBM_KEY_MOUSE1 + b]) return 0;
+    for (int b = 0; b < 8; ++b) if (e->down[KBM_KEY_MOUSE1 + b]) return 0;
     return 1;
 }
 
@@ -243,11 +243,11 @@ void kbm_clear_mouse_ring(KbmEngine *e) {
 int kbm_mouse_i32_ex(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns, int suppress_motion) {
     if (owner < 0) return 0;
     if (e->mouse_owner >= 0 && e->mouse_owner != owner) {
-        int any = (buttons & 0x1f) || dx || dy || wheel;
+        int any = buttons || dx || dy || wheel;
         if (!any || !mouse_idle(e)) return 0;
     }
     e->mouse_owner = owner;
-    for (int b = 0; b < 5; ++b) {
+    for (int b = 0; b < 8; ++b) {
         int d = (buttons >> b) & 1;
         if (d != e->down[KBM_KEY_MOUSE1 + b]) press_edge(e, (uint8_t)(KBM_KEY_MOUSE1 + b), d);
     }
@@ -313,6 +313,20 @@ int kbm_mouse(KbmEngine *e, int owner, const uint8_t *r, size_t n, uint64_t t_ns
                          n >= 4 ? (int8_t)r[3] : 0, t_ns);
 }
 
+void kbm_mouse_hwheel(KbmEngine *e, int owner, int32_t hwheel, uint64_t t_ns) {
+    if (!e || !hwheel || owner < 0) return;
+    if (e->mouse_owner >= 0 && e->mouse_owner != owner && !mouse_idle(e)) return;
+    e->mouse_owner = owner;
+    uint64_t until = t_ns + (uint64_t)e->map.wheel_ms * 1000000ull;
+    if (hwheel > 0) { e->wheel_left_until = 0; e->wheel_right_until = until; }
+    else { e->wheel_right_until = 0; e->wheel_left_until = until; }
+    if (e->capture_armed) {
+        e->capture_armed = 0;
+        e->captured = hwheel > 0 ? KBM_KEY_WHEEL_RIGHT : KBM_KEY_WHEEL_LEFT;
+        e->wheel_left_until = e->wheel_right_until = 0;
+    }
+}
+
 void kbm_disconnect(KbmEngine *e, int owner) {
     int touched = 0;
     if (e->keyboard_owner == owner) {
@@ -321,7 +335,7 @@ void kbm_disconnect(KbmEngine *e, int owner) {
     }
     if (e->mouse_owner == owner) {
         e->mouse_owner = -1; touched = 1;
-        for (int c = KBM_KEY_MOUSE1; c <= KBM_KEY_MOUSE5; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
+        for (int c = KBM_KEY_MOUSE1; c <= KBM_KEY_MOUSE8; ++c) { e->down[c] = 0; e->suppress[c] = 0; }
     }
     /* v21: disconnect discards every accumulated motion/macro/queue
      * and exits manual vehicle layer back on foot. */
@@ -386,6 +400,7 @@ void kbm_reset_motion(KbmEngine *e) {
     e->jitter.prev_sign_x = e->jitter.prev_sign_y = 0;
     e->jitter.last_move_ns = e->jitter.last_y_ns = 0;
     e->wheel_up_until = e->wheel_down_until = 0;
+    e->wheel_left_until = e->wheel_right_until = 0;
     e->macro_kind = 0; e->macro_start_ns = 0; e->macro_queue = 0; e->macro_button = 0; e->macro_code = 0;
     e->pending_kind = 0; e->pending_button = 0; e->pending_code = 0;
     e->wheel_steps_up = e->wheel_steps_down = 0;
@@ -458,7 +473,7 @@ static void emit_stick_carry(int want_x_milli, int want_y_milli,
     *out_y = (int)ry;
 }
 
-static int is_mouse_code(int c) { return c >= KBM_KEY_MOUSE1 && c <= KBM_KEY_WHEEL_DOWN; }
+static int is_mouse_code(int c) { return c >= KBM_KEY_MOUSE1 && c <= KBM_KEY_WHEEL_RIGHT; }
 
 /* Menus: every `step` mouse counts on an axis = one D-pad press on that
  * axis (60 ms down, at most ~9 steps per second).  v17: both axes are
@@ -573,6 +588,8 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
             if (e->down[0x2b]) { e->zoom_queue = 0; e->zoom_next_ns = 0; }
             if (e->wheel_up_until > t_ns)   mask |= tab[KBM_KEY_WHEEL_UP];
             if (e->wheel_down_until > t_ns) mask |= tab[KBM_KEY_WHEEL_DOWN];
+            if (e->wheel_left_until > t_ns)  mask |= tab[KBM_KEY_WHEEL_LEFT];
+            if (e->wheel_right_until > t_ns) mask |= tab[KBM_KEY_WHEEL_RIGHT];
         }
         if (e->map.mouse_dpad) mask |= mouse_dpad_step(e, t_ns);
         /* Every notch counts (delta>1 queues that many steps); direction and

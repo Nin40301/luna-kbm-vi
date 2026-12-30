@@ -95,6 +95,18 @@ html[data-theme="green"]{--bg:#06120d;--panel:#10231a;--panel2:#173526;--line:#2
 html[data-theme="red"]{--bg:#160708;--panel:#2a1013;--panel2:#3d171c;--line:#7f2d3a;--dim:#e7c2c6;--acc:#fb7185;--acc2:#dc2626;--chip:#3d171c}
 html[data-theme="mono"]{--bg:#000;--panel:#111;--panel2:#1c1c1c;--line:#f5f5f5;--text:#fff;--dim:#e5e5e5;--acc:#fff;--acc2:#525252;--chip:#262626}
 .themesel button.on{background:var(--acc2);border-color:var(--acc)}.compactSettings{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px}.compactSettings label{display:grid;gap:6px;color:var(--dim);font-size:13px}.compactSettings select{min-height:48px;font-size:16px}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+
+/* v30 TV-first: 5% safe-area (overscan), corpo legivel a 3m, foco anel
+   4px nunca so cor, alvos >=56px, contraste de borda >=3:1, reduced-motion. */
+:root{--line:#8b5cf6}
+html{scroll-padding-top:96px}
+body{font-size:clamp(20px,1.35vw,26px)}
+main{padding:5vh 5vw!important}
+button,select,input{min-height:56px}
+:focus-visible{outline:4px solid #f472b6!important;outline-offset:3px;transform:scale(1.03)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.luna-fontscale{position:fixed;right:5vw;bottom:5vh;z-index:99;display:flex;gap:10px}
+.luna-fontscale button{min-width:64px;font-size:24px;font-weight:800;border-radius:16px;border:2px solid #8b5cf6;background:#1b102e;color:#fff7fb;cursor:pointer}
 </style>
 </head>
 <body>
@@ -988,6 +1000,19 @@ $("btnStop").onclick = () => { if(confirm(t("confirm_stop"))) call("/api/stop");
 if (/PlayStation/i.test(navigator.userAgent)) document.documentElement.classList.add("isps5");
 refresh(true);
 setInterval(refresh, 1000);
+</script>
+
+<script>
+/* v30: tamanho de fonte 100/125/150% persistente (TV a 3m). */
+(function(){var steps=[100,125,150],cur=parseInt(localStorage.getItem('luna_font_scale')||'100',10);
+if(steps.indexOf(cur)<0)cur=100;
+function apply(){document.documentElement.style.fontSize=cur+'%';localStorage.setItem('luna_font_scale',String(cur));}
+var box=document.createElement('div');box.className='luna-fontscale';
+var minus=document.createElement('button');minus.textContent='A\u2212';minus.setAttribute('aria-label','Diminuir fonte');
+var plus=document.createElement('button');plus.textContent='A+';plus.setAttribute('aria-label','Aumentar fonte');
+minus.onclick=function(){var i=steps.indexOf(cur);if(i>0)cur=steps[i-1];apply();};
+plus.onclick=function(){var i=steps.indexOf(cur);if(i<steps.length-1)cur=steps[i+1];apply();};
+box.appendChild(minus);box.appendChild(plus);document.body.appendChild(box);apply();})();
 </script>
 </body>
 </html>

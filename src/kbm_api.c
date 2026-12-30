@@ -442,13 +442,13 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     kbm_json_str(&j, s.hid.protocol_name[0] ? s.hid.protocol_name :
                      s.hid.protocol == 1 ? "report" : s.hid.protocol == 0 ? "boot" : "unknown");
     kbm_json_fmt(&j, ",\"bits_x\":%d,\"bits_y\":%d,\"xy_bits\":%d,\"hid_xy_bits\":%d,"
-                     "\"b_interval\":%d,\"b_interval_ms\":%d,\"bInterval_ms\":%d,"
+                     "\"b_interval\":%d,\"b_interval_ms\":%d,\"bInterval_ms\":%d,\"usb_speed\":%d,\"interval_us\":%d,\"nominal_hz\":%d,"
                      "\"max_packet\":%d,\"req_len\":%d,\"max_abs_dx\":%d,\"max_abs_dy\":%d,"
                      "\"max_dx\":%d,\"max_dy\":%d,\"clip_127_hits\":%u,\"boot_clip_127_hits\":%u,"
                      "\"polling_hz\":%d,\"poll_hz_est\":%d,\"gap_us_p50\":%u,\"gap_us_p95\":%u,"
                      "\"gap_us_max\":%u,\"max_batch\":%u,\"reports\":%u,\"fallback_reason\":",
                  s.hid.bits_x, s.hid.bits_y, s.hid.xy_bits, s.hid.xy_bits,
-                 s.hid.b_interval, s.hid.b_interval_ms, s.hid.b_interval_ms,
+                 s.hid.b_interval, s.hid.b_interval_ms, s.hid.b_interval_ms, s.hid.usb_speed, s.hid.interval_us, s.hid.nominal_hz,
                  s.hid.max_packet, s.hid.req_len, s.hid.max_abs_dx, s.hid.max_abs_dy,
                  s.hid.max_abs_dx, s.hid.max_abs_dy, s.hid.clip_127_hits,
                  s.hid.clip_127_hits, s.hid.polling_hz, s.hid.polling_hz,

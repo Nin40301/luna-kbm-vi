@@ -60,7 +60,10 @@ typedef struct {
     int bits_x, bits_y;       /* descriptor axis widths, 0 = unknown */
     int xy_bits;              /* min(bits_x, bits_y) when known */
     int b_interval;           /* raw bInterval from the endpoint descriptor */
-    int b_interval_ms;        /* bInterval as ms (full/high-speed interrupt) */
+    int b_interval_ms;        /* v30: interval_us/1000, 0 when speed unknown */
+    int usb_speed;            /* v30: 0 unknown, 3 high (inferred max_packet>64) */
+    int interval_us;          /* v30: true interrupt interval, 0 unknown */
+    int nominal_hz;           /* v30: 1e6/interval_us, 0 unknown */
     int max_packet;
     int req_len;
     int32_t max_abs_dx, max_abs_dy;  /* largest |delta| seen this take */

@@ -39,6 +39,18 @@ footer{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;color:
 .hidGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 18px;font-size:20px}.hidGrid div{background:var(--panel2);border-radius:12px;padding:10px 14px;overflow-wrap:anywhere}.hidGrid b{display:block;color:var(--muted);font-size:16px;text-transform:uppercase;letter-spacing:.05em}.gameCheck{list-style:none;margin:10px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px;font-size:21px}.gameCheck li{background:var(--panel2);border-radius:12px;padding:10px 14px}a.hudLink{display:inline-block;margin-top:12px;font-size:23px;font-weight:850;color:#f9a8d4}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:1200px){.grid{grid-template-columns:1fr}.key{min-width:54px;height:60px;font-size:20px}.key.space{min-width:240px}header{display:block}.badge{display:inline-block;margin-top:14px}}
+
+/* v30 TV-first: 5% safe-area (overscan), corpo legivel a 3m, foco anel
+   4px nunca so cor, alvos >=56px, contraste de borda >=3:1, reduced-motion. */
+:root{--line:#8b5cf6}
+html{scroll-padding-top:96px}
+body{font-size:clamp(20px,1.35vw,26px)}
+main{padding:5vh 5vw!important}
+button,select,input{min-height:56px}
+:focus-visible{outline:4px solid #f472b6!important;outline-offset:3px;transform:scale(1.03)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.luna-fontscale{position:fixed;right:5vw;bottom:5vh;z-index:99;display:flex;gap:10px}
+.luna-fontscale button{min-width:64px;font-size:24px;font-weight:800;border-radius:16px;border:2px solid #8b5cf6;background:#1b102e;color:#fff7fb;cursor:pointer}
 </style>
 </head>
 <body>
@@ -686,6 +698,19 @@ document.querySelectorAll(".presetBtn").forEach(b=>b.onclick=async()=>{const j=a
 $("menuHotkey").onchange=e=>apiGet("/api/global",{menu_hotkey:e.target.value});
 document.querySelectorAll(".remapBtn").forEach(b=>b.onclick=async()=>{const j=await apiGet("/api/capture",{profile:"gta6",action:b.dataset.action,slot:"0"});if(j&&j.ok)notice(t("press_new_key"),"ok")});
 pollLoop();
+</script>
+
+<script>
+/* v30: tamanho de fonte 100/125/150% persistente (TV a 3m). */
+(function(){var steps=[100,125,150],cur=parseInt(localStorage.getItem('luna_font_scale')||'100',10);
+if(steps.indexOf(cur)<0)cur=100;
+function apply(){document.documentElement.style.fontSize=cur+'%';localStorage.setItem('luna_font_scale',String(cur));}
+var box=document.createElement('div');box.className='luna-fontscale';
+var minus=document.createElement('button');minus.textContent='A\u2212';minus.setAttribute('aria-label','Diminuir fonte');
+var plus=document.createElement('button');plus.textContent='A+';plus.setAttribute('aria-label','Aumentar fonte');
+minus.onclick=function(){var i=steps.indexOf(cur);if(i>0)cur=steps[i-1];apply();};
+plus.onclick=function(){var i=steps.indexOf(cur);if(i<steps.length-1)cur=steps[i+1];apply();};
+box.appendChild(minus);box.appendChild(plus);document.body.appendChild(box);apply();})();
 </script>
 </body>
 </html>

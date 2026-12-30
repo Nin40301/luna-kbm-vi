@@ -36,6 +36,7 @@
 #include "kbm_v25.h"
 #include "kbm_v26.h"
 #include "kbm_v27.h"
+#include "kbm_v30.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -69,7 +70,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.47.0"
+#define KBM_VERSION "0.48.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -2036,7 +2037,7 @@ typedef struct {
 } KbmSinkCtx;
 #define KBM_KIND_BOTH 3
 
-typedef struct { uint8_t buttons; int32_t dx, dy, wheel; } KbmMouseI32;
+typedef struct { uint8_t buttons; int32_t dx, dy, wheel, hwheel; } KbmMouseI32;
 static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns,
                            const KbmReportMeta *meta, const KbmMouseI32 *mouse_override);
 static int on_report(void *user, int kind, const uint8_t *buf, uint32_t len, uint64_t t_ns, const KbmReportMeta *meta) {
@@ -2048,7 +2049,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
     int ok, active = 0, captured = -1;
     uint8_t decoded[8];
     uint8_t synth[4] = {0, 0, 0, 0};
-    KbmMouseI32 mi = {0, 0, 0, 0};
+    KbmMouseI32 mi = {0, 0, 0, 0, 0};
     int mouse_i32_valid = 0;
     if (mouse_override) { mi = *mouse_override; mouse_i32_valid = 1; }
     int ep_idx = meta ? meta->idx : -1;
@@ -2071,10 +2072,10 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             int r = 0;
             if (kind == KBM_KIND_BOTH) {
                 uint8_t kb_dec[8]; int32_t hw = 0;
-                KbmMouseI32 half = {0, 0, 0, 0};
+                KbmMouseI32 half = {0, 0, 0, 0, 0};
                 int both = kbm_hid_decode_both_i32(map, buf, len, kb_dec,
                                                    &half.buttons, &half.dx, &half.dy,
-                                                   &half.wheel, &hw);
+                                                   &half.wheel, &hw); half.hwheel = hw;
                 if (both & 2) {
                     KbmReportMeta m2 = *meta; m2.idx = -1; m2.protocol = 0;
                     uint8_t dummy[4] = {half.buttons, 0, 0, 0};
@@ -2094,7 +2095,7 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
             } else if (kind == KBM_KIND_MOUSE) {
                 int32_t hw = 0;
                 r = kbm_hid_decode_mouse_i32(map, buf, len, &mi.buttons, &mi.dx,
-                                             &mi.dy, &mi.wheel, &hw);
+                                             &mi.dy, &mi.wheel, &hw); mi.hwheel = hw;
                 if (r == 1) mouse_i32_valid = 1;
             }
             if (r == 1 && kind != KBM_KIND_KEYBOARD && meta->protocol == 1) {
@@ -2261,6 +2262,8 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
                         kbm_v26_owner_raw(g_cam_hyst.state);
     ok = kind == KBM_KIND_KEYBOARD ? kbm_keyboard(&g_engine, c->owner, engine_buf, len)
                                    : kbm_mouse_i32_ex(&g_engine, c->owner, mi.buttons, mi.dx, mi.dy, mi.wheel, t_ns, cam_raw_owner);
+    if (kind != KBM_KIND_KEYBOARD && mi.hwheel)
+        kbm_mouse_hwheel(&g_engine, c->owner, mi.hwheel, t_ns); /* v30 AC Pan */
     if (g_engine.layer != layer_before) {
         g_rt.layer = g_engine.layer;
         if (g_engine.layer_reason && !strcmp(g_engine.layer_reason, "manual_end"))
@@ -2901,8 +2904,13 @@ static void *device_thread(void *arg) {
             const KbmHidCandidate *mc = &w->inventory.candidates[w->inventory.best_mouse];
             if (mc->best_endpoint >= 0 && mc->best_endpoint < mc->endpoint_count) {
                 g_hid_diag.b_interval = mc->endpoints[mc->best_endpoint].interval;
-                g_hid_diag.b_interval_ms = g_hid_diag.b_interval;
                 g_hid_diag.max_packet = mc->endpoints[mc->best_endpoint].max_packet;
+                /* v30: bInterval is not ms on high-speed; unknown speed
+                 * stays unknown instead of a wrong ms/Hz claim. */
+                g_hid_diag.usb_speed = kbm_v30_infer_speed(g_hid_diag.max_packet);
+                g_hid_diag.interval_us = kbm_v30_interval_us(g_hid_diag.usb_speed, g_hid_diag.b_interval);
+                g_hid_diag.nominal_hz = kbm_v30_nominal_hz(g_hid_diag.usb_speed, g_hid_diag.b_interval);
+                g_hid_diag.b_interval_ms = g_hid_diag.interval_us / 1000;
             }
         }
         for (int i = 0; i < u->n_ep; ++i)

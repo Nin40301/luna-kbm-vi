@@ -13,8 +13,13 @@
 #define KBM_KEY_MOUSE3      0xF2   /* middle */
 #define KBM_KEY_MOUSE4      0xF3
 #define KBM_KEY_MOUSE5      0xF4
+#define KBM_KEY_MOUSE6      0xF5
+#define KBM_KEY_MOUSE7      0xF6
+#define KBM_KEY_MOUSE8      0xF7
 #define KBM_KEY_WHEEL_UP    0xF8
 #define KBM_KEY_WHEEL_DOWN  0xF9
+#define KBM_KEY_WHEEL_LEFT  0xFA
+#define KBM_KEY_WHEEL_RIGHT 0xFB
 
 #define KBM_KEY_A     0x04
 #define KBM_KEY_B     0x05

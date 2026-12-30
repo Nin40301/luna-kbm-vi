@@ -130,6 +130,7 @@ typedef struct {
     struct { uint64_t t; int32_t dx_milli, dy_milli; } ring[KBM_MOUSE_RING];
     unsigned ring_n, ring_head;
     uint64_t wheel_up_until, wheel_down_until;
+    uint64_t wheel_left_until, wheel_right_until; /* v30 hwheel (AC Pan) */
     /* capture: next NEW key/mouse-button press is reported instead of mapped */
     /* pointer mode (PS5 browser): mouse -> left stick cursor, LMB = cross,
      * RMB = circle, wheel -> right stick scroll. Keyboard mapping unchanged. */
@@ -187,6 +188,8 @@ int  kbm_mouse_i32(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t
  * keeps dx/dy out of the analog ring and dpad accumulator (raw aim
  * owns the motion; nothing is left to replay on a fall). */
 int  kbm_mouse_i32_ex(KbmEngine *e, int owner, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel, uint64_t t_ns, int suppress_motion);
+/* v30: horizontal wheel (AC Pan) as bindable WHEEL_LEFT/RIGHT pulses. */
+void kbm_mouse_hwheel(KbmEngine *e, int owner, int32_t hwheel, uint64_t t_ns);
 /* v26: clear only the analog mouse ring + stick carry (macros, wheel
  * and held keys survive). Called on raw acquire/fall and every tick
  * raw owns the mouse, so the ring is always clean under raw. */

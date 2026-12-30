@@ -1,5 +1,12 @@
 # Changelog — LUNA KBM VI
 
+## v30 — interface TV-first + HID amplo
+
+- MOUSE6–8 funcionam (engine lê 8 botões), roda horizontal vira WHEEL_LEFT/RIGHT bindável, teclas ABNT2/ISO/JIS/F13–F24/MUTE/VOL bindáveis por nome.
+- bInterval correto por velocidade USB (HS log, FS/LS linear); velocidade desconhecida declarada, sem ms/Hz inventado. API expõe usb_speed/interval_us/nominal_hz.
+- TV-first: safe-area 5%, corpo ≥20px, alvos ≥56px, foco anel 4px, contraste de borda ≥3:1, fonte 100/125/150% persistente, reduced-motion.
+- Coleta E×F da v29 intacta. PKG Jogos 01.030.000, KBM 0.48.0.
+
 ## v29 — candidato por offset, retenção por boot, janela rotativa
 
 - Chave do diferencial E×F é offset da base da imagem (sobrevive ao ASLR entre boots), descoberta pela união E∪F, `candidates_dropped` e export `schema_version:2`.

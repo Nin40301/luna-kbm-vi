@@ -24,12 +24,19 @@ static const KeyName NAMES[] = {
     {0x53,"NUMLOCK"},{0x54,"KP_SLASH"},{0x55,"KP_STAR"},{0x56,"KP_MINUS"},{0x57,"KP_PLUS"},
     {0x58,"KP_ENTER"},{0x59,"KP1"},{0x5a,"KP2"},{0x5b,"KP3"},{0x5c,"KP4"},{0x5d,"KP5"},
     {0x5e,"KP6"},{0x5f,"KP7"},{0x60,"KP8"},{0x61,"KP9"},{0x62,"KP0"},{0x63,"KP_DOT"},
-    {0x64,"ISO_BACKSLASH"},{0x65,"MENU"},
+    {0x32,"NONUS_HASH"},{0x64,"ISO_BACKSLASH"},{0x65,"MENU"},
+    {0x68,"F13"},{0x69,"F14"},{0x6a,"F15"},{0x6b,"F16"},{0x6c,"F17"},{0x6d,"F18"},
+    {0x6e,"F19"},{0x6f,"F20"},{0x70,"F21"},{0x71,"F22"},{0x72,"F23"},{0x73,"F24"},
+    {0x7f,"MUTE"},{0x80,"VOL_UP"},{0x81,"VOL_DOWN"},{0x85,"KP_COMMA"},
+    {0x87,"INTL_RO"},{0x88,"INTL2"},{0x89,"INTL_YEN"},{0x8a,"INTL4"},{0x8b,"INTL5"},
+    {0x90,"LANG1"},{0x91,"LANG2"},
     {0xe0,"LCTRL"},{0xe1,"LSHIFT"},{0xe2,"LALT"},{0xe3,"LGUI"},
     {0xe4,"RCTRL"},{0xe5,"RSHIFT"},{0xe6,"RALT"},{0xe7,"RGUI"},
     {KBM_KEY_MOUSE1,"MOUSE1"},{KBM_KEY_MOUSE2,"MOUSE2"},{KBM_KEY_MOUSE3,"MOUSE3"},
     {KBM_KEY_MOUSE4,"MOUSE4"},{KBM_KEY_MOUSE5,"MOUSE5"},
+    {KBM_KEY_MOUSE6,"MOUSE6"},{KBM_KEY_MOUSE7,"MOUSE7"},{KBM_KEY_MOUSE8,"MOUSE8"},
     {KBM_KEY_WHEEL_UP,"WHEEL_UP"},{KBM_KEY_WHEEL_DOWN,"WHEEL_DOWN"},
+    {KBM_KEY_WHEEL_LEFT,"WHEEL_LEFT"},{KBM_KEY_WHEEL_RIGHT,"WHEEL_RIGHT"},
 };
 #define N_NAMES (sizeof(NAMES) / sizeof(NAMES[0]))
 

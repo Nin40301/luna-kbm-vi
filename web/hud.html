@@ -51,6 +51,18 @@ a{color:#f9a8d4;font-weight:800}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(forced-colors:active){.card,section.panel,#manualWarn{border:2px solid CanvasText}}
+
+/* v30 TV-first: 5% safe-area (overscan), corpo legivel a 3m, foco anel
+   4px nunca so cor, alvos >=56px, contraste de borda >=3:1, reduced-motion. */
+:root{--line:#8b5cf6}
+html{scroll-padding-top:96px}
+body{font-size:clamp(20px,1.35vw,26px)}
+main{padding:5vh 5vw!important}
+button,select,input{min-height:56px}
+:focus-visible{outline:4px solid #f472b6!important;outline-offset:3px;transform:scale(1.03)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.luna-fontscale{position:fixed;right:5vw;bottom:5vh;z-index:99;display:flex;gap:10px}
+.luna-fontscale button{min-width:64px;font-size:24px;font-weight:800;border-radius:16px;border:2px solid #8b5cf6;background:#1b102e;color:#fff7fb;cursor:pointer}
 </style>
 </head>
 <body>
