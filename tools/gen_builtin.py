@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-MAX_ACTIONS = 128
+MAX_ACTIONS = 192
 AUTO_ACTIONS = 6          # 4 movement + PS button + Create, added to every profile
 LABEL_MAX = 47            # bytes, KbmAction.label is 48
 
@@ -29,7 +29,7 @@ BTN = {"L3": 0x2, "R3": 0x4, "OPTIONS": 0x8, "DPAD_UP": 0x10, "DPAD_RIGHT": 0x20
        "SLOT_1": 1 << 40, "SLOT_2": 1 << 41, "SLOT_3": 1 << 42, "SLOT_4": 1 << 43,
        "SLOT_5": 1 << 44, "SLOT_6": 1 << 45, "SLOT_7": 1 << 46, "SLOT_8": 1 << 47,
        "HOLD_TOUCHPAD": 1 << 48, "HOLD_DPAD_LEFT": 1 << 49, "HOLD_SOCIAL": 1 << 50, "HOLD_DPAD_DOWN": 1 << 52, "HOLD_L1_R1": 1 << 53, "CAMERA_MACRO": 1 << 54, "PULSE_L1": 1 << 55, "HOLD_DPAD_RIGHT": 1 << 56, "HOLD_DPAD_UP": 1 << 57,
-       "RUN_PULSE": 1 << 51, "NONE": 0}
+       "RUN_PULSE": 1 << 51, "HOLD_CHAR_SWITCH": 1 << 58, "NONE": 0}
 RESERVED = {"F8", "F9", "F10", "F11", "F12"}
 
 
@@ -97,7 +97,7 @@ def key_code(name, where):
     return KEYS[name]
 
 
-LAYERS = {"foot": 0, "vehicle": 1, "car": 1, "both": 2, "bike": 3, "bicycle": 3, "bicicleta": 3, "air": 4, "moto": 5, "motorbike": 5, "passenger": 6, "passageiro": 6}
+LAYERS = {"foot": 0, "vehicle": 1, "car": 1, "both": 2, "bike": 3, "bicycle": 3, "bicicleta": 3, "air": 4, "moto": 5, "motorbike": 5, "passenger": 6, "passageiro": 6, "swim": 7, "natacao": 7, "parachute": 8, "paraquedas": 8, "boat": 9, "barco": 9, "map": 10, "mapa": 10}
 
 
 def load_profile(path, kind):
@@ -117,7 +117,7 @@ def load_profile(path, kind):
         for aid, lab, o, k1, k2 in [("move_up", "Avanzar", "LS_UP", "W", "UP"), ("move_down", "Retroceder", "LS_DOWN", "S", "DOWN"),
                                     ("move_left", "Izquierda", "LS_LEFT", "A", "LEFT"), ("move_right", "Derecha", "LS_RIGHT", "D", "RIGHT")]:
             used.add(aid)
-            out.append((aid, lab, BTN[o], KEYS[k1], KEYS[k2], 2))
+            out.append((aid, lab, BTN[o], KEYS[k1], KEYS[k2], 2, 0))
     for i, a in enumerate(acts):
         where = f"{path.name} action {i}"
         lab = (a.get("label") or "").strip() or die(f"{where}: empty label")
@@ -133,36 +133,50 @@ def load_profile(path, kind):
             aid = slug(lab, used)
         layer = LAYERS.get(a.get("layer", "foot"))
         if layer is None:
-            die(f"{where}: layer must be foot, vehicle, both, bike, air, moto or passenger")
-        out.append((aid, lab, out_mask(a.get("ps5", ""), where), key_code(pc[0], where), key_code(pc[1], where), layer))
+            die(f"{where}: layer must be foot, vehicle, both, bike, air, moto, passenger, swim, parachute, boat or map")
+        # v32 chord syntax in pc: "CTRL+TAB" / "SHIFT+TAB" (mod 1/2)
+        mod, codes = 0, []
+        for name in pc[:2]:
+            m = 0
+            if isinstance(name, str) and name.startswith("CTRL+"):
+                m, name = 1, name[5:]
+            elif isinstance(name, str) and name.startswith("SHIFT+"):
+                m, name = 2, name[6:]
+            if m:
+                if mod and mod != m:
+                    die(f"{where}: mixed chord modifiers")
+                mod = m
+            codes.append(key_code(name, where))
+        out.append((aid, lab, out_mask(a.get("ps5", ""), where), codes[0], codes[1], layer, mod))
     # one key -> one action per effective layer.  Priority (later wins,
     # intentional override): both < vehicle < moto; both < passenger;
     # both < foot/vehicle/bike/air.  A clash inside one priority level
     # is an error; NONE blockers (out=0, e.g. passenger WASD) and the
     # automatic move_* actions never clash.
     for L, prio in ((0, (2, 0)), (1, (2, 1)), (3, (2, 3)), (4, (2, 4)),
-                    (5, (2, 1, 5)), (6, (2, 6))):
+                    (5, (2, 1, 5)), (6, (2, 6)), (7, (2, 7)), (8, (2, 8)),
+                    (9, (2, 1, 9)), (10, (2, 10))):
         seen = {}
         for level in prio:
             level_seen = {}
-            for aid, _, m, k1, k2, lay in out:
-                if lay != level or aid.startswith("move_") or not m:
-                    continue
+            for aid, _, m, k1, k2, lay, mod in out:
+                if lay != level or aid.startswith("move_") or not m or mod:
+                    continue  # v32 chords never clash with plain binds
                 for k in (k1, k2):
                     if k and level_seen.setdefault(k, aid) != aid:
                         die(f"{path}: key 0x{k:02x} used by '{level_seen[k]}' and '{aid}' in the same layer")
             seen.update(level_seen)
     # arrows are a secondary movement key, unless the PC version uses them on foot for something else
     # (v22 GTA: RIGHT is dpad_right on foot, so move_right must not keep it)
-    taken = {k for (aid, _, _, k1, k2, lay) in out if not aid.startswith("move_") and lay in (0, 2) for k in (k1, k2) if k}
-    out = [(aid, lab, m, k1, 0 if (aid.startswith("move_") and k2 in taken) else k2, lay) for (aid, lab, m, k1, k2, lay) in out]
+    taken = {k for (aid, _, _, k1, k2, lay, mod) in out if not aid.startswith("move_") and lay in (0, 2) and not mod for k in (k1, k2) if k}
+    out = [(aid, lab, m, k1, 0 if (aid.startswith("move_") and k2 in taken) else k2, lay, mod) for (aid, lab, m, k1, k2, lay, mod) in out]
     if any(k in taken for k in ((KEYS["LGUI"], KEYS["RGUI"]) + (() if d.get("no_auto_move") else (KEYS["W"], KEYS["A"], KEYS["S"], KEYS["D"])))):
         die(f"{path}: uses W/A/S/D on foot or the Windows keys (reserved for movement / PS button)")
     used.add("ps")
-    out.append(("ps", "Botón PS", BTN["PS"], KEYS["LGUI"], KEYS["RGUI"], 2))
-    if "create" not in used and not any(m == BTN["CREATE"] for (_, _, m, _, _, _) in out):
+    out.append(("ps", "Botón PS", BTN["PS"], KEYS["LGUI"], KEYS["RGUI"], 2, 0))
+    if "create" not in used and not any(m == BTN["CREATE"] for (_, _, m, _, _, _, _) in out):
         used.add("create")   # issue #1: Create (Share) can always be bound, unbound by default
-        out.append(("create", "Create (Share)", BTN["CREATE"], 0, 0, 2))
+        out.append(("create", "Create (Share)", BTN["CREATE"], 0, 0, 2, 0))
     name = (d.get("name") or pid).strip()
     if len(name.encode("utf-8")) > 63:
         name = name.encode("utf-8")[:63].decode("utf-8", "ignore")
@@ -280,7 +294,7 @@ def main():
 #define KBM_BUILTIN_COUNT {len(allp)}
 #define KBM_TITLE_COUNT {len(entries)}
 #define KBM_CONCEPT_COUNT {len(concepts)}
-typedef struct {{ const char *id, *label, *label_en; uint64_t out; uint8_t k1, k2, layer; }} KbmBuiltinAction;
+typedef struct {{ const char *id, *label, *label_en; uint64_t out; uint8_t k1, k2, layer, mod; }} KbmBuiltinAction;
 typedef struct {{
     const char *id, *name, *name_en, *tmpl, *notes, *tips, *tips_en;   /* tips: in-game settings for a native feel */
     uint8_t kind;        /* 0 = game profile, 1 = template, 2 = PS5 menu (no game running) */
@@ -308,8 +322,8 @@ extern const char KBM_CONCEPT_NAMES[];
         die("no English text in data/i18n/en.json for: " + " | ".join(missing))
     for i, p in enumerate(allp):
         out.append(f"static const KbmBuiltinAction A{i}[] = {{")
-        for aid, lab, m, k1, k2, lay in p["actions"]:
-            out.append(f"  {{{c_str(aid)}, {c_str(lab)}, {c_str(I18N['labels'][lab])}, 0x{m:x}ull, 0x{k1:02x}, 0x{k2:02x}, {lay}}},")
+        for aid, lab, m, k1, k2, lay, mod in p["actions"]:
+            out.append(f"  {{{c_str(aid)}, {c_str(lab)}, {c_str(I18N['labels'][lab])}, 0x{m:x}ull, 0x{k1:02x}, 0x{k2:02x}, {lay}, {mod}}},")
         out.append("};")
     out.append("const KbmBuiltinProfile KBM_BUILTIN[KBM_BUILTIN_COUNT] = {")
     for i, p in enumerate(allp):

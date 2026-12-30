@@ -1,5 +1,13 @@
 # Changelog — LUNA KBM VI
 
+## v32 — layers reais swim/parachute/boat/map + chords/tap-hold
+
+- Natação (7), paraquedas (8), barco (9) e mapa (10) viram layers reais: tabelas `out_*` próprias, parsing EN/PT, ciclo END completo e B só-veículos (barco entra, natação nunca dirigindo), API/HUD/web com nome e contexto próprios. Barco herda veículo com override (Espaço sem freio de mão); swim/parachute/map herdam só `both` (sem tiro/reload a pé). Mapa manual = menu de verdade (WASD/setas D-pad, D/→ índice, scroll zoom, sem macro de arma).
+- Perfil GTA6 171 ações + 6 automáticas = 177 (`KBM_MAX_ACTIONS` 192); barco aprendível por classe, swim/parachute/map nunca persistidos. Perfil custom antigo recebe as ações novas no merge; JSON custom com layers/aliases PT e round-trip.
+- Chords Ctrl/Shift reais (tabelas + bitmask de layers, modificador silenciado): Ctrl+Tab/Shift+Tab arma, Ctrl+→/← rádio VIP, Ctrl+M mods, Shift+M freecam; sintaxe custom `"CTRL+TAB"`.
+- Tap-vs-hold: G toque pulso × segurar parceiro, T veículo/barco toque × segurar falar, Alt toque esquivar × segurar trocar de personagem.
+- Coleta E×F e gate de ícone intactos — ícone continua sem troca. PKG Jogos 01.032.000, KBM 0.50.0.
+
 ## v31 — compatibilidade Fase 0 + inventário de ações completo
 
 - Matriz completa 3 titles × 5 versões como dados; firmware discreto (14.30 e outros fora da lista recusam — a faixa antiga aceitava); KNOWN só o combo exato provado PPSA38500 01.002.001 FW 14.23, outro FW vira compat só-coleta.

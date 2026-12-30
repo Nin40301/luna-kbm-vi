@@ -93,7 +93,7 @@ typedef struct {
     unsigned mouse_oscillations;
     char mouse_calib_state[24];  /* idle|running|ok|moved|cancelled */
     /* v16 effective input (what the virtual DualSense last got) */
-    char layer_name[16];    /* foot|car|moto|bike|air|passenger|ps_menu */
+    char layer_name[16];    /* foot|car|moto|bike|air|passenger|swim|parachute|boat|map|ps_menu */
     char layer_reason[40];  /* why layer last changed */
     unsigned layer_seq;
     int auto_layer;         /* vehicle detection driving the layer */

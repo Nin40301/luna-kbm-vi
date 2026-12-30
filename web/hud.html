@@ -164,7 +164,8 @@ const CONTEXTS = {
     ["key","T","talk","Conversar","segurar"],
     ["key","Q","cover","Cobertura",""],
     ["key","C",null,"Olhar atrás","Mouse4 também"],
-    ["key","G",null,"Companheiro/explosivo","segurar"],
+    ["key","G",null,"Companheiro/explosivo","toque = D-pad direita; segurar = companheiro"],
+    ["key","Alt","character_switch","Personagem","toque = esquivar; segurar = trocar"],
     ["key","1–8",null,"Armas (slots)","scroll troca"],
     ["key","M","map","Mapa / celular","segurar M = mapa"],
     ["key","→","dpad_right","D-pad direita","a pé e no mapa (→ ou D = índice)"],
@@ -233,6 +234,49 @@ const CONTEXTS = {
     ["key","F","vehicle","Sair do veículo",""],
     ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
   ]},
+  swim: { title:"Natação / mergulho", hint:"Na água: WASD nada (nunca atira), Espaço sobe, Q mergulha.", items:[
+    ["wasd","WASD",null,"Nadar","W frente · S trás · A/D lados"],
+    ["key","Espaço","swim_surface","Superfície","subir"],
+    ["key","Q","swim_dive","Mergulhar",""],
+    ["rmb","RMB","aim","Strafe / mirar","segurar"],
+    ["key","Shift","sprint","Nadar rápido",""],
+    ["key","E","interact","Interagir",""],
+    ["key","F","vehicle","Entrar no barco/veículo",""],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","M","map","Mapa","segurar"],
+  ]},
+  parachute: { title:"Paraquedas", hint:"Caindo: Espaço abre, F solta, A/D dirigem, LMB atira.", items:[
+    ["key","Espaço","para_deploy","Abrir paraquedas",""],
+    ["key","F","para_cut","Soltar paraquedas",""],
+    ["key","A / D","steer","Dirigir",""],
+    ["key","W / S",null,"Picar / frear",""],
+    ["lmb","LMB","fire","Atirar","RMB sem função"],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","M","map","Mapa","segurar"],
+  ]},
+  boat: { title:"Barco", hint:"Barco: W acelera e S freia com rampa. Espaço não é freio de mão.", items:[
+    ["key","W","boat_accel","Acelerar",""],
+    ["key","S","veh_brake","Frear / ré",""],
+    ["key","A / D","steer","Direção",""],
+    ["key","Espaço",null,"Sem função","não é freio de mão"],
+    ["key","F","vehicle","Sair do barco",""],
+    ["lmb","LMB","veh_fire","Atirar (drive-by)","RMB sem função"],
+    ["key","E","horn","Buzina",""],
+    ["key","H","lights","Faróis",""],
+    ["key",", .","radio","Rádio","herdado do carro"],
+    ["key","Tab","wheel","Roda de armas","segurar"],
+    ["key","T","talk","Conversar","segurar"],
+    ["key","M","map","Mapa","segurar; no mapa → ou D abre o índice"],
+  ]},
+  map: { title:"Mapa", hint:"Camada mapa: WASD/setas são D-pad, D ou → abre o índice, scroll dá zoom.", items:[
+    ["key","→ ou D","map_index","Abrir índice","D-pad direita"],
+    ["wasd","WASD",null,"Navegar","setas também"],
+    ["wheel","Scroll","scroll","Zoom do mapa","não troca arma aqui"],
+    ["key","Enter","map_waypoint","Waypoint",""],
+    ["key","Home",null,"Voltar ao jogador",""],
+    ["key","Esc","back","Voltar","Backspace também"],
+    ["key","M","map","Fechar mapa",""],
+  ]},
   ps_menu: { title:"Menu PS", hint:"Menu do sistema: navegar e confirmar. Ao voltar, nada fica preso.", items:[
     ["wasd","WASD",null,"Navegar","setas também"],
     ["key","→","dpad_right","Direita",""],
@@ -258,7 +302,7 @@ const CONTEXTS = {
 };
 const LAYER_ALIASES = { vehicle:"car", carro:"car", motorbike:"moto", motorcycle:"moto",
   bicycle:"bike", bicicleta:"bike", plane:"air", helicopter:"air", heli:"air", aircraft:"air",
-  psmenu:"ps_menu", ps:"ps_menu", overlay:"ps_menu", stick:"f7", stick_mode:"f7" };
+  natacao:"swim", paraquedas:"parachute", barco:"boat", mapa:"map", psmenu:"ps_menu", ps:"ps_menu", overlay:"ps_menu", stick:"f7", stick_mode:"f7" };
 
 function pick(obj, names){
   if (!obj || typeof obj !== "object") return undefined;

@@ -213,6 +213,26 @@ try:
     assert hud["context"] == "passenger" and hud["layer_id"] == 6, hud
     assert hud["remaps"]["fire"] == "MOUSE1", hud["remaps"]
     assert "aim" not in hud["remaps"], hud["remaps"]  # RMB passageiro sem funcao
+        # v32 real layers swim/parachute/boat/map via layer endpoint + HUD
+    for lid, lname in ((7, "swim"), (8, "parachute"), (9, "boat"), (10, "map")):
+        assert api(f"/api/layer?l={lid}")[1]["ok"]
+        hud = api("/api/hud_state", token=False)[1]
+        assert hud["context"] == lname and hud["layer_name"] == lname and hud["layer_id"] == lid, hud
+    hud = api("/api/hud_state", token=False)[1]  # map: index/waypoint, no aim/fire
+    assert hud["remaps"]["map_index"] == "RIGHT" and hud["remaps"]["map_waypoint"] == "ENTER", hud["remaps"]
+    assert "aim" not in hud["remaps"] and "fire" not in hud["remaps"], hud["remaps"]
+    assert api("/api/layer?l=9")[1]["ok"]
+    hud = api("/api/hud_state", token=False)[1]  # boat inherits vehicle radio/horn
+    assert hud["remaps"]["horn"] == "E" and hud["remaps"]["boat_accel"] == "W", hud["remaps"]
+    assert any(a["id"] == "veh_radio_next" and a["inherited"] == 1 for a in hud["actions"]), hud["actions"]
+    assert api("/api/layer?l=7")[1]["ok"]
+    hud = api("/api/hud_state", token=False)[1]
+    assert hud["remaps"]["swim_surface"] == "SPACE" and hud["remaps"]["swim_dive"] == "Q", hud["remaps"]
+    g = prof("gta6")
+    chord = [a for a in g["actions"] if a["id"] == "weapon_next_chord"][0]
+    assert chord["mod"] == 1 and chord["layer_name"] == "both" and chord["keys"][0] == "TAB", chord
+    swim = [a for a in g["actions"] if a["id"] == "swim_surface"][0]
+    assert swim["layer_name"] == "swim" and swim["layer"] == 7, swim
     assert api("/api/layer?l=0")[1]["ok"]
     assert api("/api/hud_state", token=False)[1]["context"] == "foot"
     assert api("/api/mouse_calibrate?action=start")[1]["ok"]

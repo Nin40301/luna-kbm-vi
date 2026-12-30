@@ -64,8 +64,11 @@ void gta6_learn_layer(uint32_t vt, int layer) {
     /* Gate2: passenger is a seat, not a vehicle class. Persisting it by
      * class would make the DRIVER of that same car model inherit the
      * passenger layer next time (W/S dead). Never learn it. */
-    if (!vt || layer < KBM_LAYER_FOOT || layer > KBM_LAYER_PASSENGER ||
-        layer == KBM_LAYER_BOTH || layer == KBM_LAYER_PASSENGER) return;
+    /* v32: boat is a vehicle class (learnable); swim/parachute/map are
+     * contexts, never a vehicle class. */
+    if (!vt || layer < KBM_LAYER_FOOT || layer > KBM_LAYER_BOAT ||
+        layer == KBM_LAYER_BOTH || layer == KBM_LAYER_PASSENGER ||
+        layer == KBM_LAYER_SWIM || layer == KBM_LAYER_PARACHUTE) return;
     pthread_mutex_lock(&g_lock6);
     int i = 0;
     while (i < g_n_classes && g_classes[i].vt != vt) ++i;
@@ -82,6 +85,7 @@ void gta6_learn_layer(uint32_t vt, int layer) {
 static const char *layer_word(int l) {
     return l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" :
            l == KBM_LAYER_MOTO ? "moto" : l == KBM_LAYER_PASSENGER ? "passenger" :
+           l == KBM_LAYER_BOAT ? "boat" :
            l == KBM_LAYER_FOOT ? "foot" : "car";
 }
 
@@ -96,6 +100,7 @@ void gta6_load_learned(const char *path) {
         if (line[0] == '#' || sscanf(line, "%x %15s", &vt, w) != 2 || !vt) continue;
         int l = !strcmp(w, "bike") ? KBM_LAYER_BIKE : !strcmp(w, "air") ? KBM_LAYER_AIR :
                 !strcmp(w, "moto") ? KBM_LAYER_MOTO : !strcmp(w, "passenger") ? KBM_LAYER_PASSENGER :
+                !strcmp(w, "boat") || !strcmp(w, "barco") ? KBM_LAYER_BOAT :
                 !strcmp(w, "car") ? KBM_LAYER_VEHICLE : !strcmp(w, "foot") ? KBM_LAYER_FOOT : -1;
         if (l < 0 || l == KBM_LAYER_PASSENGER) continue; /* gate2: legacy passenger rows dropped */
         g_classes[g_n_classes].vt = vt;

@@ -65,9 +65,7 @@ static int fake_autostart(void *u, int on, char *msg, size_t n) {
 static void fake_pointer(void *u, int on) { (void)u; rt.pointer_mode = on; }
 static void fake_layer(void *u, int l) {
     (void)u; rt.layer = l;
-    snprintf(rt.layer_name, sizeof(rt.layer_name), "%s",
-             l == 1 ? "car" : l == 5 ? "moto" : l == 3 ? "bike" :
-             l == 4 ? "air" : l == 6 ? "passenger" : "foot");
+    snprintf(rt.layer_name, sizeof(rt.layer_name), "%s", kbm_layer_name(l));
     rt.manual_layer = l != 0;
     rt.gta6_vehicle = l != 0 ? 1 : 0;
 }

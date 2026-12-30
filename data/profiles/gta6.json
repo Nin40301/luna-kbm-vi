@@ -12,10 +12,10 @@
   "https://outputlag.com/guides/gta-6-controls/"
  ],
  "tips": {
-  "es": "En el juego: Ajustes → Controles → Predeterminado; Combate: mira libre, asistencias 0/Off; curva lineal, aceleración 0, zona muerta mínima. v22: mira forzada al abrir (25 cm/360 @DPI informado, sin filtros; tus teclas se conservan). E/F = △ puro, F no cambia capa; sin detección END cambia a mano. G mantenido (~350 ms) = compañero/explosivos; → = D-pad derecha (toque). Scroll = arma; RMB+scroll = zoom. B en vehículo: auto → moto → pasajero → bicicleta → avión. W = Acelerar, S = Frenar (rampa suave). Pasajero: W/S nunca disparan; LMB = R1, RMB nada, Ctrl agacharse, F salir. Bicicleta separada de moto: W pedalea, Shift pedal fuerte, Space salto. F7 = modo stick (minijuegos). F6 apaga el mando virtual.",
-  "en": "In game: Settings → Controls → Default; Combat: Free Aim, assists 0/Off; Linear curve, acceleration 0, deadzone minimum. v22: aim forced on every opening (25 cm/360 @DPI informado, no filters; your keys are kept). E/F = plain Triangle, F never switches layer; with no detection END switches manually. Hold G (~350 ms) = partner/explosives; Right arrow = D-pad right tap. Scroll = weapon; RMB+scroll = zoom. B in a vehicle: car → motorbike → passenger → bicycle → aircraft. W = Accelerate, S = Brake (smooth ramp). Passenger: W/S never fire; LMB = R1, RMB nothing, Ctrl duck, F exit. Bicycle is separate from motorbike: W pedal, Shift pedal hard, Space hop. F7 = stick mode (minigames). F6 turns the virtual controller off."
+  "es": "En el juego: Ajustes → Controles → Predeterminado; Combate: mira libre, asistencias 0/Off; curva lineal, aceleración 0, zona muerta mínima. v22: mira forzada al abrir (25 cm/360 @DPI informado, sin filtros; tus teclas se conservan). E/F = △ puro, F no cambia capa; sin detección END cambia a mano. G mantenido (~350 ms) = compañero/explosivos; → = D-pad derecha (toque). Scroll = arma; RMB+scroll = zoom. B en vehículo: auto → moto → pasajero → bicicleta → avión → barco. END (sin detección) también pasa por natación → paracaídas → mapa. Natación: WASD stick, Espacio superficie, Q bucear, RMB strafe, Shift rápido. Paracaídas: Espacio abrir, F soltar, LMB disparar. Barco: W/S con rampa, Espacio no es freno de mano. Mapa: WASD/flechas D-pad, D/→ índice, scroll zoom, Enter waypoint, Home volver. G toque = D-pad derecha, mantener G = compañero; Alt toque = esquivar, mantener Alt = personaje; Ctrl+Tab/Shift+Tab arma siguiente/anterior. W = Acelerar, S = Frenar (rampa suave). Pasajero: W/S nunca disparan; LMB = R1, RMB nada, Ctrl agacharse, F salir. Bicicleta separada de moto: W pedalea, Shift pedal fuerte, Space salto. F7 = modo stick (minijuegos). F6 apaga el mando virtual.",
+  "en": "In game: Settings → Controls → Default; Combat: Free Aim, assists 0/Off; Linear curve, acceleration 0, deadzone minimum. v22: aim forced on every opening (25 cm/360 @DPI informado, no filters; your keys are kept). E/F = plain Triangle, F never switches layer; with no detection END switches manually. Hold G (~350 ms) = partner/explosives; Right arrow = D-pad right tap. Scroll = weapon; RMB+scroll = zoom. B in a vehicle: car → motorbike → passenger → bicycle → aircraft → boat. END (no detection) also cycles swim → parachute → map. Swim: WASD stick, Space surface, Q dive, RMB strafe, Shift sprint. Parachute: Space deploy, F cut away, LMB fire. Boat: W/S throttle with ramp, Space is not handbrake. Map: WASD/arrows D-pad, D/Right index, scroll zoom, Enter waypoint, Home back to player. G tap = D-pad right tap, hold G = partner; Alt tap = dodge, hold Alt = character switch; Ctrl+Tab/Shift+Tab weapon next/prev. W = Accelerate, S = Brake (smooth ramp). Passenger: W/S never fire; LMB = R1, RMB nothing, Ctrl duck, F exit. Bicycle is separate from motorbike: W pedal, Shift pedal hard, Space hop. F7 = stick mode (minigames). F6 turns the virtual controller off."
  },
- "notes": "v22 LUNA KBM VI, GTA PPSA38500 01.002.001 only for raw aim. Aim forced every load: raw_cm360_x10=250, mouse_dpi informado persistido, sens=16, analog_sat_cps=3000, ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8, bias/noise=0, yratio=100; key remaps, shift_mode, invert_y preserved. RIGHT=dpad_right tap on foot, G hold-only partner. Layers: car, moto (vehicle base + Shift/Ctrl lean), passenger (WASD NONE, LMB=R1, RMB inert, R/Q Square, Ctrl Circle duck, Tab L1, G hold, F Triangle), bicycle, air. Pedal ramp W 75->255/160ms, S 90->255/110ms, configurable to 0. E/F plain Triangle, END manual only. Gate1/2: aim_reason unico + toast sustentado; boxcar/dt real; passageiro nunca persistido por classe; RMB veiculo/passageiro sem funcao; E buzina/H farois; mapa menu_mode setas/WASD = D-pad real (D/indice); END ciclo completo; F10/F11 tabela unica, Shift+F10 deadzone, ajustes preservam camada manual.",
+ "notes": "v32 LUNA KBM VI: real swim/parachute/boat/map layers (tables+profile+engine, END full cycle, B vehicle cycle incl. boat), chords Ctrl/Shift+key (Ctrl+Tab/Shift+Tab weapon, Ctrl+arrows VI radio, Ctrl+M/Shift+M mod/freecam), tap-vs-hold G/T/Alt. v22 LUNA KBM VI, GTA PPSA38500 01.002.001 only for raw aim. Aim forced every load: raw_cm360_x10=250, mouse_dpi informado persistido, sens=16, analog_sat_cps=3000, ads_pct=100, anti_jitter/y_stabilize/curve/deadzone=0, smooth_ms=8, bias/noise=0, yratio=100; key remaps, shift_mode, invert_y preserved. RIGHT=dpad_right tap on foot, G hold-only partner. Layers: car, moto (vehicle base + Shift/Ctrl lean), passenger (WASD NONE, LMB=R1, RMB inert, R/Q Square, Ctrl Circle duck, Tab L1, G hold, F Triangle), bicycle, air. Pedal ramp W 75->255/160ms, S 90->255/110ms, configurable to 0. E/F plain Triangle, END manual only. Gate1/2: aim_reason unico + toast sustentado; boxcar/dt real; passageiro nunca persistido por classe; RMB veiculo/passageiro sem funcao; E buzina/H farois; mapa menu_mode setas/WASD = D-pad real (D/indice); END ciclo completo; F10/F11 tabela unica, Shift+F10 deadzone, ajustes preservam camada manual.",
  "actions": [
   {
    "id": "run",
@@ -227,7 +227,7 @@
   },
   {
    "id": "partner",
-   "label": "Granada/compañero (mantener G)",
+   "label": "Granada/compañero (G toque; mantener G)",
    "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
@@ -237,7 +237,7 @@
   },
   {
    "id": "veh_partner",
-   "label": "Explosivos/compañero (mantener G)",
+   "label": "Explosivos/compañero (G toque; mantener G)",
    "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
@@ -247,7 +247,7 @@
   },
   {
    "id": "bike_partner",
-   "label": "Explosivos/compañero (mantener G)",
+   "label": "Explosivos/compañero (G toque; mantener G)",
    "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
@@ -797,40 +797,40 @@
   },
   {
    "id": "mod_menu",
-   "label": "Menú Leonida VI-Patch (sin tecla)",
+   "label": "Menú Leonida VI-Patch (Ctrl+M)",
    "ps5": "R3+DPAD_RIGHT",
    "pc": [
-    "",
+    "CTRL+M",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_freecam",
-   "label": "Cámara libre VI-Patch (sin tecla)",
+   "label": "Cámara libre VI-Patch (Shift+M)",
    "ps5": "R3+DPAD_LEFT",
    "pc": [
-    "",
+    "SHIFT+M",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_radio_next",
-   "label": "Radio propia siguiente (sin tecla)",
+   "label": "Radio propia siguiente (Ctrl+→)",
    "ps5": "L3+DPAD_RIGHT",
    "pc": [
-    "",
+    "CTRL+RIGHT",
     ""
    ],
    "layer": "both"
   },
   {
    "id": "vip_radio_prev",
-   "label": "Radio propia anterior (sin tecla)",
+   "label": "Radio propia anterior (Ctrl+←)",
    "ps5": "L3+DPAD_LEFT",
    "pc": [
-    "",
+    "CTRL+LEFT",
     ""
    ],
    "layer": "both"
@@ -1187,7 +1187,7 @@
   },
   {
    "id": "pass_partner",
-   "label": "Explosivos/compañero (mantener G)",
+   "label": "Explosivos/compañero (G toque; mantener G)",
    "ps5": "HOLD_DPAD_RIGHT",
    "pc": [
     "G",
@@ -1224,6 +1224,506 @@
     ""
    ],
    "layer": "passenger"
+  },
+  {
+   "id": "swim_forward",
+   "label": "Nadar adelante (W)",
+   "ps5": "LS_UP",
+   "pc": [
+    "W",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_back",
+   "label": "Nadar atrás (S)",
+   "ps5": "LS_DOWN",
+   "pc": [
+    "S",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_left",
+   "label": "Nadar izquierda (A)",
+   "ps5": "LS_LEFT",
+   "pc": [
+    "A",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_right",
+   "label": "Nadar derecha (D)",
+   "ps5": "LS_RIGHT",
+   "pc": [
+    "D",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_surface",
+   "label": "Salir a la superficie (Espacio)",
+   "ps5": "CROSS",
+   "pc": [
+    "SPACE",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_dive",
+   "label": "Bucear (Q)",
+   "ps5": "R1",
+   "pc": [
+    "Q",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_strafe",
+   "label": "Apuntar / strafe en el agua (RMB)",
+   "ps5": "L2",
+   "pc": [
+    "MOUSE2",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_sprint",
+   "label": "Nadar rápido (Shift)",
+   "ps5": "L3+RUN_PULSE",
+   "pc": [
+    "LSHIFT",
+    "RSHIFT"
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_fire_none",
+   "label": "Sin disparo nadando (LMB)",
+   "ps5": "NONE",
+   "pc": [
+    "MOUSE1",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_interact",
+   "label": "Interactuar en el agua △ (E)",
+   "ps5": "TRIANGLE",
+   "pc": [
+    "E",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "swim_holster",
+   "label": "Rueda de armas (mantener Tab)",
+   "ps5": "L1",
+   "pc": [
+    "TAB",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "mode_swim",
+   "label": "Cambiar modo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "swim"
+  },
+  {
+   "id": "para_left",
+   "label": "Paracaídas: girar izquierda (A)",
+   "ps5": "LS_LEFT",
+   "pc": [
+    "A",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_right",
+   "label": "Paracaídas: girar derecha (D)",
+   "ps5": "LS_RIGHT",
+   "pc": [
+    "D",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_forward",
+   "label": "Paracaídas: picar adelante (W)",
+   "ps5": "LS_UP",
+   "pc": [
+    "W",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_brake",
+   "label": "Paracaídas: frenar (S)",
+   "ps5": "LS_DOWN",
+   "pc": [
+    "S",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_deploy",
+   "label": "Abrir paracaídas (Espacio)",
+   "ps5": "CROSS",
+   "pc": [
+    "SPACE",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_cut",
+   "label": "Soltar paracaídas △ (F)",
+   "ps5": "TRIANGLE",
+   "pc": [
+    "F",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_fire",
+   "label": "Disparar en paracaídas (LMB)",
+   "ps5": "R1",
+   "pc": [
+    "MOUSE1",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_aim_none",
+   "label": "Sin apuntar en paracaídas (RMB)",
+   "ps5": "NONE",
+   "pc": [
+    "MOUSE2",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "para_holster",
+   "label": "Rueda de armas (mantener Tab)",
+   "ps5": "L1",
+   "pc": [
+    "TAB",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "mode_para",
+   "label": "Cambiar modo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "parachute"
+  },
+  {
+   "id": "boat_accel",
+   "label": "Barco: acelerar (W)",
+   "ps5": "R2",
+   "pc": [
+    "W",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_brake",
+   "label": "Barco: frenar / reversa (S)",
+   "ps5": "L2",
+   "pc": [
+    "S",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_space_none",
+   "label": "Barco: Espacio sin freno de mano",
+   "ps5": "NONE",
+   "pc": [
+    "SPACE",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_horn",
+   "label": "Barco: bocina (E)",
+   "ps5": "L3",
+   "pc": [
+    "E",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_lights",
+   "label": "Barco: luces (H)",
+   "ps5": "CIRCLE",
+   "pc": [
+    "H",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_fire",
+   "label": "Barco: disparar (LMB)",
+   "ps5": "R1",
+   "pc": [
+    "MOUSE1",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_holster",
+   "label": "Rueda de armas (mantener Tab)",
+   "ps5": "L1",
+   "pc": [
+    "TAB",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_partner",
+   "label": "Explosivos/compañero (mantener G)",
+   "ps5": "HOLD_DPAD_RIGHT",
+   "pc": [
+    "G",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_talk",
+   "label": "Hablar / conversar (mantener T)",
+   "ps5": "HOLD_DPAD_UP",
+   "pc": [
+    "T",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_phone",
+   "label": "Teléfono / celular (↑)",
+   "ps5": "DPAD_UP",
+   "pc": [
+    "UP",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "boat_focus",
+   "label": "Modo foco / habilidad especial (Caps)",
+   "ps5": "L3+R3",
+   "pc": [
+    "CAPSLOCK",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "mode_boat",
+   "label": "Cambiar modo vehículo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "boat"
+  },
+  {
+   "id": "map_nav_up",
+   "label": "Mapa: arriba (W/↑)",
+   "ps5": "DPAD_UP",
+   "pc": [
+    "W",
+    "UP"
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_nav_down",
+   "label": "Mapa: abajo (S/↓)",
+   "ps5": "DPAD_DOWN",
+   "pc": [
+    "S",
+    "DOWN"
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_nav_left",
+   "label": "Mapa: izquierda (A/←)",
+   "ps5": "DPAD_LEFT",
+   "pc": [
+    "A",
+    "LEFT"
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_nav_right",
+   "label": "Mapa: derecha / índice (D)",
+   "ps5": "DPAD_RIGHT",
+   "pc": [
+    "D",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_index",
+   "label": "Mapa: abrir índice (→)",
+   "ps5": "DPAD_RIGHT",
+   "pc": [
+    "RIGHT",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_waypoint",
+   "label": "Mapa: waypoint (Enter)",
+   "ps5": "CROSS",
+   "pc": [
+    "ENTER",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_back",
+   "label": "Mapa: atrás (Esc)",
+   "ps5": "CIRCLE",
+   "pc": [
+    "ESC",
+    "BACKSPACE"
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_close",
+   "label": "Mapa: cerrar (M)",
+   "ps5": "TOUCHPAD",
+   "pc": [
+    "M",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_return",
+   "label": "Mapa: volver al jugador (Home)",
+   "ps5": "L3",
+   "pc": [
+    "HOME",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_zoom_in",
+   "label": "Mapa: zoom + (scroll ↑)",
+   "ps5": "DPAD_UP",
+   "pc": [
+    "WHEEL_UP",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_zoom_out",
+   "label": "Mapa: zoom − (scroll ↓)",
+   "ps5": "DPAD_DOWN",
+   "pc": [
+    "WHEEL_DOWN",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "map_vehicle_none",
+   "label": "Mapa: F sin acción",
+   "ps5": "NONE",
+   "pc": [
+    "F",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "mode_map",
+   "label": "Cambiar modo (B)",
+   "ps5": "MODE_CYCLE",
+   "pc": [
+    "B",
+    ""
+   ],
+   "layer": "map"
+  },
+  {
+   "id": "weapon_prev_chord",
+   "label": "Arma anterior (Shift+Tab)",
+   "ps5": "WEAPON_PREV",
+   "pc": [
+    "SHIFT+TAB",
+    ""
+   ],
+   "layer": "both"
+  },
+  {
+   "id": "weapon_next_chord",
+   "label": "Arma siguiente (Ctrl+Tab)",
+   "ps5": "WEAPON_NEXT",
+   "pc": [
+    "CTRL+TAB",
+    ""
+   ],
+   "layer": "both"
+  },
+  {
+   "id": "character_switch",
+   "label": "Personaje: mantener Alt (toque = esquivar)",
+   "ps5": "HOLD_CHAR_SWITCH",
+   "pc": [
+    "LALT",
+    ""
+   ],
+   "layer": "foot"
   }
  ],
  "sens": 16,

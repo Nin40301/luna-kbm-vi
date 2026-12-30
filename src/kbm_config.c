@@ -70,6 +70,7 @@ static void profile_from_builtin(KbmProfile *p, int bi) {
         p->a[i].label_en = d->a[i].label_en;
         p->a[i].out = d->a[i].out;
         p->a[i].layer = d->a[i].layer;
+        p->a[i].mod = d->a[i].mod;
         p->a[i].key[0] = kbm_key_reserved(d->a[i].k1) ? 0 : d->a[i].k1;
         p->a[i].key[1] = kbm_key_reserved(d->a[i].k2) ? 0 : d->a[i].k2;
     }
@@ -425,8 +426,8 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
     m->pedal_accel_ms = p->pedal_accel_ms; m->pedal_brake_ms = p->pedal_brake_ms;
     m->ads_pct = p->ads_pct; m->scope_pct = p->scope_pct; m->vehicle_pct = p->vehicle_pct;
     m->mouse_dpad = p->mouse_dpad; m->ads_scroll_zoom = !strcmp(p->id,"gta6") || !strcmp(p->id,"gta5"); m->end_manual_only = !strcmp(p->id,"gta6");
-    static uint64_t spec[7][256], both[256];   /* index = layer (2 unused: BOTH) */
-    static uint8_t bound[7][256];
+    static uint64_t spec[KBM_LAYER_MAX + 1][256], both[256]; /* index = layer (2 unused: BOTH) */
+    static uint8_t bound[KBM_LAYER_MAX + 1][256];
     memset(spec, 0, sizeof(spec)); memset(both, 0, sizeof(both)); memset(bound, 0, sizeof(bound));
     for (int i = 0; i < p->n; ++i) {
         const KbmAction *a = &p->a[i];
@@ -435,6 +436,16 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
         for (int s = 0; s < 2; ++s) {
             uint8_t k = a->key[s];
             if (!k || kbm_key_reserved(k)) continue;
+            if (a->mod == KBM_MOD_CTRL || a->mod == KBM_MOD_SHIFT) {
+                /* v32 chord: never enters the plain layer tables, so
+                 * Ctrl+Tab cannot also fire Tab (weapon wheel). */
+                uint64_t *tab = a->mod == KBM_MOD_CTRL ? m->chord_ctrl : m->chord_shift;
+                uint16_t *lays = a->mod == KBM_MOD_CTRL ? m->chord_ctrl_layers
+                                                        : m->chord_shift_layers;
+                tab[k] |= a->out;
+                lays[k] = (uint16_t)(lays[k] | KBM_LAYER_BIT(L));
+                continue;
+            }
             if (L == KBM_LAYER_BOTH) both[k] |= a->out;
             else { spec[L][k] |= a->out; bound[L][k] = 1; }
         }
@@ -451,6 +462,15 @@ void kbm_profile_to_mapping(const KbmProfile *p, KbmMapping *m) {
         m->out_moto[k] = bound[KBM_LAYER_MOTO][k]    ? spec[KBM_LAYER_MOTO][k]
                        : bound[KBM_LAYER_VEHICLE][k] ? spec[KBM_LAYER_VEHICLE][k] : both[k];
         m->out_passenger[k] = bound[KBM_LAYER_PASSENGER][k] ? spec[KBM_LAYER_PASSENGER][k] : both[k];
+        /* v32: swim/parachute/map inherit only BOTH (never foot fire/
+         * reload, never driver triggers); boat inherits the vehicle
+         * table (radio/trunk/...) overridden by boat actions, and a
+         * bound NONE (Space handbrake) blocks the vehicle fallback. */
+        m->out_swim[k]      = bound[KBM_LAYER_SWIM][k]      ? spec[KBM_LAYER_SWIM][k]      : both[k];
+        m->out_parachute[k] = bound[KBM_LAYER_PARACHUTE][k] ? spec[KBM_LAYER_PARACHUTE][k] : both[k];
+        m->out_map[k]       = bound[KBM_LAYER_MAP][k]       ? spec[KBM_LAYER_MAP][k]       : both[k];
+        m->out_boat[k] = bound[KBM_LAYER_BOAT][k]    ? spec[KBM_LAYER_BOAT][k]
+                       : bound[KBM_LAYER_VEHICLE][k] ? spec[KBM_LAYER_VEHICLE][k] : both[k];
     }
 }
 
@@ -458,8 +478,8 @@ int kbm_profile_has_layers(const KbmProfile *p) {   /* KBM_LAYER_BIT() mask of v
     unsigned m = 0;
     for (int i = 0; i < p->n; ++i) {
         int L = p->a[i].layer;
-        if (L == KBM_LAYER_VEHICLE || L == KBM_LAYER_BIKE || L == KBM_LAYER_AIR ||
-            L == KBM_LAYER_MOTO || L == KBM_LAYER_PASSENGER) m |= KBM_LAYER_BIT(L);
+        if (L != KBM_LAYER_FOOT && L != KBM_LAYER_BOTH && L >= 0 && L <= KBM_LAYER_MAX)
+            m |= KBM_LAYER_BIT(L);
     }
     return (int)m;
 }
@@ -475,7 +495,7 @@ static const struct { uint64_t bit; const char *name; } OUTS[] = {
     {KBM_OUT_WEAPON_PREV,"WEAPON_PREV"},{KBM_OUT_WEAPON_NEXT,"WEAPON_NEXT"},
     {KBM_OUT_SLOT_1,"SLOT_1"},{KBM_OUT_SLOT_2,"SLOT_2"},{KBM_OUT_SLOT_3,"SLOT_3"},{KBM_OUT_SLOT_4,"SLOT_4"},
     {KBM_OUT_SLOT_5,"SLOT_5"},{KBM_OUT_SLOT_6,"SLOT_6"},{KBM_OUT_SLOT_7,"SLOT_7"},{KBM_OUT_SLOT_8,"SLOT_8"},
-    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},{KBM_OUT_HOLD_DPAD_RIGHT,"HOLD_DPAD_RIGHT"},{KBM_OUT_HOLD_DPAD_UP,"HOLD_DPAD_UP"},{KBM_OUT_RUN_PULSE,"RUN_PULSE"},
+    {KBM_OUT_HOLD_TOUCHPAD,"HOLD_TOUCHPAD"},{KBM_OUT_HOLD_DPAD_LEFT,"HOLD_DPAD_LEFT"},{KBM_OUT_HOLD_SOCIAL,"HOLD_SOCIAL"},{KBM_OUT_HOLD_DPAD_DOWN,"HOLD_DPAD_DOWN"},{KBM_OUT_HOLD_L1_R1,"HOLD_L1_R1"},{KBM_OUT_CAMERA_MACRO,"CAMERA_MACRO"},{KBM_OUT_PULSE_L1,"PULSE_L1"},{KBM_OUT_HOLD_DPAD_RIGHT,"HOLD_DPAD_RIGHT"},{KBM_OUT_HOLD_DPAD_UP,"HOLD_DPAD_UP"},{KBM_OUT_RUN_PULSE,"RUN_PULSE"},{KBM_OUT_HOLD_CHAR_SWITCH,"HOLD_CHAR_SWITCH"},
 };
 /* "CROSS+L1" -> bits. 0 if any part is unknown (or empty). */
 uint64_t kbm_out_parse(const char *s) {
@@ -517,7 +537,7 @@ static void repair_note(char *msg, size_t n, const char *what) {
 static int key_taken_layer(const KbmProfile *p, uint8_t key, int layer, const KbmAction *skip) {
     for (int i = 0; i < p->n; ++i) {
         const KbmAction *a = &p->a[i];
-        if (a == skip) continue;
+        if (a == skip || a->mod) continue; /* v32 chord keys are not plain binds */
         if (a->layer != layer && a->layer != KBM_LAYER_BOTH) continue;
         if (a->key[0] == key || a->key[1] == key) return 1;
     }
@@ -606,11 +626,11 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
             KbmAction *a = &p->a[p->n++];
             copy_str(a->id, sizeof(a->id), d->a[i].id);
             a->label = d->a[i].label; a->label_en = d->a[i].label_en;
-            a->out = d->a[i].out; a->layer = d->a[i].layer;
+            a->out = d->a[i].out; a->layer = d->a[i].layer; a->mod = d->a[i].mod;
             a->key[0] = kbm_key_reserved(d->a[i].k1) ? 0 : d->a[i].k1;
             a->key[1] = kbm_key_reserved(d->a[i].k2) ? 0 : d->a[i].k2;
             for (int sl = 0; sl < 2; ++sl) {
-                if (!a->key[sl] || !a->out) continue; /* NONE blockers keep their key */
+                if (!a->key[sl] || !a->out || a->mod) continue; /* NONE blockers + v32 chords keep their key */
                 /* A vehicle/moto/passenger/bike/air action intentionally
                  * overrides a BOTH action on the same key (W accel over
                  * W move); only an exact-layer clash clears the key. */
@@ -619,7 +639,7 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
                 if (!clash && a->layer != KBM_LAYER_FOOT && a->layer != KBM_LAYER_BOTH)
                     for (int q = 0; q < p->n && !clash; ++q) {
                         const KbmAction *o = &p->a[q];
-                        if (o != a && o->layer == a->layer &&
+                        if (o != a && !o->mod && o->layer == a->layer &&
                             (o->key[0] == a->key[sl] || o->key[1] == a->key[sl])) clash = 1;
                     }
                 if (clash) {
@@ -631,7 +651,7 @@ int kbm_profile_repair_gta6_mode(KbmProfile *p, char *msg, size_t n, int one_sho
         }
         break;
     }
-    if (merged) { repairs += merged; repair_note(msg, n, "acoes novas do mapa adicionadas ao perfil antigo (v22: moto/passageiro/D-pad)"); }
+    if (merged) { repairs += merged; repair_note(msg, n, "acoes novas adicionadas ao perfil antigo (v32: natacao/paraquedas/barco/mapa/chords)"); }
     if (p->n >= KBM_MAX_ACTIONS) repair_note(msg, n, "perfil antigo lotado: nem toda acao nova coube");
     /* v21 semantics: E = Triangle pure (no L1/Triangle/Cross/L2 macro),
      * F = Triangle only and never switches layer, T = Talk, M = map. */
@@ -1103,7 +1123,10 @@ static void profile_detail(KbmJson *j, const KbmProfile *p) {
         kbm_json_raw(j, "{\"id\":"); kbm_json_str(j, p->a[a].id);
         kbm_json_raw(j, ",\"label\":"); kbm_json_str(j, p->a[a].label);
         kbm_json_raw(j, ",\"label_en\":"); kbm_json_str(j, p->a[a].label_en);
-        kbm_json_fmt(j, ",\"layer\":%d", p->a[a].layer);
+        kbm_json_fmt(j, ",\"layer\":%d,\"mod\":%d", p->a[a].layer, p->a[a].mod);
+        kbm_json_raw(j, ",\"layer_name\":");
+        kbm_json_str(j, p->a[a].layer == KBM_LAYER_BOTH ? "both"
+                        : kbm_layer_name(p->a[a].layer));
         kbm_json_raw(j, ",\"out\":"); kbm_json_str(j, kbm_out_describe(p->a[a].out, d, sizeof(d)));
         kbm_json_raw(j, ",\"keys\":[");
         kbm_json_str(j, p->a[a].key[0] ? kn(p->a[a].key[0]) : "");

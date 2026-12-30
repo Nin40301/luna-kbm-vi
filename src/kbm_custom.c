@@ -173,18 +173,12 @@ static int valid_id(const char *s) {
     return 1;
 }
 static int layer_from(const char *s) {
-    if (!*s || !strcmp(s, "foot")) return KBM_LAYER_FOOT;
-    if (!strcmp(s, "vehicle") || !strcmp(s, "car")) return KBM_LAYER_VEHICLE;
-    if (!strcmp(s, "both")) return KBM_LAYER_BOTH;
-    if (!strcmp(s, "bike") || !strcmp(s, "bicycle") || !strcmp(s, "bicicleta")) return KBM_LAYER_BIKE;
-    if (!strcmp(s, "air")) return KBM_LAYER_AIR;
-    if (!strcmp(s, "moto") || !strcmp(s, "motorbike") || !strcmp(s, "motorcycle")) return KBM_LAYER_MOTO;
-    if (!strcmp(s, "passenger") || !strcmp(s, "passageiro")) return KBM_LAYER_PASSENGER;
-    if (s[0] >= '0' && s[0] <= '6' && !s[1]) return s[0] - '0';
-    return -1;
+    if (!*s) return KBM_LAYER_FOOT;
+    return kbm_layer_from_name(s); /* v32: + swim/parachute/boat/map */
 }
 static const char *layer_name(int l) {
-    return l == KBM_LAYER_VEHICLE ? "vehicle" : l == KBM_LAYER_BOTH ? "both" : l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "air" : l == KBM_LAYER_MOTO ? "moto" : l == KBM_LAYER_PASSENGER ? "passenger" : "foot";
+    return l == KBM_LAYER_VEHICLE ? "vehicle" : l == KBM_LAYER_BOTH ? "both"
+         : kbm_layer_name(l);
 }
 static int key_from(const char *s, uint8_t *out) {
     *out = 0;
@@ -307,10 +301,23 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
                 a->out = (!ps5[0] || !strcmp(ps5, "NONE")) ? 0 : kbm_out_parse(ps5);
                 if (ps5[0] && strcmp(ps5, "NONE") && !a->out) { snprintf(j.msg, sizeof(j.msg), "action '%s': unknown PS5 button '%.40s'", a->id, ps5); j.err = 1; break; }
                 int L = layer_from(lay);
-                if (L < 0) { snprintf(j.msg, sizeof(j.msg), "action '%s': layer must be foot, vehicle, both, bike, air, moto or passenger", a->id); j.err = 1; break; }
+                if (L < 0) { snprintf(j.msg, sizeof(j.msg), "action '%s': unknown layer (foot..map)", a->id); j.err = 1; break; }
                 a->layer = (uint8_t)L;
+                a->mod = KBM_MOD_NONE;
                 for (int sl = 0; sl < 2; ++sl) {
-                    int r = key_from(pc[sl], &a->key[sl]);
+                    /* v32 chord syntax: "CTRL+TAB" / "SHIFT+TAB" */
+                    const char *kp = pc[sl];
+                    int mod = KBM_MOD_NONE;
+                    if (!strncmp(kp, "CTRL+", 5)) { mod = KBM_MOD_CTRL; kp += 5; }
+                    else if (!strncmp(kp, "SHIFT+", 6)) { mod = KBM_MOD_SHIFT; kp += 6; }
+                    if (mod) {
+                        if (a->mod && a->mod != mod) {
+                            snprintf(j.msg, sizeof(j.msg), "action '%s': mixed chord modifiers", a->id);
+                            j.err = 1;
+                        }
+                        a->mod = (uint8_t)mod;
+                    }
+                    int r = key_from(kp, &a->key[sl]);
                     if (r == -1) { snprintf(j.msg, sizeof(j.msg), "action '%s': unknown key '%s'", a->id, pc[sl]); j.err = 1; }
                     if (r == -2) { snprintf(j.msg, sizeof(j.msg), "action '%s': %s is reserved by the bridge", a->id, pc[sl]); j.err = 1; }
                 }
@@ -376,6 +383,14 @@ int kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_
             if ((a->layer != L && a->layer != KBM_LAYER_BOTH) || !(a->out & ~LS_ALL)) continue;
             for (int y = x + 1; y < np.n && !j.err; ++y) {
                 const KbmAction *b = &np.a[y];
+                if (a->mod != b->mod) continue; /* v32: chord vs plain never clash */
+                /* v32: a specific layer intentionally overrides BOTH
+                 * (map scroll zoom over weapon scroll, boat/moto over
+                 * vehicle); only same-layer or BOTH-vs-foot fights. */
+                if (a->layer != b->layer &&
+                    !((a->layer == KBM_LAYER_BOTH && b->layer == KBM_LAYER_FOOT) ||
+                      (b->layer == KBM_LAYER_BOTH && a->layer == KBM_LAYER_FOOT)))
+                    continue;
                 if ((b->layer != L && b->layer != KBM_LAYER_BOTH) || !(b->out & ~LS_ALL)) continue;
                 for (int s1 = 0; s1 < 2; ++s1) for (int s2 = 0; s2 < 2; ++s2)
                     if (a->key[s1] && a->key[s1] == b->key[s2] && !j.err) {
@@ -494,9 +509,17 @@ int kbm_profile_export(const KbmConfig *c, const KbmProfile *p, char *buf, size_
         kbm_json_raw(&j, ", \"label_en\": "); kbm_json_str(&j, x->label_en);
         kbm_json_raw(&j, ", \"ps5\": "); kbm_json_str(&j, x->out ? kbm_out_describe(x->out, d, sizeof(d)) : "NONE");
         kbm_json_raw(&j, ", \"pc\": [");
-        kbm_json_str(&j, x->key[0] ? kbm_key_name(x->key[0]) : "");
-        kbm_json_raw(&j, ", ");
-        kbm_json_str(&j, x->key[1] ? kbm_key_name(x->key[1]) : "");
+        for (int sl = 0; sl < 2; ++sl) {
+            char kb[40];
+            if (sl) kbm_json_raw(&j, ", ");
+            if (!x->key[sl]) kbm_json_str(&j, "");
+            else if (x->mod) {
+                snprintf(kb, sizeof(kb), "%s+%s",
+                         x->mod == KBM_MOD_CTRL ? "CTRL" : "SHIFT",
+                         kbm_key_name(x->key[sl]));
+                kbm_json_str(&j, kb);
+            } else kbm_json_str(&j, kbm_key_name(x->key[sl]));
+        }
         kbm_json_raw(&j, "], \"layer\": "); kbm_json_str(&j, layer_name(x->layer));
         kbm_json_raw(&j, "}");
     }

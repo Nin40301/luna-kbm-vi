@@ -48,40 +48,117 @@ static const uint64_t *layer_table(const KbmEngine *e) {
     case KBM_LAYER_AIR:     return e->map.out_air;
     case KBM_LAYER_MOTO:    return e->map.out_moto;
     case KBM_LAYER_PASSENGER: return e->map.out_passenger;
+    case KBM_LAYER_SWIM:    return e->map.out_swim;
+    case KBM_LAYER_PARACHUTE: return e->map.out_parachute;
+    case KBM_LAYER_BOAT:    return e->map.out_boat;
+    case KBM_LAYER_MAP:     return e->map.out_map;
     default:                return e->map.out;
     }
 }
 
-static int next_mode(const KbmEngine *e) {
-    /* v22 cycle: car -> moto -> passenger -> bicycle -> aircraft -> foot.
-     * Foot stays in the cycle (wheelchair / manual END exit); modes the
-     * profile does not define are skipped, so older profiles keep their
-     * foot -> car -> bike -> air cycle unchanged. */
-    static const int order[6] = {KBM_LAYER_FOOT, KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
-                                 KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR};
-    int i = 0;
-    while (i < 6 && order[i] != e->layer) ++i;
-    if (i >= 6) i = 0;
-    for (int k = 1; k <= 6; ++k) {
-        int l = order[(i + k) % 6];
+const char *kbm_layer_name(int layer) {
+    switch (layer) {
+    case KBM_LAYER_VEHICLE:   return "car";
+    case KBM_LAYER_BIKE:      return "bike";
+    case KBM_LAYER_AIR:       return "air";
+    case KBM_LAYER_MOTO:      return "moto";
+    case KBM_LAYER_PASSENGER: return "passenger";
+    case KBM_LAYER_SWIM:      return "swim";
+    case KBM_LAYER_PARACHUTE: return "parachute";
+    case KBM_LAYER_BOAT:      return "boat";
+    case KBM_LAYER_MAP:       return "map";
+    default:                  return "foot";
+    }
+}
+int kbm_layer_from_name(const char *name) {
+    if (!name || !name[0]) return -1;
+    static const struct { const char *n; int l; } T[] = {
+        {"foot",KBM_LAYER_FOOT},{"car",KBM_LAYER_VEHICLE},{"vehicle",KBM_LAYER_VEHICLE},
+        {"both",KBM_LAYER_BOTH},{"bike",KBM_LAYER_BIKE},{"bicycle",KBM_LAYER_BIKE},
+        {"bicicleta",KBM_LAYER_BIKE},{"air",KBM_LAYER_AIR},{"aircraft",KBM_LAYER_AIR},
+        {"moto",KBM_LAYER_MOTO},{"motorbike",KBM_LAYER_MOTO},{"motorcycle",KBM_LAYER_MOTO},
+        {"passenger",KBM_LAYER_PASSENGER},{"passageiro",KBM_LAYER_PASSENGER},
+        {"swim",KBM_LAYER_SWIM},{"natacao",KBM_LAYER_SWIM},{"swimming",KBM_LAYER_SWIM},
+        {"parachute",KBM_LAYER_PARACHUTE},{"paraquedas",KBM_LAYER_PARACHUTE},
+        {"boat",KBM_LAYER_BOAT},{"barco",KBM_LAYER_BOAT},
+        {"map",KBM_LAYER_MAP},{"mapa",KBM_LAYER_MAP}};
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; ++i)
+        if (!strcmp(name, T[i].n)) return T[i].l;
+    if (name[0] >= '0' && name[0] <= '9' && !name[1]) return name[0] - '0';
+    if (name[0] == '1' && name[1] == '0' && !name[2]) return KBM_LAYER_MAP;
+    return -1;
+}
+/* v32: map layer behaves like the detected menu (no triggers, no weapon
+ * macros, scroll zooms) even when chosen manually with END. */
+static int menu_like(const KbmEngine *e) {
+    return e->menu_mode || e->layer == KBM_LAYER_MAP;
+}
+/* v32 chords: output for modifier+code in the current layer, 0 = none.
+ * Modifier must be physically held (and not suppressed). */
+static uint64_t chord_out(const KbmEngine *e, uint8_t code) {
+    uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) | KBM_LAYER_BIT(KBM_LAYER_BOTH));
+    if ((e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+        (e->down[0xE4] && !e->suppress[0xE4])) {
+        if (e->map.chord_ctrl[code] && (e->map.chord_ctrl_layers[code] & bit))
+            return e->map.chord_ctrl[code];
+    }
+    if ((e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+        (e->down[0xE5] && !e->suppress[0xE5])) {
+        if (e->map.chord_shift[code] && (e->map.chord_shift_layers[code] & bit))
+            return e->map.chord_shift[code];
+    }
+    return 0;
+}
+static int is_modifier_code(uint8_t code) {
+    return code == KBM_KEY_LCTRL || code == 0xE4 ||
+           code == KBM_KEY_LSHIFT || code == 0xE5;
+}
+
+/* v32: two cycles. The vehicle cycle (B while detection says "in a
+ * vehicle") only visits drivable modes, boat included; it must never
+ * land on swim/parachute/map while driving. The full manual cycle
+ * (END without detection, or B from a manual non-vehicle layer) also
+ * visits swim -> parachute -> map -> foot. Foot stays in both cycles
+ * (wheelchair / manual exit); undefined modes are skipped, so older
+ * profiles keep their foot -> car -> bike -> air cycle unchanged. */
+static int next_mode_full(const KbmEngine *e, int full) {
+    static const int veh[7] = {KBM_LAYER_FOOT, KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
+                               KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR,
+                               KBM_LAYER_BOAT};
+    static const int all[10] = {KBM_LAYER_FOOT, KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
+                                KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR,
+                                KBM_LAYER_BOAT, KBM_LAYER_SWIM, KBM_LAYER_PARACHUTE,
+                                KBM_LAYER_MAP};
+    const int *order = full ? all : veh;
+    int n = full ? 10 : 7, i = 0;
+    while (i < n && order[i] != e->layer) ++i;
+    if (i >= n) i = 0; /* current layer outside this cycle: start at foot */
+    for (int k = 1; k <= n; ++k) {
+        int l = order[(i + k) % n];
         if (l == KBM_LAYER_FOOT || (e->map.layers & KBM_LAYER_BIT(l))) return l;
     }
     return KBM_LAYER_FOOT;
 }
+static int next_mode(const KbmEngine *e) { return next_mode_full(e, 0); }
 
 static int mode_cycle_bound(const KbmEngine *e, uint8_t code) {
     return (e->map.out_veh[code] & KBM_OUT_MODE_CYCLE) ||
            (e->map.out_moto[code] & KBM_OUT_MODE_CYCLE) ||
            (e->map.out_passenger[code] & KBM_OUT_MODE_CYCLE) ||
            (e->map.out_bike[code] & KBM_OUT_MODE_CYCLE) ||
-           (e->map.out_air[code] & KBM_OUT_MODE_CYCLE);
+           (e->map.out_air[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_boat[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_swim[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_parachute[code] & KBM_OUT_MODE_CYCLE) ||
+           (e->map.out_map[code] & KBM_OUT_MODE_CYCLE);
 }
-static void macro_trigger(KbmEngine *e, int kind, int slot, uint32_t button, uint8_t code) {
-    if (e->menu_mode) return;
+static void macro_trigger_tap(KbmEngine *e, int kind, int slot, uint32_t button,
+                              uint8_t code, uint32_t tap_button) {
+    if (menu_like(e)) return;
     if (kind == 6 && e->macro_kind && e->macro_kind != 5) e->macro_kind = 0;
     if (!e->macro_kind) {
         e->macro_kind = kind; e->macro_slot = slot; e->macro_button = button;
-        e->macro_code = code; e->macro_start_ns = 0;
+        e->macro_code = code; e->macro_start_ns = 0; e->macro_tap_button = tap_button;
     } else if ((kind == 1 || kind == 2) && (e->macro_kind == 1 || e->macro_kind == 2)) {
         e->macro_queue += kind == 2 ? 1 : -1;
         if (e->macro_queue > 8) e->macro_queue = 8;
@@ -93,7 +170,11 @@ static void macro_trigger(KbmEngine *e, int kind, int slot, uint32_t button, uin
     } else if (!e->pending_kind || kind == 5) {
         e->pending_kind = kind; e->pending_slot = slot;
         e->pending_button = button; e->pending_code = code;
+        e->pending_tap_button = tap_button;
     }
+}
+static void macro_trigger(KbmEngine *e, int kind, int slot, uint32_t button, uint8_t code) {
+    macro_trigger_tap(e, kind, slot, button, code, 0);
 }
 static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
     int was = e->down[code];
@@ -120,11 +201,20 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
                  * Only when vehicle detection is unavailable; with live
                  * detection the game decides. F never switches layer
                  * (Triangle only), B never switches on foot. */
-                set_layer_reason_except(e, next_mode(e), "manual_end", code);
+                set_layer_reason_except(e, next_mode_full(e, 1), "manual_end", code);
                 e->manual_layer_active = e->layer != KBM_LAYER_FOOT;
             } else if (e->auto_layer && e->in_vehicle &&
                        ((m & KBM_OUT_MODE_CYCLE) || mode_cycle_bound(e, code))) {
                 set_layer_reason_except(e, next_mode(e), "manual_b_in_vehicle", code);
+            } else if (!e->auto_layer && e->manual_layer_active &&
+                       e->layer != KBM_LAYER_FOOT && (m & KBM_OUT_MODE_CYCLE)) {
+                /* v32: B also cycles a manual layer (boat/swim/parachute/
+                 * map included); on foot B still never switches. */
+                int full = e->layer == KBM_LAYER_SWIM ||
+                           e->layer == KBM_LAYER_PARACHUTE ||
+                           e->layer == KBM_LAYER_MAP;
+                set_layer_reason_except(e, next_mode_full(e, full), "manual_b_layer", code);
+                e->manual_layer_active = e->layer != KBM_LAYER_FOOT;
             }
             /* No detection: layer stays where END put it; doubt = foot
              * is enforced by the bridge when detection is lost. */
@@ -139,7 +229,8 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         }
     }
     if (!was && !e->pointer_mode && !e->map.mouse_dpad) {
-        uint64_t m = layer_table(e)[code];
+        uint64_t chord = is_modifier_code(code) ? 0 : chord_out(e, code);
+        uint64_t m = chord ? chord : layer_table(e)[code];
         if (m & KBM_OUT_WEAPON_PREV) macro_trigger(e, 1, 0, 0, code);
         if (m & KBM_OUT_WEAPON_NEXT) macro_trigger(e, 2, 0, 0, code);
         for (int i = 0; i < 8; ++i)
@@ -147,8 +238,17 @@ static void press_edge(KbmEngine *e, uint8_t code, int now_down) {
         /* v21: HOLD_SOCIAL (old E macro L1->Triangle->Cross->L2) and
          * PULSE_L1 (old vehicle RMB, guarded/sheathed weapon) are legacy
          * bits and deliberately trigger nothing. */
-        if (m & KBM_OUT_HOLD_DPAD_RIGHT) macro_trigger(e, 8, 0, KBM_BTN_RIGHT, code);
-        else if (m & KBM_OUT_HOLD_DPAD_UP) macro_trigger(e, 8, 0, KBM_BTN_UP, code);
+        /* v32 tap-vs-hold: G tap = D-pad right tap (quick partner/
+         * grenade), G hold = D-pad right hold; T (vehicle) tap =
+         * D-pad up tap, hold = talk. Alt tap = Circle dodge, hold =
+         * D-pad right+R1 character switch. U/Y keep v21 immediate
+         * hold (tap already sends the D-pad button at once). */
+        if (m & KBM_OUT_HOLD_CHAR_SWITCH)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_RIGHT|KBM_BTN_R1, code, KBM_BTN_CIRCLE);
+        else if (m & KBM_OUT_HOLD_DPAD_RIGHT)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_RIGHT, code, KBM_BTN_RIGHT);
+        else if (m & KBM_OUT_HOLD_DPAD_UP)
+            macro_trigger_tap(e, 8, 0, KBM_BTN_UP, code, KBM_BTN_UP);
         else if (m & KBM_OUT_HOLD_TOUCHPAD) macro_trigger(e, 4, 0, KBM_BTN_TOUCH, code);
         else if (m & KBM_OUT_HOLD_DPAD_LEFT) macro_trigger(e, 4, 0, KBM_BTN_LEFT, code);
         else if (m & KBM_OUT_HOLD_DPAD_DOWN) macro_trigger(e, 4, 0, KBM_BTN_DOWN, code);
@@ -223,7 +323,16 @@ int kbm_keyboard(KbmEngine *e, int owner, const uint8_t *r, size_t n) {
     memset(now, 0, sizeof(now));
     for (int b = 0; b < 8; ++b) if (r[0] & (1u << b)) now[0xE0 + b] = 1;
     for (int i = 2; i < 8; ++i) if (r[i] >= 4 && r[i] < 0xE0) now[r[i]] = 1;
-    for (int c = 0x04; c <= 0xE7; ++c) if (now[c] != e->down[c]) press_edge(e, (uint8_t)c, now[c]);
+    /* v32 chords: releases land first (Ctrl released in the same
+     * report that presses Tab is plain Tab, not Ctrl+Tab), then
+     * modifier presses, then key presses (Shift+Tab in one HID
+     * report is a chord, not Tab then Shift). */
+    for (int c = 0x04; c <= 0xE7; ++c)
+        if (!now[c] && now[c] != e->down[c]) press_edge(e, (uint8_t)c, 0);
+    for (int c = 0xE0; c <= 0xE7; ++c)
+        if (now[c] && now[c] != e->down[c]) press_edge(e, (uint8_t)c, 1);
+    for (int c = 0x04; c < 0xE0; ++c)
+        if (now[c] && now[c] != e->down[c]) press_edge(e, (uint8_t)c, 1);
     return 1;
 }
 
@@ -403,6 +512,8 @@ void kbm_reset_motion(KbmEngine *e) {
     e->wheel_left_until = e->wheel_right_until = 0;
     e->macro_kind = 0; e->macro_start_ns = 0; e->macro_queue = 0; e->macro_button = 0; e->macro_code = 0;
     e->pending_kind = 0; e->pending_button = 0; e->pending_code = 0;
+    e->macro_tap_button = 0; e->pending_tap_button = 0;
+    e->tap_button = 0; e->tap_until_ns = 0;
     e->wheel_steps_up = e->wheel_steps_down = 0;
     e->zoom_queue = 0; e->zoom_next_ns = 0;
     e->run_active = 0; e->run_start_ns = 0;
@@ -517,11 +628,30 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     const uint64_t *tab = layer_table(e);
     uint64_t mask = 0;
     uint64_t kb_trig = 0;   /* L2/R2 sourced from keyboard keys (pedals) */
+    /* v32 chords: a live Ctrl/Shift+key chord replaces the plain key
+     * output and silences the modifier's own output (Ctrl crouch /
+     * Shift run must not fire behind Ctrl+Tab / Shift+Tab). */
+    int chord_ctrl_live = 0, chord_shift_live = 0;
+    if (!ptr) for (int c = 0; c < 256; ++c) {
+        if (!e->down[c] || e->suppress[c] || is_modifier_code((uint8_t)c)) continue;
+        uint16_t bit = (uint16_t)(KBM_LAYER_BIT(e->layer) | KBM_LAYER_BIT(KBM_LAYER_BOTH));
+        if (e->map.chord_ctrl[c] && (e->map.chord_ctrl_layers[c] & bit) &&
+            ((e->down[KBM_KEY_LCTRL] && !e->suppress[KBM_KEY_LCTRL]) ||
+             (e->down[0xE4] && !e->suppress[0xE4]))) chord_ctrl_live = 1;
+        if (e->map.chord_shift[c] && (e->map.chord_shift_layers[c] & bit) &&
+            ((e->down[KBM_KEY_LSHIFT] && !e->suppress[KBM_KEY_LSHIFT]) ||
+             (e->down[0xE5] && !e->suppress[0xE5]))) chord_shift_live = 1;
+    }
     for (int c = 0; c < 256; ++c) {
         if (!e->down[c] || e->suppress[c]) continue;
         if (ptr && is_mouse_code(c)) continue;   /* pointer mode owns the mouse */
-        mask |= tab[c];
-        if (!is_mouse_code(c)) kb_trig |= tab[c] & (KBM_BTN_L2 | KBM_BTN_R2);
+        if (chord_ctrl_live && (c == KBM_KEY_LCTRL || c == 0xE4)) continue;
+        if (chord_shift_live && (c == KBM_KEY_LSHIFT || c == 0xE5)) continue;
+        uint64_t chord = (!ptr && !is_modifier_code((uint8_t)c))
+                             ? chord_out(e, (uint8_t)c) : 0;
+        uint64_t out_c = chord ? chord : tab[c];
+        mask |= out_c;
+        if (!is_mouse_code(c)) kb_trig |= out_c & (KBM_BTN_L2 | KBM_BTN_R2);
     }
     /* v21 Shift, three modes switchable without recompiling
      * (profile shift_mode): 0 = hold L3 while Shift is held;
@@ -553,7 +683,7 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
          * weapon; Tab held keeps scroll inside the weapon wheel. */
         int aiming = e->map.ads_scroll_zoom && e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
                      (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2) && !e->down[0x2b];
-        if (e->menu_mode) {
+        if (menu_like(e)) {
             /* Map/pause: scroll zooms the map / navigates (D-pad),
              * never weapon macros. */
             if (e->wheel_up_until > t_ns) mask |= KBM_BTN_UP;
@@ -594,7 +724,7 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         if (e->map.mouse_dpad) mask |= mouse_dpad_step(e, t_ns);
         /* Every notch counts (delta>1 queues that many steps); direction and
          * kind follow the profile output, so remapped wheel/slot/hold works. */
-        if (!e->map.mouse_dpad && !e->menu_mode && !aiming) {
+        if (!e->map.mouse_dpad && !menu_like(e) && !aiming) {
             while (e->wheel_steps_up > 0) {
                 e->wheel_steps_up--;
                 uint64_t m = tab[KBM_KEY_WHEEL_UP];
@@ -621,17 +751,18 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
      * their L1.  Slot: L1 + right-stick direction.  Hold: button held for
      * hold-menus.  Macro bits themselves never reach the DualSense. */
     int macro_rx = 0, macro_ry = 0, macro_active = 0, macro_center = 0;
-    if (!e->macro_kind && e->pending_kind && !e->menu_mode) {
+    if (!e->macro_kind && e->pending_kind && !menu_like(e)) {
         e->macro_kind = e->pending_kind; e->macro_slot = e->pending_slot;
         e->macro_button = e->pending_button; e->macro_code = e->pending_code;
+        e->macro_tap_button = e->pending_tap_button;
         e->macro_start_ns = 0; e->pending_kind = 0;
     }
-    if (!e->macro_kind && e->macro_queue && !e->menu_mode) {
+    if (!e->macro_kind && e->macro_queue && !menu_like(e)) {
         e->macro_kind = e->macro_queue > 0 ? 2 : 1;
         e->macro_queue += e->macro_queue > 0 ? -1 : 1;
         e->macro_start_ns = 0;
     }
-    if (e->macro_kind && !ptr && !e->map.mouse_dpad && !e->menu_mode) {
+    if (e->macro_kind && !ptr && !e->map.mouse_dpad && !menu_like(e)) {
         if (!e->macro_start_ns) e->macro_start_ns = t_ns ? t_ns : 1;
         uint64_t age_ms = t_ns >= e->macro_start_ns ? (t_ns - e->macro_start_ns) / 1000000ull : 0;
         if (e->macro_kind == 1 || e->macro_kind == 2) {
@@ -668,12 +799,20 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
                 mask |= e->macro_button; macro_active = 1;
             } else e->macro_kind = 0;
         } else if (e->macro_kind == 8) {
-            /* Delayed hold (G partner/detonate, vehicle T talk): a tap
-             * sends nothing; only a real hold >=350 ms sends the button,
-             * and it follows the key after that. */
+            /* Delayed hold (G partner, vehicle T talk, Alt character):
+             * hold >=350 ms sends the hold button and follows the key;
+             * v32 a short tap pulses the tap button for 90 ms instead
+             * of sending nothing. Suppressed (layer change) = no tap. */
             if (age_ms < 350) {
                 if (e->macro_code && e->down[e->macro_code] && !e->suppress[e->macro_code]) macro_active = 1;
-                else e->macro_kind = 0;
+                else {
+                    if (e->macro_tap_button && e->macro_code &&
+                        !e->suppress[e->macro_code]) {
+                        e->tap_button = e->macro_tap_button;
+                        e->tap_until_ns = t_ns + 90000000ull;
+                    }
+                    e->macro_kind = 0;
+                }
             } else if (e->macro_code && e->down[e->macro_code] && !e->suppress[e->macro_code]) {
                 mask |= e->macro_button; macro_active = 1;
             } else e->macro_kind = 0;
@@ -687,17 +826,19 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         } else e->macro_kind = 0; /* legacy kinds 5/6 never trigger in v21 */
     }
     (void)macro_active;
+    if (!ptr && !menu_like(e) && e->tap_button && e->tap_until_ns > t_ns)
+        mask |= e->tap_button;   /* v32 tap pulse (G/T/Alt short tap) */
 
     /* v22: in the game map/pause menu no trigger ever reaches the game
      * (WASD/menu invariant) and any pedal ramp is zeroed. */
-    if (e->menu_mode) mask &= ~(uint64_t)(KBM_BTN_L2 | KBM_BTN_R2);
+    if (menu_like(e)) mask &= ~(uint64_t)(KBM_BTN_L2 | KBM_BTN_R2);
     /* Miguel map fix: the map prompt "D-pad direita abre o indice" needs
      * the real D-pad BUTTON. In a vehicle layer RIGHT fell back to the
      * both-layer move_right (left stick) and D was left-stick too, so
      * neither opened the index. In GTA map/menu context only, arrows
      * and WASD send real D-pad directions (and no left-stick), in every
      * layer; gameplay WASD/arrows are untouched outside menu_mode. */
-    if (e->menu_mode && !ptr && e->map.end_manual_only) {
+    if (menu_like(e) && !ptr && e->map.end_manual_only) {
         static const struct { uint8_t code; uint32_t btn; uint64_t ls; } NAV[8] = {
             { KBM_KEY_RIGHT, KBM_BTN_RIGHT, KBM_OUT_LS_RIGHT },
             { KBM_KEY_D,     KBM_BTN_RIGHT, KBM_OUT_LS_RIGHT },
@@ -732,9 +873,10 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
      * always instant.  Profiles that do not set pedal_*_ms keep the
      * old digital 0/255 behaviour exactly. */
     {
-        int ramp_layer = !ptr && !e->menu_mode &&
+        int ramp_layer = !ptr && !menu_like(e) &&
             (e->layer == KBM_LAYER_VEHICLE || e->layer == KBM_LAYER_MOTO ||
-             e->layer == KBM_LAYER_BIKE || e->layer == KBM_LAYER_AIR);
+             e->layer == KBM_LAYER_BIKE || e->layer == KBM_LAYER_AIR ||
+             e->layer == KBM_LAYER_BOAT);
         e->trig_last_ns = t_ns;
         struct { uint32_t bit; int ms; int bite; int *milli; uint64_t *start; uint8_t *out; } ped[2] = {
             { KBM_BTN_R2, clampi(e->map.pedal_accel_ms, 0, 400), 75,
@@ -745,7 +887,7 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
         for (int i = 0; i < 2; ++i) {
             int held = (o->buttons & ped[i].bit) != 0;
             int kb_held = (kb_trig & ped[i].bit) != 0;
-            if (!held || e->menu_mode) {
+            if (!held || menu_like(e)) {
                 *ped[i].milli = 0; *ped[i].start = 0; *ped[i].out = 0;
             } else if (!ramp_layer || !kb_held || ped[i].ms <= 0) {
                 *ped[i].milli = 255000; *ped[i].start = 0; *ped[i].out = 255;
@@ -857,7 +999,9 @@ void kbm_frame(KbmEngine *e, uint64_t t_ns, KbmFrame *o) {
     if (e->down[KBM_KEY_MOUSE2] && !e->suppress[KBM_KEY_MOUSE2] &&
         (tab[KBM_KEY_MOUSE2] & KBM_BTN_L2))
         sens_pct = sens_pct * clampi(e->map.ads_pct, 10, 400) / 100;
-    else if (e->layer != KBM_LAYER_FOOT && e->layer != KBM_LAYER_BOTH)
+    else if (e->layer == KBM_LAYER_VEHICLE || e->layer == KBM_LAYER_MOTO ||
+             e->layer == KBM_LAYER_BIKE || e->layer == KBM_LAYER_AIR ||
+             e->layer == KBM_LAYER_PASSENGER || e->layer == KBM_LAYER_BOAT)
         /* v27: vehicle preference in the analog fallback too, once.
          * No game zoom exists on this path, so nothing stacks. */
         sens_pct = sens_pct * clampi(e->map.vehicle_pct ? e->map.vehicle_pct : 100, 10, 400) / 100;

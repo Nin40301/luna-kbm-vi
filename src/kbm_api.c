@@ -85,9 +85,9 @@ int kbm_config_bind(KbmConfig *c, const char *profile, const char *action, int s
                  * the vehicle action wins, everywhere else the other one still works
                  * (kbm_profile_to_mapping), so RMB can walk forward and be the gas. */
                 int la = a->layer, lb = p->a[i].layer;
-                int fight = la == lb ||
+                int fight = a->mod == p->a[i].mod && (la == lb ||
                             (la == KBM_LAYER_BOTH && lb == KBM_LAYER_FOOT) ||
-                            (lb == KBM_LAYER_BOTH && la == KBM_LAYER_FOOT);
+                            (lb == KBM_LAYER_BOTH && la == KBM_LAYER_FOOT));
                 if (!fight) continue;
                 if (p->a[i].key[s] == code) {
                     p->a[i].key[s] = 0;
@@ -108,7 +108,7 @@ int kbm_config_shadowed(const KbmConfig *c, const char *profile, const char *act
     if (!a || !code) return 0;
     for (int i = 0; i < p->n; ++i) {
         const KbmAction *o = &p->a[i];
-        if (o == a || o->layer == a->layer) continue;
+        if (o == a || o->layer == a->layer || o->mod != a->mod) continue;
         /* a vehicle-mode key hides an "every mode" action in that mode (and the other way round) */
         int la = a->layer, lb = o->layer;
         if (!((la == KBM_LAYER_BOTH && lb != KBM_LAYER_FOOT) || (lb == KBM_LAYER_BOTH && la != KBM_LAYER_FOOT))) continue;
@@ -524,25 +524,10 @@ static int get_int(const KbmQuery *q, const char *k, int *v) {
  * menu/f7); "layer_name" is the underlying vehicle layer and "layer_id"
  * its numeric id. Actions/remaps reflect the live profile binds, so a
  * remap in the settings page shows up here without a restart. */
-static const char *hud_layer_name(int layer) {
-    switch (layer) {
-    case KBM_LAYER_VEHICLE:   return "car";
-    case KBM_LAYER_BIKE:      return "bike";
-    case KBM_LAYER_AIR:       return "air";
-    case KBM_LAYER_MOTO:      return "moto";
-    case KBM_LAYER_PASSENGER: return "passenger";
-    default:                  return "foot";
-    }
-}
+static const char *hud_layer_name(int layer) { return kbm_layer_name(layer); }
 static int hud_layer_id(const char *name, int fallback) {
-    if (!name || !name[0]) return fallback;
-    if (!strcmp(name, "car") || !strcmp(name, "vehicle")) return KBM_LAYER_VEHICLE;
-    if (!strcmp(name, "bike") || !strcmp(name, "bicycle")) return KBM_LAYER_BIKE;
-    if (!strcmp(name, "air") || !strcmp(name, "aircraft")) return KBM_LAYER_AIR;
-    if (!strcmp(name, "moto") || !strcmp(name, "motorcycle")) return KBM_LAYER_MOTO;
-    if (!strcmp(name, "passenger")) return KBM_LAYER_PASSENGER;
-    if (!strcmp(name, "foot")) return KBM_LAYER_FOOT;
-    return fallback;
+    int l = kbm_layer_from_name(name);
+    return l >= 0 && l != KBM_LAYER_BOTH ? l : fallback;
 }
 static int hud_ctx_match(const KbmAction *a, int ctx_layer) {
     /* Gate2: moto inherits the vehicle table (horn/lights/radio/...),
@@ -550,7 +535,8 @@ static int hud_ctx_match(const KbmAction *a, int ctx_layer) {
      * No cross-context fallback: a foot-only RMB aim must never be
      * advertised in a car/passenger HUD where it is dead. */
     return a->layer == ctx_layer || a->layer == KBM_LAYER_BOTH ||
-           (ctx_layer == KBM_LAYER_MOTO && a->layer == KBM_LAYER_VEHICLE);
+           ((ctx_layer == KBM_LAYER_MOTO || ctx_layer == KBM_LAYER_BOAT) &&
+            a->layer == KBM_LAYER_VEHICLE);
 }
 static const KbmAction *hud_find_action(const KbmProfile *p, int ctx_layer,
                                         const char *const *ids, int n_ids) {
@@ -586,8 +572,11 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
                           r->stick_mode ? "f7" :
                           r->pointer_mode ? "ps_menu" :
                           menu ? "menu" : layer_name;
-    int ctx_layer = !strcmp(context, "ps_menu") || !strcmp(context, "menu") ||
-                    !strcmp(context, "f7") ? KBM_LAYER_FOOT : layer_id;
+    /* v32: detected menu shows the real map layer actions; ps_menu/f7
+     * keep the foot legend. */
+    int ctx_layer = !strcmp(context, "ps_menu") || !strcmp(context, "f7")
+                        ? KBM_LAYER_FOOT
+                    : !strcmp(context, "menu") ? KBM_LAYER_MAP : layer_id;
     const KbmProfile *prof = kbm_config_profile_c(api->cfg,
         !strcmp(r->profile, "ps_menu") && strcmp(context, "ps_menu") ? "gta6" : r->profile);
     if (!prof) prof = kbm_config_profile_c(api->cfg, "gta6");
@@ -643,11 +632,12 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
         for (int i = 0; i < prof->n && emitted < 64; ++i) {
             const KbmAction *a = &prof->a[i];
             if (!hud_ctx_match(a, ctx_layer)) continue;
-            if (ctx_layer == KBM_LAYER_MOTO && a->layer == KBM_LAYER_VEHICLE) {
+            if ((ctx_layer == KBM_LAYER_MOTO || ctx_layer == KBM_LAYER_BOAT) &&
+                a->layer == KBM_LAYER_VEHICLE) {
                 int overridden = 0;
                 for (int m = 0; m < prof->n && !overridden; ++m) {
                     const KbmAction *ma = &prof->a[m];
-                    if (ma->layer != KBM_LAYER_MOTO) continue;
+                    if (ma->layer != ctx_layer) continue;
                     for (int s3 = 0; s3 < 2; ++s3)
                         if (ma->key[s3] && (ma->key[s3] == a->key[0] || ma->key[s3] == a->key[1]))
                             overridden = 1;
@@ -661,12 +651,18 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
             kbm_json_raw(&j, ",\"action\":"); kbm_json_str(&j, a->id);
             kbm_json_raw(&j, ",\"label\":"); kbm_json_str(&j, a->label ? a->label : a->id);
             kbm_json_raw(&j, ",\"label_en\":"); kbm_json_str(&j, a->label_en ? a->label_en : a->id);
-            kbm_json_fmt(&j, ",\"layer\":%d,\"inherited\":%d,\"layer_name\":", a->layer,
+            kbm_json_fmt(&j, ",\"layer\":%d,\"mod\":%d,\"inherited\":%d,\"layer_name\":",
+                         a->layer, a->mod,
                          a->layer != ctx_layer && a->layer != KBM_LAYER_BOTH ? 1 : 0);
             kbm_json_str(&j, a->layer == KBM_LAYER_BOTH ? "both" : hud_layer_name(a->layer));
             kbm_json_raw(&j, ",\"key\":");
             const char *fk = hud_first_key(a);
-            kbm_json_str(&j, fk ? fk : "");
+            if (fk && a->mod) {
+                char kb[40];
+                snprintf(kb, sizeof(kb), "%s+%s",
+                         a->mod == KBM_MOD_CTRL ? "CTRL" : "SHIFT", fk);
+                kbm_json_str(&j, kb);
+            } else kbm_json_str(&j, fk ? fk : "");
             kbm_json_raw(&j, ",\"keys\":[");
             for (int s2 = 0; s2 < 2; ++s2) {
                 if (s2) kbm_json_raw(&j, ",");
@@ -716,6 +712,14 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
         {"confirm", {"accept", NULL, NULL, NULL, NULL}},
         {"back", {"back", NULL, NULL, NULL, NULL}},
         {"cover", {"cover", NULL, NULL, NULL, NULL}},
+        {"swim_surface", {"swim_surface", NULL, NULL, NULL, NULL}},
+        {"swim_dive", {"swim_dive", NULL, NULL, NULL, NULL}},
+        {"para_deploy", {"para_deploy", NULL, NULL, NULL, NULL}},
+        {"para_cut", {"para_cut", NULL, NULL, NULL, NULL}},
+        {"boat_accel", {"boat_accel", NULL, NULL, NULL, NULL}},
+        {"map_index", {"map_index", "map_nav_right", NULL, NULL, NULL}},
+        {"map_waypoint", {"map_waypoint", NULL, NULL, NULL, NULL}},
+        {"character_switch", {"character_switch", NULL, NULL, NULL, NULL}},
     };
     kbm_json_raw(&j, ",\"remaps\":{");
     first = 1;

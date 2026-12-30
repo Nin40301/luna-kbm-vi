@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include "kbm_engine.h"
 
-#define KBM_MAX_ACTIONS  128 /* v16: GTA expanded map (numbers, radio, sub-options) */
+#define KBM_MAX_ACTIONS  192 /* v32: GTA layers swim/parachute/boat/map + chords */
 #define KBM_MAX_PROFILES 128
 #define KBM_MAX_TITLES   64
 #define KBM_ID_LEN       24
@@ -36,7 +36,8 @@ typedef struct {
     const char *label, *label_en;   /* built-in strings (Spanish / English) */
     uint64_t out;
     uint8_t key[2];
-    uint8_t layer;                  /* KBM_LAYER_FOOT / VEHICLE / BOTH */
+    uint8_t layer;                  /* KBM_LAYER_* (foot..map) */
+    uint8_t mod;                    /* v32 chord: KBM_MOD_NONE/CTRL/SHIFT */
 } KbmAction;
 
 typedef struct {               /* what "Restore factory keys" goes back to */
@@ -209,7 +210,7 @@ int  kbm_profile_has_layers(const KbmProfile *p);   /* has vehicle-layer actions
 
 /* Custom profiles (kbm_custom.c). JSON format = the export format:
  * {"id","name","name_en","template","title_ids":[...],"sens",...,"mouse":"camera|dpad",
- *  "actions":[{"id","label","label_en","ps5":"CROSS+L1","pc":["F","ENTER"],"layer":"foot|vehicle|both|bike|air|moto|passenger"}]}
+ *  "actions":[{"id","label","label_en","ps5":"CROSS+L1","pc":["F","CTRL+TAB"],"layer":"foot|vehicle|both|bike|air|moto|passenger|swim|parachute|boat|map"}]}
  * Actions are taken literally (include movement and the PS button). An id that
  * matches a built-in profile replaces it. Returns the profile index or -1 + err. */
 int  kbm_custom_load(KbmConfig *c, const char *json, size_t len, char *err, size_t errn);

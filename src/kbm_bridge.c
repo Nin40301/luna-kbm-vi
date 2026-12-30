@@ -70,7 +70,7 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.49.0"
+#define KBM_VERSION "0.50.0"
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -991,15 +991,18 @@ static void set_pointer_locked(int on, const char *why) {
     KLOG("pointer mode %s (%s)\n", on ? "ON" : "off", why);
 }
 static const char *layer_name(int l) {
-    return l == KBM_LAYER_VEHICLE ? "car" : l == KBM_LAYER_MOTO ? "moto" :
-           l == KBM_LAYER_BIKE ? "bike" : l == KBM_LAYER_AIR ? "aircraft" :
-           l == KBM_LAYER_PASSENGER ? "passenger" : "on foot";
+    return l == KBM_LAYER_AIR ? "aircraft" :
+           l == KBM_LAYER_FOOT ? "on foot" : kbm_layer_name(l);
 }
 /* PT-BR context names for toasts/logs (bicicleta is never "moto"). */
 static const char *layer_name_pt(int l) {
     return l == KBM_LAYER_VEHICLE ? "carro" : l == KBM_LAYER_MOTO ? "moto" :
            l == KBM_LAYER_BIKE ? "bicicleta" : l == KBM_LAYER_AIR ? "aviao/helicoptero" :
-           l == KBM_LAYER_PASSENGER ? "passageiro" : "a pe";
+           l == KBM_LAYER_PASSENGER ? "passageiro" :
+           l == KBM_LAYER_SWIM ? "natacao" :
+           l == KBM_LAYER_PARACHUTE ? "paraquedas" :
+           l == KBM_LAYER_BOAT ? "barco" :
+           l == KBM_LAYER_MAP ? "mapa" : "a pe";
 }
 static void api_set_pointer(void *u, int on) { (void)u; set_pointer_locked(on, "web UI"); }
 static void api_set_stick(void *u, int on) { (void)u; set_stick_locked(on, "web UI"); }
@@ -1664,12 +1667,7 @@ static void *inject_thread(void *unused) {
             g_rt.menu_mode = g_engine.menu_mode;
             g_rt.weapon_wheel = weapon_wheel;
             snprintf(g_rt.layer_name, sizeof(g_rt.layer_name), "%s",
-                     g_overlay ? "ps_menu" :
-                     g_engine.layer == KBM_LAYER_VEHICLE ? "car" :
-                     g_engine.layer == KBM_LAYER_MOTO ? "moto" :
-                     g_engine.layer == KBM_LAYER_BIKE ? "bike" :
-                     g_engine.layer == KBM_LAYER_AIR ? "air" :
-                     g_engine.layer == KBM_LAYER_PASSENGER ? "passenger" : "foot");
+                     g_overlay ? "ps_menu" : kbm_layer_name(g_engine.layer));
             mouse_calib_poll_locked(now);
             if (!g_mouse_calib.active)
                 snprintf(g_rt.mouse_jitter_state, sizeof(g_rt.mouse_jitter_state), "%s",
@@ -2272,7 +2270,10 @@ static int on_report_inner(void *user, int kind, const uint8_t *buf, uint32_t le
              g_engine.layer_reason ? g_engine.layer_reason : "mode key",
              g_engine.pointer_mode ? ", pointer mode on" : "");
         if (g_engine.auto_layer && g_engine.in_vehicle && g_gta6_class && !g_engine.menu_mode &&
-            g_engine.layer != KBM_LAYER_PASSENGER) {   /* gate2: passenger never persisted by class */
+            g_engine.layer != KBM_LAYER_PASSENGER &&
+            g_engine.layer != KBM_LAYER_SWIM &&
+            g_engine.layer != KBM_LAYER_PARACHUTE &&
+            g_engine.layer != KBM_LAYER_MAP) {   /* gate2+v32: seat/context never persisted by class */
             gta6_learn_layer(g_gta6_class, g_engine.layer);
             KLOG("GTA VI: vehicle class %08x -> %s (remembered)\n", (unsigned)g_gta6_class, layer_name(g_engine.layer));
         }
@@ -3964,7 +3965,7 @@ static void *watch_thread(void *unused) {
         }
         if (g_manual_notify) {
             g_manual_notify = 0;
-            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel, camada a pe. END troca camada manual (carro/moto/passageiro/bicicleta/aviao). F so entra/sai.");
+            NOTIFY("%s", "LUNA KBM VI: deteccao de veiculo indisponivel, camada a pe. END troca camada manual (carro/moto/passageiro/bicicleta/aviao/barco/natacao/paraquedas/mapa). F so entra/sai.");
         }
         int manual_toast_layer = -1;
         if (g_manual_layer_notify >= 0) {

@@ -486,7 +486,9 @@ static void test_vehicle_layers(void) {
         KbmEngine s; kbm_init(&s); load_profile(&s, &c, "gta6");
         assert(s.map.layers == (KBM_LAYER_BIT(KBM_LAYER_VEHICLE) | KBM_LAYER_BIT(KBM_LAYER_MOTO) |
                                 KBM_LAYER_BIT(KBM_LAYER_PASSENGER) | KBM_LAYER_BIT(KBM_LAYER_BIKE) |
-                                KBM_LAYER_BIT(KBM_LAYER_AIR)));
+                                KBM_LAYER_BIT(KBM_LAYER_AIR) | KBM_LAYER_BIT(KBM_LAYER_SWIM) |
+                                KBM_LAYER_BIT(KBM_LAYER_PARACHUTE) | KBM_LAYER_BIT(KBM_LAYER_BOAT) |
+                                KBM_LAYER_BIT(KBM_LAYER_MAP))); /* v32 real layers */
         kb(&s, 0, 0x2c, 0); kbm_frame(&s, 1, &f); assert(f.buttons == KBM_BTN_CROSS);                  /* Space: jump */
         kb(&s, 0x02, 0, 0); kbm_frame(&s, 2, &f); assert(f.buttons == KBM_BTN_L3);               /* Shift: run */
         kb(&s, 0, 0, 0);
@@ -505,6 +507,10 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, A, 0); kbm_frame(&s, 6, &f); assert(f.buttons == KBM_BTN_SQUARE && f.lx == 128);     /* rudder left */
         kb(&s, 0, 0, 0);
         kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);                              /* F out = Triangle only */
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BOAT);   /* v32 */
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_SWIM);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_PARACHUTE);
+        kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_MAP);
         kb(&s, 0, 0x4d, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);
         kb(&s, 0, 0x39, 0); kbm_frame(&s, 7, &f); assert(f.buttons == (KBM_BTN_L3 | KBM_BTN_R3));      /* Caps: focus mode */
         kb(&s, 0, 0x19, 0); kbm_frame(&s, 7, &f); assert(f.buttons == KBM_BTN_SQUARE);                  /* V: threaten/melee */
@@ -520,6 +526,7 @@ static void test_vehicle_layers(void) {
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_PASSENGER);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BIKE);
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_AIR);
+        kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_BOAT);      /* v32 boat in vehicle cycle */
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_FOOT);      /* wheelchair: on-foot keys (issue #2) */
         kb(&s, 0, B, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);
         kb(&s, 0, F, 0); kb(&s, 0, 0, 0); assert(s.layer == KBM_LAYER_VEHICLE);
@@ -767,7 +774,7 @@ static void test_custom_profiles(void) {
         {"{\"id\":\"x\",\"actions\":[{\"ps5\":\"CROSS\",\"pc\":[\"F10\"]}]}", "reserved"},
         {"{\"id\":\"x\",\"actions\":[{\"ps5\":\"CROS\",\"pc\":[\"E\"]}]}", "unknown PS5 button"},
         {"{\"id\":\"x\",\"actions\":[{\"ps5\":\"CROSS\",\"pc\":[\"E\"]},{\"ps5\":\"CIRCLE\",\"pc\":[\"E\"],\"layer\":\"both\"}]}", "same mode"},
-        {"{\"id\":\"x\",\"actions\":[{\"ps5\":\"CROSS\",\"pc\":[\"E\"],\"layer\":\"boat\"}]}", "layer"},
+        {"{\"id\":\"x\",\"actions\":[{\"ps5\":\"CROSS\",\"pc\":[\"E\"],\"layer\":\"spaceship\"}]}", "layer"},
         {"{\"actions\":[{\"ps5\":\"CROSS\"}]}", "missing"},
         {"{\"id\":\"Bad Id\",\"actions\":[{\"ps5\":\"CROSS\"}]}", "id must"},
         {"{\"id\":\"x\",\"title_ids\":[\"PPSA1\"],\"actions\":[{\"ps5\":\"CROSS\"}]}", "Title ID"},
@@ -1201,7 +1208,9 @@ static void test_gta6_v16_inputs(void) {
     kb(&e, 0x02, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_L3);      /* Shift run */
     kb(&e, 0x01, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE);  /* Ctrl crouch */
     kb(&e, 0, 0x06, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_R3);      /* C look behind (GTA V) */
-    kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);               /* Alt is not dodge (v21) */
+    kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);               /* Alt down: tap/hold pending (v32) */
+    kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE);      /* Alt tap = dodge (v32) */
+    kbm_frame(&e, t += MS(200), &f); assert(f.buttons == 0);
     kb(&e, 0, 0x2c, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CROSS);   /* Space jump */
     kb(&e, 0, 0x08, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_TRIANGLE);/* E pure Triangle */
     kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(300), &f); kb(&e, 0, 0x15, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE);  /* R reload */
@@ -1583,6 +1592,10 @@ static void test_v21_conditions(void) {
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_PASSENGER);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BIKE);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_AIR);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_BOAT);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_SWIM);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_PARACHUTE);
+        kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_MAP);
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
         e.auto_layer = 1; e.in_vehicle = 0;
         kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0); assert(e.layer == KBM_LAYER_FOOT);
@@ -1629,10 +1642,12 @@ static void test_v21_conditions(void) {
         kb(&e, 0, 0x15, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE); /* R */
         kb(&e, 0, 0x19, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_SQUARE); /* V */
         kb(&e, 0x01, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE); /* Ctrl */
-        kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);              /* Alt */
-        kb(&e, 0, 0, 0);
-        kb(&e, 0, 0x0a, 0); kbm_frame(&e, t += MS(100), &f); assert(f.buttons == 0);              /* G tap */
-        kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
+        kb(&e, 0x04, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);              /* Alt down (v32 tap/hold) */
+        kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_CIRCLE);     /* Alt tap dodge */
+        kbm_frame(&e, t += MS(200), &f); assert(f.buttons == 0);
+        kb(&e, 0, 0x0a, 0); kbm_frame(&e, t += MS(100), &f); assert(f.buttons == 0);              /* G down */
+        kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == KBM_BTN_RIGHT);      /* G tap pulse (v32) */
+        kbm_frame(&e, t += MS(200), &f); assert(f.buttons == 0);
         kb(&e, 0, 0x0a, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
         kbm_frame(&e, t += MS(360), &f); assert(f.buttons == KBM_BTN_RIGHT); /* G hold */
         kb(&e, 0, 0, 0); kbm_frame(&e, t += MS(10), &f); assert(f.buttons == 0);
@@ -1827,7 +1842,9 @@ static void test_v22_part_a(void) {
     assert(g->n <= KBM_MAX_ACTIONS);
     assert(kbm_profile_has_layers(g) == (int)(KBM_LAYER_BIT(KBM_LAYER_VEHICLE) |
         KBM_LAYER_BIT(KBM_LAYER_MOTO) | KBM_LAYER_BIT(KBM_LAYER_PASSENGER) |
-        KBM_LAYER_BIT(KBM_LAYER_BIKE) | KBM_LAYER_BIT(KBM_LAYER_AIR)));
+        KBM_LAYER_BIT(KBM_LAYER_BIKE) | KBM_LAYER_BIT(KBM_LAYER_AIR) |
+        KBM_LAYER_BIT(KBM_LAYER_SWIM) | KBM_LAYER_BIT(KBM_LAYER_PARACHUTE) |
+        KBM_LAYER_BIT(KBM_LAYER_BOAT) | KBM_LAYER_BIT(KBM_LAYER_MAP)));
 
     static KbmConfig dc; kbm_config_defaults(&dc);
     /* RIGHT: D-pad tap on foot, inert in car, roll in air. G hold only. */
@@ -1847,7 +1864,7 @@ static void test_v22_part_a(void) {
         kb(&e, 0, 0, 0);
         kbm_set_layer(&e, KBM_LAYER_MOTO); assert(e.layer == KBM_LAYER_MOTO);
         kbm_set_layer(&e, KBM_LAYER_PASSENGER); assert(e.layer == KBM_LAYER_PASSENGER);
-        kbm_set_layer(&e, 7); assert(e.layer == KBM_LAYER_FOOT);
+        kbm_set_layer(&e, KBM_LAYER_SWIM); assert(e.layer == KBM_LAYER_SWIM); kbm_set_layer(&e, 11); assert(e.layer == KBM_LAYER_FOOT);
     }
     /* Moto: vehicle base + lean, pedal ramp 75 -> 255 in 160 ms. */
     {
@@ -2039,12 +2056,13 @@ static void test_gate12(void) {
         assert(f.buttons & KBM_BTN_R2);         /* W accel untouched */
         kb(&e, 0, 0, 0);
     }
-    /* END full cycle: foot->car->moto->passenger->bike->air->foot. */
+    /* END full cycle v32: ...->air->boat->swim->parachute->map->foot. */
     {
         KbmEngine e; kbm_init(&e); load_profile(&e, &dc, "gta6");
-        static const int want[6] = {KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
-            KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR, KBM_LAYER_FOOT};
-        for (int i = 0; i < 6; ++i) {
+        static const int want[10] = {KBM_LAYER_VEHICLE, KBM_LAYER_MOTO,
+            KBM_LAYER_PASSENGER, KBM_LAYER_BIKE, KBM_LAYER_AIR, KBM_LAYER_BOAT,
+            KBM_LAYER_SWIM, KBM_LAYER_PARACHUTE, KBM_LAYER_MAP, KBM_LAYER_FOOT};
+        for (int i = 0; i < 10; ++i) {
             kb(&e, 0, 0x4d, 0); kb(&e, 0, 0, 0);   /* END */
             assert(e.layer == want[i]);
         }
@@ -2062,6 +2080,10 @@ static void test_gate12(void) {
         assert(e.map.out_passenger[KBM_KEY_MOUSE2] == 0); /* RMB passenger dead-by-design */
         assert(e.map.out_veh[KBM_KEY_MOUSE2] == 0);       /* RMB vehicle idem */
         assert(e.map.out[KBM_KEY_RIGHT] == KBM_BTN_RIGHT);/* RIGHT foot only */
+        assert(e.map.out_boat[0x08] == KBM_BTN_L3);       /* v32 boat horn */
+        assert(e.map.out_boat[0x2c] == 0);                /* boat Space blocker */
+        assert(e.map.out_swim[KBM_KEY_W] == KBM_OUT_LS_UP);
+        assert(e.map.out_map[KBM_KEY_D] == KBM_BTN_RIGHT);
         assert(!(e.map.out_veh[KBM_KEY_RIGHT] & KBM_BTN_RIGHT));
     }
 }

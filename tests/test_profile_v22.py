@@ -11,7 +11,7 @@ def chk(cond, msg):
     if not cond: errs.append(msg)
 
 chk(len(by) == len(acts), "duplicate action ids")
-chk(len(acts) + 6 <= 128, f"{len(acts)} actions + 6 auto > 128")
+chk(len(acts) + 6 <= 192, f"{len(acts)} actions + 6 auto > 192")  # v32 cap
 
 # Forced aim defaults (also re-forced on every config load in C)
 for k, v in dict(raw_cm360_x10=250, mouse_dpi=800, ads_pct=100, anti_jitter=0,
@@ -26,8 +26,9 @@ chk(by["dpad_right"]["ps5"] == "DPAD_RIGHT" and by["dpad_right"]["pc"] == ["RIGH
 for aid in ("partner", "veh_partner", "bike_partner", "pass_partner"):
     chk(by[aid]["ps5"] == "HOLD_DPAD_RIGHT" and by[aid]["pc"] == ["G", ""],
         f"{aid} G hold exclusive")
-chk(all("RIGHT" not in a["pc"] for a in acts if a["id"] not in ("dpad_right", "air_roll_right")),
-    "RIGHT only dpad_right (foot) / air_roll_right (air)")
+chk(all("RIGHT" not in a["pc"] for a in acts
+        if a["id"] not in ("dpad_right", "air_roll_right", "map_index")),
+    "RIGHT only dpad_right (foot) / air_roll_right (air) / map_index (map)")
 
 # Vehicle legends: W Acelerar / S Frenar, never R2/L2 in the label
 for aid in ("veh_accel", "moto_accel"):
@@ -63,7 +64,7 @@ chk(by["mode_passenger"]["ps5"] == "MODE_CYCLE", "mode_passenger B")
 
 # WASD on foot / passenger never triggers
 for a in acts:
-    if a.get("layer", "foot") in ("foot", "both", "passenger"):
+    if a.get("layer", "foot") in ("foot", "both", "passenger", "swim", "parachute", "map"):
         for k in a.get("pc", []):
             if k in ("W", "A", "S", "D"):
                 chk(not any(x in a["ps5"] for x in ("L1", "L2", "R1", "R2")),
@@ -76,7 +77,10 @@ allowed = {("foot", "SPACE"), ("foot", "TAB")}
 for layer, prio in (("foot", ("both", "foot")), ("vehicle", ("both", "vehicle")),
                     ("moto", ("both", "vehicle", "moto")),
                     ("passenger", ("both", "passenger")),
-                    ("bike", ("both", "bike")), ("air", ("both", "air"))):
+                    ("bike", ("both", "bike")), ("air", ("both", "air")),
+                    ("boat", ("both", "vehicle", "boat")),
+                    ("swim", ("both", "swim")), ("parachute", ("both", "parachute")),
+                    ("map", ("both", "map"))):
     for level in prio:
         seen = {}
         for a in acts:

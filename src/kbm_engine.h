@@ -66,10 +66,11 @@
 #define KBM_OUT_PULSE_L1     (1ull << 55)  /* legacy v20: ignored in v21 (guarded/sheathed weapon in vehicles) */
 #define KBM_OUT_HOLD_DPAD_RIGHT (1ull << 56) /* send only after ~350 ms held (partner/detonate) */
 #define KBM_OUT_HOLD_DPAD_UP    (1ull << 57) /* send only after ~350 ms held (vehicle talk) */
+#define KBM_OUT_HOLD_CHAR_SWITCH (1ull << 58) /* v32 Alt: tap=Circle dodge, hold>=350ms D-pad right+R1 character switch */
 #define KBM_OUT_MACRO_MASK  (KBM_OUT_WEAPON_PREV | KBM_OUT_WEAPON_NEXT | \
                              KBM_OUT_SLOT_1 | KBM_OUT_SLOT_2 | KBM_OUT_SLOT_3 | KBM_OUT_SLOT_4 | \
                              KBM_OUT_SLOT_5 | KBM_OUT_SLOT_6 | KBM_OUT_SLOT_7 | KBM_OUT_SLOT_8 | \
-                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1 | KBM_OUT_HOLD_DPAD_RIGHT | KBM_OUT_HOLD_DPAD_UP)
+                             KBM_OUT_HOLD_TOUCHPAD | KBM_OUT_HOLD_DPAD_LEFT | KBM_OUT_HOLD_SOCIAL | KBM_OUT_RUN_PULSE | KBM_OUT_HOLD_DPAD_DOWN | KBM_OUT_HOLD_L1_R1 | KBM_OUT_CAMERA_MACRO | KBM_OUT_PULSE_L1 | KBM_OUT_HOLD_DPAD_RIGHT | KBM_OUT_HOLD_DPAD_UP | KBM_OUT_HOLD_CHAR_SWITCH)
 
 /* Key layers: a profile may bind a key differently on foot and in a vehicle. */
 #define KBM_LAYER_FOOT    0
@@ -79,7 +80,15 @@
 #define KBM_LAYER_AIR     4   /* planes and helicopters */
 #define KBM_LAYER_MOTO    5   /* v22 motorbike: vehicle base + lean (Shift/Ctrl) */
 #define KBM_LAYER_PASSENGER 6 /* v22 passenger: WASD never R2/L2, LMB=R1 drive-by */
-#define KBM_LAYER_MAX     KBM_LAYER_PASSENGER
+#define KBM_LAYER_SWIM    7   /* v32 swimming/diving: WASD=left stick, never triggers */
+#define KBM_LAYER_PARACHUTE 8 /* v32 parachute: A/D steer, Space deploy, F cut away */
+#define KBM_LAYER_BOAT    9   /* v32 boat: vehicle base, Space is NOT handbrake */
+#define KBM_LAYER_MAP     10  /* v32 map: WASD/arrows=D-pad, scroll zoom, no triggers/macros */
+#define KBM_LAYER_MAX     KBM_LAYER_MAP
+/* v32 chord modifiers (profile pc syntax "CTRL+TAB" / "SHIFT+TAB") */
+#define KBM_MOD_NONE  0
+#define KBM_MOD_CTRL  1
+#define KBM_MOD_SHIFT 2
 #define KBM_LAYER_BIT(l)  (1u << (l))
 
 #define KBM_MOUSE_RING 64
@@ -95,6 +104,15 @@ typedef struct {
     uint64_t out_bike[256], out_air[256];
     uint64_t out_moto[256];      /* v22: vehicle table overridden by moto actions */
     uint64_t out_passenger[256]; /* v22: both table overridden by passenger actions */
+    uint64_t out_swim[256];      /* v32: both base overridden by swim actions */
+    uint64_t out_parachute[256]; /* v32: both base overridden by parachute actions */
+    uint64_t out_boat[256];      /* v32: vehicle base overridden by boat actions */
+    uint64_t out_map[256];       /* v32: both base overridden by map actions */
+    /* v32 chords: modifier+key output, with the layer bitmask it applies
+     * in (KBM_LAYER_BIT, BOTH bit = every layer). A live chord suppresses
+     * the plain key output and the modifier's own output. */
+    uint64_t chord_ctrl[256], chord_shift[256];
+    uint16_t chord_ctrl_layers[256], chord_shift_layers[256];
     int has_layers;      /* profile defines vehicle actions */
     unsigned layers;     /* KBM_LAYER_BIT() of the vehicle modes it defines */
     int mouse_dpad; int ads_scroll_zoom; int end_manual_only; /* GTA VI v21: END manual, F/B never switch */      /* menus: mouse movement -> D-pad steps (pointer_sens = speed), no camera */
@@ -175,6 +193,8 @@ typedef struct {
     int wheel_steps_up, wheel_steps_down; int zoom_queue; uint64_t zoom_next_ns; uint64_t run_start_ns; int run_active; /* notches / shift state */
     int trig_l2_milli, trig_r2_milli; uint64_t trig_last_ns; /* v22 pedal ramp state */
     uint64_t trig_l2_start_ns, trig_r2_start_ns; /* 0 = pedal not held (ramp layers) */
+    uint32_t macro_tap_button, pending_tap_button; /* v32 tap-vs-hold: button pulsed on a short tap */
+    uint32_t tap_button; uint64_t tap_until_ns; /* v32 tap pulse in flight */
 } KbmEngine;
 
 void kbm_init(KbmEngine *e);
@@ -205,6 +225,11 @@ void kbm_exit_manual(KbmEngine *e, const char *reason);
 void kbm_cancel_weapon_macro(KbmEngine *e);
 void kbm_reset_motion(KbmEngine *e);
 void kbm_set_layer(KbmEngine *e, int layer);
+/* v32 layer names: foot|car|bike|air|moto|passenger|swim|parachute|boat|map.
+ * kbm_layer_from_name also accepts vehicle/bicycle/aircraft/motorbike/
+ * passageiro/natacao/paraquedas/barco/mapa and "0".."10"; -1 unknown. */
+const char *kbm_layer_name(int layer);
+int kbm_layer_from_name(const char *name);
 void kbm_set_layer_reason(KbmEngine *e, int layer, const char *reason);
 void kbm_calib_start(KbmEngine *e, uint64_t t_ns);
 #define KBM_CALIB_STEP_NS   60000000ull   /* one stick unit every 60 ms */
