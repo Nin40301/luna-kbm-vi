@@ -168,6 +168,11 @@ static void rt_json(KbmJson *j, const KbmRuntime *r) {
     kbm_json_raw(j, ",\"layer_reason\":"); kbm_json_str(j, r->layer_reason[0] ? r->layer_reason : "unknown");
     kbm_json_fmt(j, ",\"layer_seq\":%u,\"ads_active\":%d,\"menu_mode\":%d,\"weapon_wheel\":%d",
                  r->layer_seq, r->ads_active, r->menu_mode, r->weapon_wheel);
+    kbm_json_raw(j, ",\"ctx_context\":"); kbm_json_str(j, r->ctx_context[0] ? r->ctx_context : "unknown");
+    kbm_json_raw(j, ",\"ctx_source\":"); kbm_json_str(j, r->ctx_source[0] ? r->ctx_source : "none");
+    kbm_json_raw(j, ",\"ctx_reason\":"); kbm_json_str(j, r->ctx_reason[0] ? r->ctx_reason : "unknown");
+    kbm_json_fmt(j, ",\"ctx_confidence\":%d,\"ctx_pin_layer\":%d,\"ctx_transitions\":%u,\"ctx_flicker\":%u",
+                 r->ctx_confidence, r->ctx_pin_layer, r->ctx_transitions, r->ctx_flicker);
     kbm_json_raw(j, ",\"input_repair\":"); kbm_json_str(j, r->input_repair);
     kbm_json_fmt(j, ",\"wheel_ffb\":%d,\"wheel_max\":%d", r->wheel_ffb, r->wheel_max);
     kbm_json_fmt(j, ",\"wheel\":%d,\"wheel_lock\":%d,\"wheel_hw\":%d,\"wheel_angle\":%d,\"wheel_gas\":%d,\"wheel_brake\":%d,\"wheel_clutch\":%d,\"wheel_gear\":%d",
@@ -423,6 +428,17 @@ int kbm_api_test_state_json(KbmApi *api, char *buf, size_t n) {
     kbm_json_str(&j, api->rt && api->rt->gta6[0] ? api->rt->gta6 : "off");
     kbm_json_raw(&j, ",\"detection_mode\":");
     kbm_json_str(&j, api->rt && api->rt->detection_mode[0] ? api->rt->detection_mode : "unknown");
+    kbm_json_raw(&j, ",\"ctx_context\":");
+    kbm_json_str(&j, api->rt && api->rt->ctx_context[0] ? api->rt->ctx_context : "unknown");
+    kbm_json_raw(&j, ",\"ctx_source\":");
+    kbm_json_str(&j, api->rt && api->rt->ctx_source[0] ? api->rt->ctx_source : "none");
+    kbm_json_raw(&j, ",\"ctx_reason\":");
+    kbm_json_str(&j, api->rt && api->rt->ctx_reason[0] ? api->rt->ctx_reason : "unknown");
+    kbm_json_fmt(&j, ",\"ctx_confidence\":%d,\"ctx_pin_layer\":%d,\"ctx_transitions\":%u,\"ctx_flicker\":%u",
+                 api->rt ? api->rt->ctx_confidence : 0,
+                 api->rt ? api->rt->ctx_pin_layer : -1,
+                 api->rt ? api->rt->ctx_transitions : 0,
+                 api->rt ? api->rt->ctx_flicker : 0);
     kbm_json_raw(&j, ",\"input_repair\":");
     kbm_json_str(&j, api->rt ? api->rt->input_repair : "");
     kbm_json_raw(&j, ",\"layer_reason\":");
@@ -596,6 +612,11 @@ int kbm_api_hud_state_json(KbmApi *api, char *buf, size_t n) {
                  r->gta6_vehicle >= 0 ? 1 : 0,
                  menu, r->menu_mode, r->gta6_in_menu, r->stick_mode,
                  r->pointer_mode, r->overlay, r->weapon_wheel, r->raw_active);
+    kbm_json_raw(&j, "\"ctx_context\":"); kbm_json_str(&j, r->ctx_context[0] ? r->ctx_context : "unknown");
+    kbm_json_raw(&j, ",\"ctx_source\":"); kbm_json_str(&j, r->ctx_source[0] ? r->ctx_source : "none");
+    kbm_json_raw(&j, ",\"ctx_reason\":"); kbm_json_str(&j, r->ctx_reason[0] ? r->ctx_reason : "unknown");
+    kbm_json_fmt(&j, ",\"ctx_confidence\":%d,\"ctx_pin_layer\":%d,\"ctx_transitions\":%u,\"ctx_flicker\":%u,",
+                 r->ctx_confidence, r->ctx_pin_layer, r->ctx_transitions, r->ctx_flicker);
     kbm_json_raw(&j, "\"aim_mode\":");
     kbm_json_str(&j, r->aim_mode[0] ? r->aim_mode : "analog_raw_not_active");
     kbm_json_raw(&j, ",\"aim_reason\":");

@@ -37,6 +37,7 @@
 #include "kbm_v26.h"
 #include "kbm_v27.h"
 #include "kbm_v30.h"
+#include "kbm_v33.h"
 #include "controller_xbox.h"   /* Ghostcontrol: GIP handshake + Xbox One input parsing */
 #ifndef KBM_LAYER_MOTO
 #define KBM_LAYER_MOTO 5      /* v22 (engine header is the source of truth) */
@@ -70,7 +71,11 @@
 #ifndef KBM_DIAG_ONLY
 #define KBM_DIAG_ONLY 0
 #endif
-#define KBM_VERSION "0.50.0"
+#define KBM_VERSION "0.51.0"
+static KbmV33 g_v33;            /* v33 context/layer arbiter */
+static int g_v33_init_done = 0;
+static unsigned g_v33_seen_seq = 0;
+static int g_v33_was_live = 0;
 #ifndef KBM_ENABLE_LAUNCH_APP
 #define KBM_ENABLE_LAUNCH_APP 1
 #endif
@@ -780,6 +785,7 @@ static void set_overlay_locked(int on, const char *why) {
         /* v21: PS menu exits manual vehicle layer for good. Death/respawn
          * has no proven signal; focus/context loss is the documented proxy. */
         kbm_exit_manual(&g_engine, "overlay_manual_exit_foot");
+        kbm_v33_clear_pin(&g_v33);
         g_overlay_saved_layer = KBM_LAYER_FOOT;
     }
     kbm_cancel_weapon_macro(&g_engine);
@@ -1012,7 +1018,7 @@ static volatile int g_pause_notify = -1;
 static void set_paused_locked(int on, const char *why) {
     if (g_rt.paused == on) return;
     g_rt.paused = on;
-    if (on) kbm_exit_manual(&g_engine, "paused_manual_exit_foot");
+    if (on) { kbm_exit_manual(&g_engine, "paused_manual_exit_foot"); kbm_v33_clear_pin(&g_v33); }
     kbm_suppress_all(&g_engine);
     refresh_status_locked();
     g_pause_notify = on;
@@ -1022,7 +1028,8 @@ static void api_set_paused(void *u, int on) { (void)u; set_paused_locked(on, "we
 static void api_set_layer(void *u, int layer) {   /* lock held */
     (void)u;
     kbm_set_layer_reason(&g_engine, layer, "web_ui");
-    g_engine.manual_layer_active = g_engine.layer != KBM_LAYER_FOOT && !g_engine.auto_layer;
+    kbm_v33_manual_pin(&g_v33, g_engine.layer);
+    g_engine.manual_layer_active = g_engine.layer != KBM_LAYER_FOOT;
     g_rt.layer = g_engine.layer;
     KLOG("MODE -> %s (web UI)\n", layer_name(g_engine.layer));
 }
@@ -1277,30 +1284,28 @@ static void switch_combo_locked(void);
  * In a vehicle: the mode learned for that vehicle class, else car. The vehicle-mode key
  * (B in GTA VI) still picks bike / aircraft, and that choice is remembered per class. lock held. */
 static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta6Info *gi) {
-    static int prev_in = -1, prev_forced = 0, veh_layer = KBM_LAYER_VEHICLE;
-    static uint32_t prev_cls = 0;
-    static uint64_t veh_since_ns = 0;   /* v17 entry debounce */
-    int use = is_hook_title && !g_overlay && gi->in_vehicle >= 0 && g_engine.map.has_layers;
+    if (!g_v33_init_done) { kbm_v33_init(&g_v33); g_v33_init_done = 1; }
+    /* Manual picks made in the engine (B in vehicle, END without
+     * detection) become an arbiter pin scoped to the confirmed
+     * context. Web picks pin directly in api_set_layer. */
+    if (g_engine.layer_seq != g_v33_seen_seq) {
+        g_v33_seen_seq = g_engine.layer_seq;
+        const char *r = g_engine.layer_reason;
+        if (r && (!strcmp(r, "manual_b_in_vehicle") ||
+                  !strcmp(r, "manual_b_layer") ||
+                  !strcmp(r, "manual_end")))
+            kbm_v33_manual_pin(&g_v33, g_engine.layer);
+    }
+    int live = is_hook_title && gi->in_vehicle >= 0 && g_engine.map.has_layers;
     g_rt.gta6_vehicle = is_hook_title ? gi->in_vehicle : -1;
     g_rt.gta6_in_menu = gi->in_menu;
     g_rt.gta6_learned_layer = gi->learned_layer;
     if (is_hook_title && gi->in_vehicle >= 0) g_gta6_read_ns = mono_ns();
-    if (use && !g_auto_layer_was && g_engine.manual_layer_active) {
-        g_engine.manual_layer_active = 0;
-        kbm_suppress_all(&g_engine);
-        KLOG("AUTO-LAYER returned: manual layer exited\n");
-    }
-    if (use && !g_auto_layer_was && is_gta6_any)
-        KLOG("AUTO-LAYER on (vehicle detection live)\n");
-    if (!use && g_auto_layer_was && is_gta6_any && !g_overlay) {
-        /* v21: detection lost defaults to ON FOOT (doubt = foot).
-         * END cycles the manual layer; F only sends Triangle. */
-        kbm_set_layer_reason(&g_engine, KBM_LAYER_FOOT, "detection_lost_foot");
-        g_rt.layer = g_engine.layer;
-        KLOG("AUTO-LAYER off: layer reset to foot, END manual mode\n");
-        g_manual_notify = 1;
-    }
-    g_auto_layer_was = use;
+    if (live && !g_v33_was_live && is_gta6_any)
+        KLOG("AUTO-LAYER on (v33 arbiter, vehicle detection live)\n");
+    if (!live && g_v33_was_live && is_gta6_any && !g_overlay)
+        KLOG("AUTO-LAYER detection lost: v33 grace/pin/doubt-foot decides\n");
+    g_v33_was_live = live;
     g_rt.gta6_class = gi->vehicle_class;
     snprintf(g_rt.gta6, sizeof(g_rt.gta6), "%s", gta6_state_name(gi->state));
     /* v24: real evidence for the prompt-icon gate. game_version is only
@@ -1330,59 +1335,50 @@ static void gta6_auto_layer_locked(int is_gta6_any, int is_hook_title, const Gta
         }
     }
     g_gta6_class = gi->in_vehicle == 1 ? gi->vehicle_class : 0;
-    if (!use) {
-        /* v20 combat invariant: game says on foot (in_vehicle==0) even
-         * if hook layer control is unavailable -> never leave W=R2. */
-        if (is_gta6_any && !g_overlay && gi->in_vehicle == 0 &&
-            g_engine.layer != KBM_LAYER_FOOT) {
+    if (!is_gta6_any) {
+        /* Other titles keep their profile layer; arbiter is GTA-only.
+         * Combat rescue still applies if the game says on foot. */
+        if (!g_overlay && gi->in_vehicle == 0 && g_engine.layer != KBM_LAYER_FOOT &&
+            g_engine.map.end_manual_only) {
             kbm_set_layer_reason(&g_engine, KBM_LAYER_FOOT, "game_on_foot_rescue");
             g_rt.layer = g_engine.layer;
         }
-        veh_since_ns = 0;
-        g_engine.menu_mode = 0;
-        g_engine.auto_layer = 0;
-        g_engine.in_vehicle = 0;
-        prev_in = -1;
         return;
     }
-    g_engine.auto_layer = 1;
-    g_engine.menu_mode = gi->in_menu == 1;
-    int forced = gi->in_menu == 1 || g_stick_mode;
-    g_engine.in_vehicle = !forced && gi->in_vehicle == 1;
-    int want = KBM_LAYER_FOOT;
-    /* v17: vehicle entry must be stable for 300 ms; on-foot is immediate.
-     * A flickering in-vehicle flag near NPCs/menus can no longer flip
-     * W/S into R2/L2 for a frame or two. */
-    if (!forced && gi->in_vehicle == 1) {
-        if (!veh_since_ns) veh_since_ns = mono_ns();
-    } else veh_since_ns = 0;
-    int veh_stable = veh_since_ns && mono_ns() - veh_since_ns >= 300000000ull;
-    if (!forced && gi->in_vehicle == 1 && veh_stable) {
-        if (prev_in != 1 || (gi->vehicle_class && gi->vehicle_class != prev_cls)) {
-            /* v17: class flicker to 0 (vtable read fail) keeps veh_layer;
-             * it must not reload the learned/default vehicle layer and
-             * undo an F-rescue / B-to-foot choice. */
-            int l = gi->learned_layer;
-            if (l == KBM_LAYER_PASSENGER) l = -1;   /* gate2: seat, not class */
-            veh_layer = l == KBM_LAYER_FOOT ? KBM_LAYER_FOOT :   /* e.g. the wheelchair (issue #2) */
-                        (l >= KBM_LAYER_VEHICLE && l != KBM_LAYER_BOTH && (g_engine.map.layers & KBM_LAYER_BIT(l))) ? l : KBM_LAYER_VEHICLE;
-        } else if (!prev_forced) {
-            veh_layer = g_engine.layer;   /* the player picked another mode with the key (on foot too) */
-        }
-        want = veh_layer;
-    }
-    if (g_engine.layer != want) {
-        kbm_set_layer_reason(&g_engine, want,
-                             gi->in_menu == 1 ? "auto_menu_foot" :
-                             g_stick_mode ? "auto_f7_foot" :
-                             want == KBM_LAYER_FOOT ? "auto_foot" : "auto_vehicle_stable");
+    KbmV33Input in;
+    memset(&in, 0, sizeof(in));
+    in.now_ms = mono_ns() / 1000000ull;
+    in.detection_live = is_hook_title && g_engine.map.has_layers;
+    in.in_vehicle = gi->in_vehicle;
+    in.in_menu = gi->in_menu;
+    in.vehicle_class = gi->vehicle_class;
+    in.learned_layer = gi->learned_layer;
+    in.layers_mask = g_engine.map.layers;
+    in.overlay = g_overlay;
+    in.stick_mode = g_stick_mode;
+    KbmV33Decision d = kbm_v33_step(&g_v33, &in);
+    g_engine.auto_layer = d.auto_layer;
+    g_engine.menu_mode = d.menu_mode;
+    g_engine.in_vehicle = d.in_vehicle;
+    if (g_engine.layer != d.want_layer) {
+        kbm_set_layer_reason(&g_engine, d.want_layer, d.reason);
         g_rt.layer = g_engine.layer;
-        KLOG("AUTO-LAYER -> %s (%s)%s\n", layer_name(g_engine.layer), g_engine.layer_reason,
-             gi->in_menu == 1 ? " (paused / map)" : g_stick_mode ? " (F7 stick mode)" : "");
+        if (d.source == KBM_V33_SRC_DOUBT) g_manual_notify = 1;
+        KLOG("AUTO-LAYER v33 -> %s ctx=%s src=%s conf=%d (%s)\n",
+             layer_name(g_engine.layer), kbm_v33_context_name(d.context),
+             kbm_v33_source_name(d.source), d.confidence, d.reason);
     }
-    prev_in = gi->in_vehicle;
-    prev_cls = gi->vehicle_class;
-    prev_forced = forced;
+    g_engine.manual_layer_active = d.manual_active &&
+                                  d.want_layer != KBM_LAYER_FOOT;
+    snprintf(g_rt.ctx_context, sizeof(g_rt.ctx_context), "%s",
+             kbm_v33_context_name(d.context));
+    snprintf(g_rt.ctx_source, sizeof(g_rt.ctx_source), "%s",
+             kbm_v33_source_name(d.source));
+    snprintf(g_rt.ctx_reason, sizeof(g_rt.ctx_reason), "%s", d.reason);
+    g_rt.ctx_confidence = d.confidence;
+    g_rt.ctx_pin_layer = d.pin_layer;
+    g_rt.ctx_transitions = g_v33.transitions;
+    g_rt.ctx_flicker = g_v33.flicker_suppressed;
 }
 
 /* Gate1 B1: compute the ONE aim_reason, publish it to runtime/API and

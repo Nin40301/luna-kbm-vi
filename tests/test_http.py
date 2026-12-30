@@ -89,6 +89,11 @@ try:
     assert ts["mouse"]["vector_window_ms"] == 120
     assert isinstance(ts["mouse"]["vector_seq"], int)
     assert isinstance(ts["input"]["layer_reason"], str) and isinstance(ts["input"]["layer_seq"], int)
+    # v33 context arbiter fields
+    for k in ("ctx_context", "ctx_source", "ctx_reason"):
+        assert isinstance(ts["input"][k], str), k
+    assert isinstance(ts["input"]["ctx_confidence"], int)
+    assert isinstance(ts["input"]["ctx_pin_layer"], int)
     # v22 HID diagnostics + cave telemetry in test_state (stable fields)
     hid = ts["hid"]
     assert hid["present"] == 1 and hid["vid_pid"] == "046d:c534", hid

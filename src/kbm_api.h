@@ -105,6 +105,12 @@ typedef struct {
     int ads_active;         /* v22: RMB aim context live (immediate edge) */
     int menu_mode;          /* v22: game map/pause menu (engine menu_mode) */
     int weapon_wheel;       /* v22: physical Tab / slot macro holds the wheel */
+    char ctx_context[12];   /* v33 arbiter: foot|vehicle|menu|forced|unknown */
+    char ctx_source[12];    /* v33: auto|manual|menu|forced|grace|doubt_foot */
+    char ctx_reason[40];    /* v33 decision reason code */
+    int ctx_confidence;     /* v33 0..100 */
+    int ctx_pin_layer;      /* v33 manual pin layer, -1 none */
+    unsigned ctx_transitions, ctx_flicker; /* v33 counters */
     int move_x, move_y;     /* left stick -127..127 (W = move_y<0, S = >0) */
     int lx, ly, rx, ry;     /* raw stick bytes 0..255 */
     unsigned buttons;       /* DualSense button mask */
